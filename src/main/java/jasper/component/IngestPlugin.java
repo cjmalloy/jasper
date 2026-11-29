@@ -158,7 +158,10 @@ public class IngestPlugin {
 		tombstone.setOrigin(tagOrigin(qualifiedTag));
 		ensureCreateUniqueModified(tombstone);
 		rerank(qualifiedTag);
-		afterCommit(() -> messages.deletePlugin(qualifiedTag));
+		afterCommit(() -> {
+			messages.deletePlugin(qualifiedTag);
+			messages.updateCursor(tombstone.getOrigin(), tombstone.getModified());
+		});
 	}
 
 	/**

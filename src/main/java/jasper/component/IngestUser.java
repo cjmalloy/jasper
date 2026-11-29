@@ -143,7 +143,10 @@ public class IngestUser {
 		tombstone.setTag(localTag(qualifiedTag));
 		tombstone.setOrigin(tagOrigin(qualifiedTag));
 		ensureCreateUniqueModified(tombstone);
-		afterCommit(() -> messages.deleteUser(qualifiedTag));
+		afterCommit(() -> {
+			messages.deleteUser(qualifiedTag);
+			messages.updateCursor(tombstone.getOrigin(), tombstone.getModified());
+		});
 	}
 
 	private boolean existingTombstone(User user) {

@@ -148,7 +148,10 @@ public class IngestTemplate {
 		tombstone.setTag(localTag(qualifiedTag));
 		tombstone.setOrigin(tagOrigin(qualifiedTag));
 		ensureCreateUniqueModified(tombstone);
-		afterCommit(() -> messages.deleteTemplate(qualifiedTag));
+		afterCommit(() -> {
+			messages.deleteTemplate(qualifiedTag);
+			messages.updateCursor(tombstone.getOrigin(), tombstone.getModified());
+		});
 	}
 
 	private boolean existingTombstone(Template template) {

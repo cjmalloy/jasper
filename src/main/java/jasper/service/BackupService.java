@@ -109,7 +109,7 @@ public class BackupService {
 
 	@Scheduled(fixedRate = 1, timeUnit = TimeUnit.MINUTES)
 	public void clearBackupKey() {
-		var list = refRepository.findAllLatest(isUrl("system:backup-key"));
+		var list = refRepository.findAllCurrent(isUrl("system:backup-key"));
 		for (var ref : list) {
 			if (ref.getCreated().isBefore(Instant.now().minus(15, ChronoUnit.MINUTES))) {
 				ingest.delete(ref.getOrigin(), "system:backup-key", ref.getOrigin());

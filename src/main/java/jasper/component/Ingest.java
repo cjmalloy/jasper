@@ -142,8 +142,10 @@ public class Ingest {
 		var generateMetadata = ref.getModified() == null || ref.getModified().isAfter(Instant.now().minus(5, ChronoUnit.MINUTES));
 		if (validation) validate.ref(rootOrigin, ref, stripInvalidPlugins);
 		Ref maybeExisting = null;
+		boolean superseded;
 		if (generateMetadata) {
 			maybeExisting = refRepository.findOneByUrlAndOrigin(ref.getUrl(), ref.getOrigin()).orElse(null);
+			superseded = archive && maybeExisting != null && maybeExisting.getModified().isAfter(ref.getModified());
 			// In archive mode received versions are stored unchanged
 			if (!archive) rng.update(rootOrigin, ref, maybeExisting);
 			if (maybeExisting != null) {
@@ -159,7 +161,8 @@ public class Ingest {
 				.expandedTags(expandTags(ref.getTags()))
 				.build());
 			// In archive mode only the newest version in an origin may be current, even before backfill
-			if (archive) ref.getMetadata().setObsolete(refRepository.existsByUrlAndOriginAndModifiedGreaterThan(ref.getUrl(), ref.getOrigin(), ref.getModified()));
+			superseded = archive && refRepository.existsByUrlAndOriginAndModifiedGreaterThan(ref.getUrl(), ref.getOrigin(), ref.getModified());
+			if (archive) ref.getMetadata().setObsolete(superseded);
 		}
 		ref.getMetadata().setIgnored(ignored);
 		pushUniqueModified(ref);
@@ -168,7 +171,12 @@ public class Ingest {
 		} else if (archive) {
 			refRepository.setOlderVersionsObsolete(ref.getUrl(), ref.getOrigin(), ref.getModified());
 		}
-		messages.updateRef(ref);
+		// Historical versions are not current, only advance the cursor
+		if (superseded) {
+			messages.updateCursor(ref.getOrigin(), ref.getModified());
+		} else {
+			messages.updateRef(ref);
+		}
 	}
 
 	@Transactional
@@ -204,7 +212,10 @@ public class Ingest {
 		meta.ref(rootOrigin, tombstone);
 		ensureCreateUniqueModified(tombstone);
 		meta.sources(rootOrigin, tombstone, existing);
-		afterCommit(() -> messages.deleteRef(existing));
+		afterCommit(() -> {
+			messages.deleteRef(existing);
+			messages.updateCursor(tombstone.getOrigin(), tombstone.getModified());
+		});
 	}
 
 	void ensureCreateUniqueModified(Ref ref) {

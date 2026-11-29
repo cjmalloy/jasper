@@ -27,6 +27,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.Instant;
 
+import static jasper.util.Transactions.afterCommit;
 import static jasper.component.Replicator.deletedTag;
 import static jasper.component.Replicator.deletorTag;
 import static jasper.component.Replicator.isDeletorTag;
@@ -138,6 +139,7 @@ public class IngestExt {
 		tombstone.setTag(localTag(qualifiedTag));
 		tombstone.setOrigin(tagOrigin(qualifiedTag));
 		ensureCreateUniqueModified(tombstone);
+		afterCommit(() -> messages.updateCursor(tombstone.getOrigin(), tombstone.getModified()));
 	}
 
 	private boolean existingTombstone(Ext ext) {

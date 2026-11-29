@@ -30,9 +30,7 @@ import static jasper.repository.spec.RefSpec.isNotObsolete;
 import static jasper.repository.spec.RefSpec.isUrl;
 import static jasper.repository.spec.RefSpec.isUrls;
 import static java.time.Instant.now;
-import static java.util.Comparator.comparing;
 import static java.util.Comparator.comparingInt;
-import static java.util.function.BinaryOperator.maxBy;
 import static java.util.stream.Collectors.toMap;
 import static org.springframework.data.jpa.domain.Specification.not;
 
@@ -317,10 +315,7 @@ public class Meta {
 		if (ref == null) {
 			// Deleting
 			// In archive mode only the latest version in each origin is ranked
-			var maybeLatest = refRepository.findAll(isUrl(existing.getUrl()).and(isUnderOrigin(rootOrigin)))
-				.stream()
-				.collect(toMap(Ref::getOrigin, r -> r, maxBy(comparing(Ref::getModified))))
-				.values()
+			var maybeLatest = refRepository.findAllLatest(isUrl(existing.getUrl()).and(isUnderOrigin(rootOrigin)))
 				.stream()
 				.max(comparingInt((Ref r) -> rank(rootOrigin, r)).thenComparing(Ref::getModified));
 			if (maybeLatest.isPresent()) {
