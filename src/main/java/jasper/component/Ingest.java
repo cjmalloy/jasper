@@ -173,7 +173,7 @@ public class Ingest {
 		}
 		// Historical versions are not current, only advance the cursor
 		if (superseded) {
-			messages.updateCursor(ref.getOrigin(), ref.getModified());
+			if (!ignored) messages.updateCursor(ref.getOrigin(), ref.getModified());
 		} else {
 			messages.updateRef(ref);
 		}
