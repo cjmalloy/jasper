@@ -139,9 +139,11 @@ public class IngestTemplate {
 			var startedAt = Instant.now(ensureUniqueModifiedClock);
 			var tag = isDeletorTag(qualifiedTag) ? deletedTag(qualifiedTag) : qualifiedTag;
 			var deletor = isDeletorTag(qualifiedTag) ? qualifiedTag : deletorTag(qualifiedTag);
-			templateRepository.deleteByQualifiedTagAndModifiedLessThanEqual(tag, startedAt);
-			templateRepository.deleteByQualifiedTagAndModifiedLessThanEqual(deletor, startedAt);
-			afterCommit(() -> messages.invalidateTemplate(tag));
+			new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+				templateRepository.deleteByQualifiedTagAndModifiedLessThanEqual(tag, startedAt);
+				templateRepository.deleteByQualifiedTagAndModifiedLessThanEqual(deletor, startedAt);
+				afterCommit(() -> messages.invalidateTemplate(tag));
+			});
 			return;
 		}
 		var tombstone = new Template();

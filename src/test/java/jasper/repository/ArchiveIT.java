@@ -1670,30 +1670,32 @@ public class ArchiveIT {
 
 	@ParameterizedTest(name = "{0}")
 	@MethodSource("kinds")
-	void testPruneAfterFuturePush(VersionKind kind) {
+	void testPruneKeepsFutureVersions(VersionKind kind) {
+		kind.push("", now.minusSeconds(10), "Past");
 		kind.push("", now.plusSeconds(60), "Future");
 
 		kind.delete("");
 		kind.delete("");
 
 		assertThat(kind.count(""))
-			.isZero();
-		assertThat(kind.countDeletor(""))
-			.isZero();
+			.isEqualTo(2);
+		assertThat(kind.current(""))
+			.isEmpty();
 	}
 
 	@ParameterizedTest(name = "{0}")
 	@MethodSource("tagKinds")
-	void testPruneDeletorAfterFuturePush(VersionKind kind) {
+	void testPruneDeletorKeepsFutureVersions(VersionKind kind) {
+		kind.push("", now.minusSeconds(10), "Past");
 		kind.push("", now.plusSeconds(60), "Future");
 		kind.pushDeleteNotice("", now.plusSeconds(70));
 
 		kind.deleteDeletor("");
 
 		assertThat(kind.count(""))
-			.isZero();
+			.isEqualTo(1);
 		assertThat(kind.countDeletor(""))
-			.isZero();
+			.isEqualTo(1);
 	}
 
 	@Test

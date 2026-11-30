@@ -885,7 +885,8 @@ non-archive mode requires manually deleting old versions and restoring the origi
  * Deleting adds a blank version and sends the regular delete notice. Re-creating a deleted item adds another
    version, and the tombstone stays in the history.
  * Deleting a tombstone, or a deletor tag, prunes every version of the item and its deletor tag in that
-   origin. Only versions modified at or before the start of the prune are removed. This is a local action
+   origin. Only versions modified at or before the start of the prune (by the local clock) are removed;
+   versions dated in the future are kept until the local clock passes them. This is a local action
    using the existing delete permissions: no delete notice is sent and it is not replicated.
  * Once a Ref is deleted, only moderators and admins can re-create or prune it, since its tombstone has no tags.
    Replication is not affected.
