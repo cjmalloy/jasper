@@ -10,8 +10,8 @@
 # - Every write adds a new version. Pushes and pulls never remove rows.
 # - Local writes are dated after the newest version in their origin,
 #   even if a pushed version is dated later than the local clock.
-#   Silent Ref writes add a version dated 1 microsecond after the Ref's newest
-#   version.
+#   Silent Ref writes add a version dated 1 microsecond after the Ref's
+#   newest version.
 # - A blank version (or a plugin/delete Ref) is a tombstone. Single
 #   lookups treat an item whose current version is a tombstone as
 #   deleted, including items that were created blank.
@@ -21,12 +21,10 @@
 # - Deleting adds a blank version and sends the regular delete notice.
 # - Deleting a tombstone or a deletor tag prunes every version of the
 #   item and its deletor tag in that origin, modified at or before the
-#   start of the prune (by the local clock; versions dated in the future
-#   are kept until the local clock passes them). This is a local action
-#   using the existing delete permissions (pruning via a deletor tag also
-#   requires permission to delete the tag it deletes): it is not
-#   replicated, only cached copies of Users, Plugins and Templates are
-#   cleared on every node.
+#   start of the prune. This is a local action using the existing delete
+#   permissions (pruning via a deletor tag also requires permission to
+#   delete the tag it deletes): it is not replicated, only cached copies
+#   of Users, Plugins and Templates are cleared on every node.
 # - Pushes and pulls with validation enabled (the push API, or pulls with
 #   validatePlugins/validateTemplates) fill defaults and fix published
 #   dates the same as on regular servers. Disable validation on pulls to
