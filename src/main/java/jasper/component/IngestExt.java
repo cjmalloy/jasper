@@ -131,10 +131,8 @@ public class IngestExt {
 			var startedAt = Instant.now(ensureUniqueModifiedClock);
 			var tag = isDeletorTag(qualifiedTag) ? deletedTag(qualifiedTag) : qualifiedTag;
 			var deletor = isDeletorTag(qualifiedTag) ? qualifiedTag : deletorTag(qualifiedTag);
-			new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-				extRepository.deleteByQualifiedTagAndModifiedLessThanEqual(tag, startedAt);
-				extRepository.deleteByQualifiedTagAndModifiedLessThanEqual(deletor, startedAt);
-			});
+			extRepository.deleteByQualifiedTagAndModifiedLessThanEqual(tag, startedAt);
+			extRepository.deleteByQualifiedTagAndModifiedLessThanEqual(deletor, startedAt);
 			return;
 		}
 		var tombstone = new Ext();

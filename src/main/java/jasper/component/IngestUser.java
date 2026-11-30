@@ -134,11 +134,9 @@ public class IngestUser {
 			var startedAt = Instant.now(ensureUniqueModifiedClock);
 			var tag = isDeletorTag(qualifiedTag) ? deletedTag(qualifiedTag) : qualifiedTag;
 			var deletor = isDeletorTag(qualifiedTag) ? qualifiedTag : deletorTag(qualifiedTag);
-			new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-				userRepository.deleteByQualifiedTagAndModifiedLessThanEqual(tag, startedAt);
-				userRepository.deleteByQualifiedTagAndModifiedLessThanEqual(deletor, startedAt);
-				afterCommit(() -> messages.invalidateUser(tag));
-			});
+			userRepository.deleteByQualifiedTagAndModifiedLessThanEqual(tag, startedAt);
+			userRepository.deleteByQualifiedTagAndModifiedLessThanEqual(deletor, startedAt);
+			afterCommit(() -> messages.invalidateUser(tag));
 			return;
 		}
 		var tombstone = new User();

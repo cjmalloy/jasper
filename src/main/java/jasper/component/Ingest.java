@@ -23,6 +23,7 @@ import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionSystemException;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
@@ -178,6 +179,7 @@ public class Ingest {
 		}
 	}
 
+	@Transactional
 	@Timed(value = "jasper.ref", histogram = true)
 	public void delete(String rootOrigin, String url, String origin) {
 		var maybeExisting = refRepository.findOneByUrlAndOrigin(url, origin);
@@ -186,23 +188,22 @@ public class Ingest {
 			archiveDelete(rootOrigin, maybeExisting.get());
 			return;
 		}
-		new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-			refRepository.deleteByUrlAndOrigin(url, origin);
-			meta.sources(rootOrigin, null, maybeExisting.get());
-			afterCommit(() -> messages.deleteRef(maybeExisting.get()));
-		});
+		refRepository.deleteByUrlAndOrigin(url, origin);
+		meta.sources(rootOrigin, null, maybeExisting.get());
+		afterCommit(() -> messages.deleteRef(maybeExisting.get()));
 	}
+
 
 	/**
 	 * Deleting appends a blank version (tombstone). Deleting a tombstone prunes every version.
 	 */
 	private void archiveDelete(String rootOrigin, Ref existing) {
+		// Only metadata of older versions is updated, never flush a stale copy
+		em.detach(existing);
 		if (isBlank(existing)) {
 			var startedAt = Instant.now(ensureUniqueModifiedClock);
-			new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-				refRepository.deleteByUrlAndOriginAndModifiedLessThanEqual(existing.getUrl(), existing.getOrigin(), startedAt);
-				meta.sources(rootOrigin, null, existing);
-			});
+			refRepository.deleteByUrlAndOriginAndModifiedLessThanEqual(existing.getUrl(), existing.getOrigin(), startedAt);
+			meta.sources(rootOrigin, null, existing);
 			return;
 		}
 		var tombstone = new Ref();
