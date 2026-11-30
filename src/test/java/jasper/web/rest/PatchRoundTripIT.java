@@ -282,9 +282,9 @@ class PatchRoundTripIT {
 		assertThat(user.get("tagReadAccess")).hasToString("[\"news\"]");
 		assertThat(user.get("tagWriteAccess")).hasToString("[\"+user/alice\"]");
 		assertThat(user.get("external")).hasToString("{\"ids\":[\"ext-1\",\"ext-2\"]}");
-		// pubKey is a byte[] rendered as base64 of the "ssh-rsa ... +user/alice" line
+		// pubKey is a byte[] rendered as base64 of the "ssh-ed25519 ... +user/alice" line
 		assertThat(new String(Base64.getDecoder().decode(user.get("pubKey").asText())))
-			.startsWith("ssh-rsa ")
+			.startsWith("ssh-ed25519 ")
 			.endsWith(" +user/alice");
 		// The private key is never returned
 		assertThat(user.has("key")).isFalse();

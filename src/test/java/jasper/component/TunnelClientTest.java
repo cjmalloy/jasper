@@ -28,7 +28,6 @@ import java.io.IOException;
 import java.net.ConnectException;
 import java.net.NoRouteToHostException;
 import java.nio.channels.UnresolvedAddressException;
-import java.security.KeyPairGenerator;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
@@ -36,7 +35,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 
-import static jasper.util.Crypto.writeRsaPrivatePem;
+import static jasper.util.Crypto.keyPair;
+import static jasper.util.Crypto.writeSshPrivateKey;
 import static org.apache.sshd.common.SshConstants.SSH2_DISCONNECT_BY_APPLICATION;
 import static org.apache.sshd.common.SshConstants.SSH2_DISCONNECT_CONNECTION_LOST;
 import static org.apache.sshd.common.SshConstants.SSH2_DISCONNECT_HOST_KEY_NOT_VERIFIABLE;
@@ -89,9 +89,7 @@ class TunnelClientTest {
 	@BeforeAll
 	static void setUpJackson() throws Exception {
 		ReflectionTestUtils.setField(JacksonConfiguration.class, "om", new ObjectMapper());
-		var kpg = KeyPairGenerator.getInstance("RSA");
-		kpg.initialize(2048);
-		key = writeRsaPrivatePem(kpg.generateKeyPair().getPrivate()).getBytes();
+		key = writeSshPrivateKey(keyPair("ed25519", null));
 	}
 
 	@BeforeEach

@@ -94,6 +94,16 @@ public interface Config {
 			var target = selector(origin);
 			return sshOriginsParsed().stream().anyMatch(s -> s.captures(target) && nesting(origin) == nesting(s.origin));
 		}
+		/**
+		 * Type of generated user and host SSH keys: "ed25519", "ecdsa" or "rsa".
+		 */
+		@Builder.Default
+		private String keyType = "ed25519";
+		/**
+		 * Bits for generated "ecdsa" (256, 384 or 521, default 256) and "rsa" (default 4096) keys.
+		 */
+		@Builder.Default
+		private Integer keySize = null;
 		@Builder.Default
 		private int maxPushEntityBatch = 5000;
 		@Builder.Default
@@ -210,6 +220,8 @@ public interface Config {
 			if (isNotEmpty(server.getWebOrigins())) wrapped = wrapped.withWebOrigins(server.getWebOrigins());
 			if (server.getMaxReplEntityBatch() != null) wrapped = wrapped.withMaxReplEntityBatch(server.getMaxReplEntityBatch());
 			if (isNotEmpty(server.getSshOrigins())) wrapped = wrapped.withSshOrigins(server.getSshOrigins());
+			if (isNotBlank(server.getKeyType())) wrapped = wrapped.withKeyType(server.getKeyType());
+			if (server.getKeySize() != null) wrapped = wrapped.withKeySize(server.getKeySize());
 			if (server.getMaxPushEntityBatch() != null) wrapped = wrapped.withMaxPushEntityBatch(server.getMaxPushEntityBatch());
 			if (server.getMaxPullEntityBatch() != null) wrapped = wrapped.withMaxPullEntityBatch(server.getMaxPullEntityBatch());
 			if (isNotEmpty(server.getScriptSelectors())) wrapped = wrapped.withScriptSelectors(server.getScriptSelectors());

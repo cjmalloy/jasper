@@ -8,6 +8,7 @@ import jasper.domain.User;
 import jasper.domain.User_;
 import jasper.errors.InvalidQueryException;
 import jasper.errors.NotFoundException;
+import jasper.repository.TemplateRepository;
 import jasper.repository.UserRepository;
 import jasper.repository.filter.TagFilter;
 import jasper.repository.spec.SortSpec;
@@ -19,10 +20,14 @@ import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.test.context.support.WithMockUser;
 
+import java.io.ByteArrayInputStream;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
+import static jasper.util.Crypto.writeSshPublicKey;
+import static org.apache.sshd.common.NamedResource.ofName;
+import static org.apache.sshd.common.util.security.SecurityUtils.loadKeyPairIdentities;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.data.domain.Sort.by;
@@ -36,6 +41,9 @@ public class UserServiceIT {
 
 	@Autowired
 	UserRepository userRepository;
+
+	@Autowired
+	TemplateRepository templateRepository;
 
 	@Autowired
 	ConfigCache configCache;
@@ -63,6 +71,52 @@ public class UserServiceIT {
 			.isEqualTo("+user/tester");
 		assertThat(fetched.getName())
 			.isEqualTo("Custom");
+	}
+
+	@Test
+	void testKeygenEd25519() throws Exception {
+		var user = new User();
+		user.setTag("+user/tester");
+		userService.create(user);
+
+		userService.keygen("+user/tester");
+
+		var fetched = userRepository.findOneByQualifiedTag("+user/tester").get();
+		assertThat(new String(fetched.getPubKey()))
+			.startsWith("ssh-ed25519 ")
+			.endsWith(" +user/tester");
+		assertThat(new String(fetched.getKey()))
+			.startsWith("-----BEGIN OPENSSH PRIVATE KEY-----");
+		var keyPair = loadKeyPairIdentities(null, ofName("+user/tester"), new ByteArrayInputStream(fetched.getKey()), null).iterator().next();
+		assertThat(keyPair.getPublic().getAlgorithm())
+			.isEqualTo("Ed25519");
+		assertThat(fetched.getPubKey())
+			.isEqualTo(writeSshPublicKey(keyPair.getPublic(), "+user/tester"));
+	}
+
+	@Test
+	void testKeygenServerConfigKeyType() throws Exception {
+		configCache.init();
+		var template = templateRepository.findByTemplateAndOrigin("_config/server", "").orElseThrow();
+		var original = template.getConfig().deepCopy();
+		try {
+			template.getConfig().put("keyType", "ecdsa").put("keySize", 384);
+			templateRepository.save(template);
+			configCache.clearTemplateCache();
+			var user = new User();
+			user.setTag("+user/tester");
+			userService.create(user);
+
+			userService.keygen("+user/tester");
+
+			var fetched = userRepository.findOneByQualifiedTag("+user/tester").get();
+			assertThat(new String(fetched.getPubKey()))
+				.startsWith("ecdsa-sha2-nistp384 ");
+		} finally {
+			template.setConfig(original);
+			templateRepository.save(template);
+			configCache.clearTemplateCache();
+		}
 	}
 
 	@Test

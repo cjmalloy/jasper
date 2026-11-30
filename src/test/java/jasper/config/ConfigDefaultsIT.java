@@ -28,7 +28,7 @@ public class ConfigDefaultsIT {
 	static final String SECURITY_ORIGIN = "@cfgdefaults";
 	static final String TEST_BASE64_SECRET = "MjY0ZWY2ZTZhYmJhMTkyMmE5MTAxMTg3Zjc2ZDlmZWUwYjk0MDgzODA0MDJiOTgyNTk4MmNjYmQ4Yjg3MmVhYjk0MmE0OGFmNzE2YTQ5ZjliMTEyN2NlMWQ4MjA5OTczYjU2NzAxYTc4YThkMzYxNzdmOTk5MTIxODZhMTkwMDM=";
 
-	static final String SERVER_DEFAULT_JSON = "{\"emailHost\":\"jasper.local\",\"maxSources\":1000,\"modSeals\":[\"seal\",\"+seal\",\"_seal\",\"_moderated\"],\"editorSeals\":[\"plugin/qc\"],\"webOrigins\":[\"\"],\"maxReplEntityBatch\":500,\"sshOrigins\":[\"\"],\"maxPushEntityBatch\":5000,\"maxPullEntityBatch\":5000,\"scriptSelectors\":[\"\"],\"hostBlacklist\":[\"*.local\"],\"maxConcurrentScripts\":100000,\"maxConcurrentReplication\":3,\"maxRequests\":500,\"maxRequestsPeriod\":\"PT0.0000005S\",\"maxConcurrentRequests\":500,\"maxConcurrentFetch\":10,\"storage\":\"local\",\"storageBucket\":\"\",\"storageRoutes\":[]}";
+	static final String SERVER_DEFAULT_JSON = "{\"emailHost\":\"jasper.local\",\"maxSources\":1000,\"modSeals\":[\"seal\",\"+seal\",\"_seal\",\"_moderated\"],\"editorSeals\":[\"plugin/qc\"],\"webOrigins\":[\"\"],\"maxReplEntityBatch\":500,\"sshOrigins\":[\"\"],\"keyType\":\"ed25519\",\"maxPushEntityBatch\":5000,\"maxPullEntityBatch\":5000,\"scriptSelectors\":[\"\"],\"hostBlacklist\":[\"*.local\"],\"maxConcurrentScripts\":100000,\"maxConcurrentReplication\":3,\"maxRequests\":500,\"maxRequestsPeriod\":\"PT0.0000005S\",\"maxConcurrentRequests\":500,\"maxConcurrentFetch\":10,\"storage\":\"local\",\"storageBucket\":\"\",\"storageRoutes\":[]}";
 	static final String SECURITY_DEFAULT_JSON = "{\"mode\":\"\",\"clientId\":\"\",\"base64Secret\":\"\",\"secret\":\"\",\"jwksUri\":\"\",\"tokenEndpoint\":\"\",\"scimEndpoint\":\"\",\"usernameClaim\":\"sub\",\"externalId\":false,\"emailDomainInUsername\":false,\"rootEmailDomain\":\"\",\"verifiedEmailClaim\":\"verified_email\",\"authoritiesClaim\":\"auth\",\"readAccessClaim\":\"readAccess\",\"writeAccessClaim\":\"writeAccess\",\"tagReadAccessClaim\":\"tagReadAccess\",\"tagWriteAccessClaim\":\"tagWriteAccess\",\"minRole\":\"ROLE_ANONYMOUS\",\"minWriteRole\":\"ROLE_VIEWER\",\"minFetchRole\":\"ROLE_USER\",\"minConfigRole\":\"ROLE_ADMIN\",\"minReadBackupsRole\":\"ROLE_ADMIN\",\"defaultRole\":\"ROLE_ANONYMOUS\",\"defaultUser\":\"\",\"maxRequests\":50,\"maxRequestsPeriod\":\"PT0.0000005S\",\"maxConcurrentRequests\":0,\"maxConcurrentScripts\":5,\"scriptLimits\":{}}";
 
 	@Autowired
@@ -68,6 +68,8 @@ public class ConfigDefaultsIT {
 
 	static void assertServerDefaults(ServerConfig c, List<String> webOrigins) {
 		assertThat(c.getEmailHost()).isEqualTo("jasper.local");
+		assertThat(c.getKeyType()).isEqualTo("ed25519");
+		assertThat(c.getKeySize()).isNull();
 		assertThat(c.getMaxSources()).isEqualTo(1000);
 		assertThat(c.getModSeals()).containsExactly("seal", "+seal", "_seal", "_moderated");
 		assertThat(c.getEditorSeals()).containsExactly("plugin/qc");
@@ -256,6 +258,20 @@ public class ConfigDefaultsIT {
 		assertThat(c.getModSeals()).containsExactly("seal", "+seal", "_seal", "_moderated");
 		assertThat(c.getMaxRequestsPeriod()).isEqualTo(Duration.ofNanos(500));
 		assertThat(c.getStorageRoutes()).isNotNull().isEmpty();
+	}
+
+	@Test
+	void serverKeyOverridesTakePrecedence() {
+		var config = ServerConfig.builder().keyType("ecdsa").keySize(384).build();
+		var overrides = new Props();
+
+		assertThat(config.wrap(overrides).getKeyType()).isEqualTo("ecdsa");
+		assertThat(config.wrap(overrides).getKeySize()).isEqualTo(384);
+
+		overrides.getOverride().getServer().setKeyType("rsa");
+		overrides.getOverride().getServer().setKeySize(2048);
+		assertThat(config.wrap(overrides).getKeyType()).isEqualTo("rsa");
+		assertThat(config.wrap(overrides).getKeySize()).isEqualTo(2048);
 	}
 
 	// ---------- SecurityConfig ----------
