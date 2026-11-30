@@ -60,11 +60,17 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.context.request.RequestContextHolder;
 
 import static jasper.repository.spec.OriginSpec.isOrigin;
 import static jasper.repository.spec.RefSpec.isUrl;
@@ -1660,6 +1666,99 @@ public class ArchiveIT {
 
 		assertThat(configCache.getSchemas("test", ""))
 			.isEmpty();
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("kinds")
+	void testPruneAfterFuturePush(VersionKind kind) {
+		kind.push("", now.plusSeconds(60), "Future");
+
+		kind.delete("");
+		kind.delete("");
+
+		assertThat(kind.count(""))
+			.isZero();
+		assertThat(kind.countDeletor(""))
+			.isZero();
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("tagKinds")
+	void testPruneDeletorAfterFuturePush(VersionKind kind) {
+		kind.push("", now.plusSeconds(60), "Future");
+		kind.pushDeleteNotice("", now.plusSeconds(70));
+
+		kind.deleteDeletor("");
+
+		assertThat(kind.count(""))
+			.isZero();
+		assertThat(kind.countDeletor(""))
+			.isZero();
+	}
+
+	@Test
+	void testDeleteRetriesModifiedCollision() {
+		push("", "First", now.minusSeconds(10));
+		// An ignored Ref is excluded from getCursor, so a delete at the same instant collides on (modified, origin)
+		var ignored = ref("", "Ignored", now);
+		ignored.setUrl("https://www.example.com/ignored");
+		ingest.push("", ignored, false, false, true);
+
+		var ticks = new AtomicInteger();
+		VersionKind.clock(ingest, new Clock() {
+			@Override public ZoneId getZone() { return ZoneOffset.UTC; }
+			@Override public Clock withZone(ZoneId zone) { return this; }
+			@Override public Instant instant() { return now.plusMillis(ticks.getAndIncrement()); }
+		});
+
+		refService.delete(URL, "");
+
+		assertThat(ticks.get())
+			.isGreaterThan(1);
+		assertThat(refRepository.findCurrent(URL, ""))
+			.isEmpty();
+	}
+
+	@Test
+	void testConcurrentExtServiceDeletesRetryModifiedCollision() throws Exception {
+		int n = 4;
+		for (int i = 0; i < n; i++) {
+			ingestExt.push("", ext("test" + i, now.minusSeconds(10 + i), "Item " + i), false, false);
+		}
+		VersionKind.clock(ingestExt, Clock.fixed(now, ZoneOffset.UTC));
+
+		var securityContext = SecurityContextHolder.getContext();
+		var requestAttributes = RequestContextHolder.getRequestAttributes();
+		var barrier = new CyclicBarrier(n);
+		var pool = Executors.newFixedThreadPool(n);
+		try {
+			List<Future<?>> futures = new ArrayList<>();
+			for (int i = 0; i < n; i++) {
+				var tag = "test" + i;
+				futures.add(pool.submit(() -> {
+					SecurityContextHolder.setContext(securityContext);
+					RequestContextHolder.setRequestAttributes(requestAttributes);
+					try {
+						barrier.await();
+						extService.delete(tag);
+					} finally {
+						RequestContextHolder.resetRequestAttributes();
+						SecurityContextHolder.clearContext();
+					}
+					return null;
+				}));
+			}
+			for (var future : futures) {
+				future.get();
+			}
+		} finally {
+			pool.shutdownNow();
+		}
+
+		for (int i = 0; i < n; i++) {
+			assertThat(extRepository.findCurrent("test" + i))
+				.isEmpty();
+		}
 	}
 
 	int backfill(String origin, int batchSize) {
