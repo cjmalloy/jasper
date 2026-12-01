@@ -131,11 +131,19 @@ public class SQLiteDialect extends org.hibernate.community.dialect.SQLiteDialect
 		// Collation function for binary sorting (SQLite uses BINARY collation)
 		functionRegistry.registerPattern("collate_c", "(?1) COLLATE BINARY", string);
 		// Full-text search: use FTS5 via textsearch_en (stores rowid) correlated with ref_fts virtual table
+		// bm25() is negative with lower being more relevant, so negate it to rank like ts_rank_cd; column weights mirror the A/B/C weights (title, comment, url)
 		functionRegistry.registerPattern("websearch_to_tsquery", "'\"' || REPLACE(?1, '\"', '\"\"') || '\"'", string);
 		functionRegistry.registerPattern("ts_match_vq", "EXISTS (SELECT 1 FROM ref_fts WHERE ref_fts MATCH ?2 AND ref_fts.rowid = CAST(?1 AS INTEGER))", bool);
-		functionRegistry.registerPattern("ts_rank_cd", "COALESCE((SELECT bm25(ref_fts) FROM ref_fts WHERE ref_fts MATCH ?2 AND ref_fts.rowid = CAST(?1 AS INTEGER)), 0)", doubleType);
+		functionRegistry.registerPattern("ts_rank_cd", "COALESCE((SELECT -bm25(ref_fts, 4.0, 2.0, 1.0) FROM ref_fts WHERE ref_fts MATCH ?2 AND ref_fts.rowid = CAST(?1 AS INTEGER)), 0)", doubleType);
+		// Substring fallback for pg_trgm word similarity on SQLite
+		functionRegistry.registerPattern("trgm_match", "(?2 LIKE ?3 ESCAPE '\\')", bool);
+		functionRegistry.registerPattern("trgm_rank", "CASE WHEN ?2 IS NOT NULL AND INSTR(LOWER(?2), LOWER(?1)) > 0 THEN 1.0 ELSE 0.0 END", doubleType);
 		// jsonb_array_append: append a text value to a JSON array
 		functionRegistry.registerPattern("jsonb_array_append", "json_insert(?1, '$[#]', ?2)", jsonb);
+		// Spatial functions registered in SQLiteConfig
+		functionRegistry.registerPattern("geo_bbox", "geo_bbox(?1, ?2, ?3, ?4, ?5)", bool);
+		functionRegistry.registerPattern("geo_near", "geo_near(?1, ?2, ?3, ?4)", bool);
+		functionRegistry.registerPattern("geo_distance", "geo_distance(?1, ?2, ?3)", doubleType);
 	}
 
 	/**

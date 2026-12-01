@@ -34,7 +34,6 @@ import org.springframework.integration.annotation.ServiceActivator;
 import org.springframework.messaging.Message;
 import org.springframework.stereotype.Component;
 
-import java.security.interfaces.RSAPublicKey;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -55,8 +54,8 @@ import static jasper.domain.proj.Tag.tagOrigin;
 import static jasper.plugin.Origin.getOrigin;
 import static jasper.repository.spec.QualifiedTag.concat;
 import static jasper.util.Crypto.keyPair;
-import static jasper.util.Crypto.writeRsaPrivatePem;
-import static jasper.util.Crypto.writeSshRsa;
+import static jasper.util.Crypto.writeSshPrivateKey;
+import static jasper.util.Crypto.writeSshPublicKey;
 import static java.util.Optional.empty;
 import static java.util.Optional.ofNullable;
 import static org.apache.commons.lang3.StringUtils.isBlank;
@@ -130,9 +129,9 @@ public class ConfigCache {
 				var user = new User();
 				user.setTag("+user");
 				user.setOrigin(props.getLocalOrigin());
-				var kp = keyPair();
-				user.setKey(writeRsaPrivatePem(kp.getPrivate()).getBytes());
-				user.setPubKey(writeSshRsa(((RSAPublicKey) kp.getPublic()), KeyUtils.getFingerPrint(kp.getPublic())).getBytes());
+				var kp = keyPair(root().getKeyType(), root().getKeySize());
+				user.setKey(writeSshPrivateKey(kp));
+				user.setPubKey(writeSshPublicKey(kp.getPublic(), KeyUtils.getFingerPrint(kp.getPublic())));
 				ingestUser.create(user);
 			} catch (Exception e) {
 				// Could not generate host keys

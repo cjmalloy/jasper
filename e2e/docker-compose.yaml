@@ -71,7 +71,7 @@ services:
     depends_on:
       - db
   db:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: jasper
       POSTGRES_PASSWORD: jasper
@@ -100,7 +100,7 @@ services:
     depends_on:
       - repl-db
   repl-db:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: jasper
       POSTGRES_PASSWORD: jasper
@@ -132,7 +132,7 @@ services:
     depends_on:
       - tunnel-db
   tunnel-db:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: jasper
       POSTGRES_PASSWORD: jasper

@@ -10,9 +10,12 @@ services:
   web:
     environment:
       SPRING_PROFILES_ACTIVE: prod,jwt,storage,file-cache,scripts,proxy,sqlite
-      SPRING_DATASOURCE_URL: jdbc:sqlite:file:jasper-test?mode=memory&cache=shared
+      # A WAL file like production, so reads use the read pool. tmpfs keeps each run fresh.
+      SPRING_DATASOURCE_URL: jdbc:sqlite:/db/db.sqlite?journal_mode=WAL&busy_timeout=10000&synchronous=NORMAL
       SPRING_DATASOURCE_USERNAME: ''
       SPRING_DATASOURCE_PASSWORD: ''
+    tmpfs:
+      - /db
     depends_on:
       db:
         condition: service_started
@@ -20,9 +23,12 @@ services:
   repl-web:
     environment:
       SPRING_PROFILES_ACTIVE: prod,storage,file-cache,sqlite
-      SPRING_DATASOURCE_URL: jdbc:sqlite:file:jasper-test?mode=memory&cache=shared
+      # A WAL file like production, so reads use the read pool. tmpfs keeps each run fresh.
+      SPRING_DATASOURCE_URL: jdbc:sqlite:/db/db.sqlite?journal_mode=WAL&busy_timeout=10000&synchronous=NORMAL
       SPRING_DATASOURCE_USERNAME: ''
       SPRING_DATASOURCE_PASSWORD: ''
+    tmpfs:
+      - /db
     depends_on:
       repl-db:
         condition: service_started
@@ -30,9 +36,12 @@ services:
   tunnel-web:
     environment:
       SPRING_PROFILES_ACTIVE: prod,storage,sqlite
-      SPRING_DATASOURCE_URL: jdbc:sqlite:file:jasper-test?mode=memory&cache=shared
+      # A WAL file like production, so reads use the read pool. tmpfs keeps each run fresh.
+      SPRING_DATASOURCE_URL: jdbc:sqlite:/db/db.sqlite?journal_mode=WAL&busy_timeout=10000&synchronous=NORMAL
       SPRING_DATASOURCE_USERNAME: ''
       SPRING_DATASOURCE_PASSWORD: ''
+    tmpfs:
+      - /db
     depends_on:
       tunnel-db:
         condition: service_started

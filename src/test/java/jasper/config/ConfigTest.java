@@ -30,6 +30,14 @@ class ConfigTest {
 	}
 
 	@Test
+	void testWrapOverridesFuzzySearch() {
+		var props = new Props();
+		assertThat(Config.ServerConfig.builder().build().wrap(props).isFuzzySearch()).isTrue();
+		props.getOverride().getServer().setFuzzySearch(false);
+		assertThat(Config.ServerConfig.builder().build().wrap(props).isFuzzySearch()).isFalse();
+	}
+
+	@Test
 	void testScriptWithPluginAndOrigin_MatchesExactOrigin() {
 		var config = Config.ServerConfig.builder()
 			.scriptSelectors(List.of("_plugin/delta/scrape@alice"))
