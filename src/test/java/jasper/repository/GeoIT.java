@@ -218,6 +218,25 @@ public class GeoIT {
 	}
 
 	@Test
+	void testSphericalContainmentAndCoordinateAliases() throws Exception {
+		// The 70N edge is a great circle bulging north to ~70.28N, so 70.1N is outside, ~20km from it
+		saveRef("https://example.com/arctic", "plugin/geo/polygon",
+			"""
+			{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-10,70],[10,70],[10,80],[-10,80],[-10,70]]]}}
+			""");
+		// Falls back to lat/lon when lng is null
+		saveRef("https://example.com/alias", "plugin/geo/polygon",
+			"""
+			{"lat":40,"lng":null,"lon":-74}
+			""");
+
+		assertThat(geoUrls("plugins->plugin/geo/polygon:geo/near/0;70.1;1000")).isEmpty();
+		assertThat(geoUrls("plugins->plugin/geo/polygon:geo/near/0;70.1;25000")).containsExactly("https://example.com/arctic");
+		assertThat(geoUrls("plugins->plugin/geo/polygon:geo/near/0;75;1")).containsExactly("https://example.com/arctic");
+		assertThat(geoUrls("plugins->plugin/geo/polygon:geo/near/-74;40;1")).containsExactly("https://example.com/alias");
+	}
+
+	@Test
 	void testNestedGeoFieldAndExtGeoFilter() throws Exception {
 		saveRef("https://example.com/nested-near", "plugin/place",
 			"""

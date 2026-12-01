@@ -272,7 +272,7 @@ public class SQLiteConfig implements BeanPostProcessor {
 
 		double distanceMeters(double lon, double lat) {
 			for (var polygon : polygons) {
-				if (inPolygon(lon, lat, polygon)) return 0.0;
+				if (inSphericalPolygon(unit(lon, lat), polygon)) return 0.0;
 			}
 			var p = unit(lon, lat);
 			var min = Double.POSITIVE_INFINITY;
@@ -328,18 +328,18 @@ public class SQLiteConfig implements BeanPostProcessor {
 			if ("Point".equals(type) && node.path("coordinates").path(0).asDouble(1) == 0 && node.path("coordinates").path(1).asDouble(1) == 0) return false;
 			return extractGeoJson(node, type, geo);
 		}
-		var latNode = node.get("lat");
-		var lonNode = node.has("lng") ? node.get("lng") : node.get("lon");
-		if (latNode == null || lonNode == null) {
-			latNode = node.get("latitude");
-			lonNode = node.get("longitude");
+		// First fully numeric pair, in the same order as safe_geom
+		for (var keys : new String[][]{{"lat", "lng"}, {"lat", "lon"}, {"latitude", "longitude"}}) {
+			var latNode = node.path(keys[0]);
+			var lonNode = node.path(keys[1]);
+			if (!latNode.isNumber() || !lonNode.isNumber()) continue;
+			var lon = lonNode.asDouble();
+			var lat = latNode.asDouble();
+			if (!validCoord(lon, lat)) return false;
+			geo.points.add(new double[]{lon, lat});
+			return true;
 		}
-		if (latNode == null || lonNode == null || !latNode.isNumber() || !lonNode.isNumber()) return false;
-		var lon = lonNode.asDouble();
-		var lat = latNode.asDouble();
-		if (!validCoord(lon, lat)) return false;
-		geo.points.add(new double[]{lon, lat});
-		return true;
+		return false;
 	}
 
 	private static boolean extractGeoJson(JsonNode node, String type, ParsedGeo geo) {
@@ -463,6 +463,30 @@ public class SQLiteConfig implements BeanPostProcessor {
 			if (pointInRing(x, y, polygon.get(i))) return false;
 		}
 		return true;
+	}
+
+	/**
+	 * Like {@link #inPolygon} with great-circle edges, as PostGIS geography uses for distances.
+	 */
+	private static boolean inSphericalPolygon(double[] p, List<List<double[]>> polygon) {
+		if (!inSphericalRing(p, polygon.getFirst())) return false;
+		for (int i = 1; i < polygon.size(); i++) {
+			if (inSphericalRing(p, polygon.get(i))) return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Winding number: the signed angles subtended at p by each edge sum to ±2π inside the ring and 0 outside.
+	 */
+	private static boolean inSphericalRing(double[] p, List<double[]> ring) {
+		var total = 0.0;
+		for (int i = 0, j = ring.size() - 1; i < ring.size(); j = i++) {
+			var a = unit(ring.get(j)[0], ring.get(j)[1]);
+			var b = unit(ring.get(i)[0], ring.get(i)[1]);
+			total += Math.atan2(dot(p, cross(a, b)), dot(a, b) - dot(a, p) * dot(b, p));
+		}
+		return Math.abs(total) > Math.PI;
 	}
 
 	private static boolean pointInRing(double x, double y, List<double[]> ring) {
