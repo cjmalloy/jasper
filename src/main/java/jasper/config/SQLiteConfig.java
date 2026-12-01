@@ -61,14 +61,28 @@ public class SQLiteConfig implements BeanPostProcessor, EnvironmentAware {
 	public Object postProcessAfterInitialization(Object bean, String beanName) throws BeansException {
 		if (bean instanceof SQLiteUdfDataSource || bean instanceof ReadWriteDataSource) return bean;
 		if (bean instanceof HikariDataSource write && readPoolSize > 0) {
-			logger.info("Using {} SQLite read connections and a single write connection", readPoolSize);
-			return new ReadWriteDataSource(write, readPoolSize);
+			if (isInMemory(write.getJdbcUrl())) {
+				logger.info("Not using SQLite read connections with an in-memory database");
+			} else {
+				logger.info("Using {} SQLite read connections and a single write connection", readPoolSize);
+				return new ReadWriteDataSource(write, readPoolSize);
+			}
 		}
 		if (bean instanceof DataSource ds) {
 			logger.info("Wrapping DataSource to register SQLite UDFs on every connection");
 			return new SQLiteUdfDataSource(ds);
 		}
 		return bean;
+	}
+
+	/**
+	 * In-memory databases either aren't shared between connections, or use a
+	 * shared cache with table locks instead of WAL, so readers would block the writer.
+	 */
+	static boolean isInMemory(String url) {
+		if (url == null) return false;
+		var u = url.toLowerCase();
+		return u.contains(":memory:") || u.contains("mode=memory");
 	}
 
 	/**

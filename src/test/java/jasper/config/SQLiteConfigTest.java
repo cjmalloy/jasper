@@ -12,6 +12,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import static jasper.config.SQLiteConfig.isInMemory;
 import static jasper.config.SQLiteConfig.isoDurationSeconds;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -35,6 +36,13 @@ public class SQLiteConfigTest {
 		assertThat(isoDurationSeconds("p1dt")).isNull();
 		assertThat(isoDurationSeconds("pt1x")).isNull();
 		assertThat(isoDurationSeconds("37")).isNull();
+	}
+
+	@Test
+	void testIsInMemory() {
+		assertThat(isInMemory("jdbc:sqlite:file:jasper-test?mode=memory&cache=shared")).isTrue();
+		assertThat(isInMemory("jdbc:sqlite::memory:")).isTrue();
+		assertThat(isInMemory("jdbc:sqlite:/var/lib/jasper/db.sqlite?journal_mode=WAL")).isFalse();
 	}
 
 	@Test
