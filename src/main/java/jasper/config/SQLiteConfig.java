@@ -2,13 +2,19 @@ package jasper.config;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeansException;
-import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.beans.factory.config.DestructionAwareBeanPostProcessor;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.context.EnvironmentAware;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.env.Environment;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
+import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
 import org.sqlite.Function;
 import org.sqlite.SQLiteConnection;
 
@@ -17,7 +23,9 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -27,10 +35,15 @@ import java.util.regex.Pattern;
  *
  * Wraps the DataSource via BeanPostProcessor so that UDFs are registered on
  * every connection obtained from the pool, surviving connection recycling.
+ *
+ * SQLite allows a single writer, but in WAL mode readers never block it. The
+ * configured Hikari pool (one connection) is kept for writes, and read-only
+ * transactions get their own pool of {@code jasper.sqlite-read-pool-size}
+ * query-only connections, so a slow read doesn't stall the whole server.
  */
 @Configuration
 @Profile("sqlite")
-public class SQLiteConfig implements BeanPostProcessor {
+public class SQLiteConfig implements DestructionAwareBeanPostProcessor, EnvironmentAware {
 	private static final Logger logger = LoggerFactory.getLogger(SQLiteConfig.class);
 	private static final ObjectMapper om = new ObjectMapper();
 	/**
@@ -43,13 +56,94 @@ public class SQLiteConfig implements BeanPostProcessor {
 	private static final Pattern ISO_DURATION = Pattern.compile(
 		"P(?=[0-9]|T[0-9])(?:([0-9]{1,6})Y)?(?:([0-9]{1,6})M)?(?:([0-9]{1,6})W)?(?:([0-9]{1,6})D)?(?:T(?=[0-9])(?:([0-9]{1,6})H)?(?:([0-9]{1,6})M)?(?:([0-9]{1,9}(?:[.][0-9]{1,9})?)S)?)?");
 
+	private int readPoolSize = 10;
+	/**
+	 * Spring only destroys the original write pool bean, so close the read pools alongside it.
+	 */
+	private final Map<HikariDataSource, ReadWriteDataSource> readWrite = new ConcurrentHashMap<>();
+
+	@Override
+	public void setEnvironment(Environment env) {
+		readPoolSize = Binder.get(env).bind("jasper.sqlite-read-pool-size", Integer.class).orElse(10);
+	}
+
 	@Override
 	public Object postProcessAfterInitialization(Object bean, String beanName) throws BeansException {
-		if (bean instanceof DataSource ds && !(bean instanceof SQLiteUdfDataSource)) {
+		if (bean instanceof SQLiteUdfDataSource || bean instanceof ReadWriteDataSource) return bean;
+		if (bean instanceof HikariDataSource write && readPoolSize > 0) {
+			if (isInMemory(write.getJdbcUrl())) {
+				logger.info("Not using SQLite read connections with an in-memory database");
+			} else {
+				logger.info("Using {} SQLite read connections and a single write connection", readPoolSize);
+				var ds = new ReadWriteDataSource(write, readPoolSize);
+				readWrite.put(write, ds);
+				return ds;
+			}
+		}
+		if (bean instanceof DataSource ds) {
 			logger.info("Wrapping DataSource to register SQLite UDFs on every connection");
 			return new SQLiteUdfDataSource(ds);
 		}
 		return bean;
+	}
+
+	@Override
+	public boolean requiresDestruction(Object bean) {
+		return bean instanceof HikariDataSource ds && readWrite.containsKey(ds);
+	}
+
+	@Override
+	public void postProcessBeforeDestruction(Object bean, String beanName) throws BeansException {
+		if (bean instanceof HikariDataSource ds) {
+			var rw = readWrite.remove(ds);
+			if (rw != null) rw.getReadPool().close();
+		}
+	}
+
+	/**
+	 * In-memory databases either aren't shared between connections, or use a
+	 * shared cache with table locks instead of WAL, so readers would block the writer.
+	 */
+	static boolean isInMemory(String url) {
+		if (url == null) return false;
+		var u = url.toLowerCase();
+		return u.contains(":memory:") || u.contains("mode=memory");
+	}
+
+	/**
+	 * Routes read-only transactions to a separate pool of query-only connections
+	 * and everything else to the single write connection.
+	 */
+	static class ReadWriteDataSource extends LazyConnectionDataSourceProxy implements AutoCloseable {
+		private final HikariDataSource write;
+		private final HikariDataSource read;
+
+		ReadWriteDataSource(HikariDataSource write, int readPoolSize) {
+			this.write = write;
+			var config = new HikariConfig();
+			write.copyStateTo(config);
+			config.setPoolName((write.getPoolName() == null ? "Hikari" : write.getPoolName()) + "-read");
+			config.setMaximumPoolSize(readPoolSize);
+			// sqlite-jdbc can't change the read-only flag after opening, so guard writes with a pragma instead
+			config.setReadOnly(false);
+			config.setConnectionInitSql("PRAGMA query_only = true");
+			this.read = new HikariDataSource(config);
+			setTargetDataSource(new SQLiteUdfDataSource(write));
+			setReadOnlyDataSource(new SQLiteUdfDataSource(read));
+			setDefaultAutoCommit(write.isAutoCommit());
+			setDefaultTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+			afterPropertiesSet();
+		}
+
+		HikariDataSource getReadPool() {
+			return read;
+		}
+
+		@Override
+		public void close() {
+			read.close();
+			write.close();
+		}
 	}
 
 	/**
