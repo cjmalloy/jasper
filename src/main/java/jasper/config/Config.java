@@ -48,6 +48,11 @@ public interface Config {
 		private String emailHost = "jasper.local";
 		@Builder.Default
 		private int maxSources = 1000;
+		/**
+		 * Fuzzy/substring trigram (pg_trgm) matching in Ref search.
+		 */
+		@Builder.Default
+		private boolean fuzzySearch = true;
 		@Builder.Default
 		private List<String> modSeals = List.of("seal", "+seal", "_seal", "_moderated");
 		@Builder.Default
@@ -205,6 +210,7 @@ public interface Config {
 			var server = props.getOverride().getServer();
 			if (isNotBlank(server.getEmailHost())) wrapped = wrapped.withEmailHost(server.getEmailHost());
 			if (server.getMaxSources() != null) wrapped = wrapped.withMaxSources(server.getMaxSources());
+			if (server.getFuzzySearch() != null) wrapped = wrapped.withFuzzySearch(server.getFuzzySearch());
 			if (isNotEmpty(server.getModSeals())) wrapped = wrapped.withModSeals(server.getModSeals());
 			if (isNotEmpty(server.getEditorSeals())) wrapped = wrapped.withEditorSeals(server.getEditorSeals());
 			if (isNotEmpty(server.getWebOrigins())) wrapped = wrapped.withWebOrigins(server.getWebOrigins());
