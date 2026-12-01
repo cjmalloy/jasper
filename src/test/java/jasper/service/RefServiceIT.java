@@ -10,6 +10,7 @@ import jasper.component.Ingest;
 import jasper.domain.Metadata;
 import jasper.domain.Plugin;
 import jasper.domain.Ref;
+import jasper.domain.Template;
 import jasper.domain.User;
 import jasper.errors.AlreadyExistsException;
 import jasper.errors.InvalidPatchException;
@@ -987,7 +988,13 @@ public class RefServiceIT {
 		ref.setTitle("PostgreSQL Trigram Guide");
 		ref.setTags(List.of("public"));
 		refRepository.save(ref);
-		var server = templateRepository.findByTemplateAndOrigin("_config/server", "").orElseThrow();
+		var existing = templateRepository.findByTemplateAndOrigin("_config/server", "");
+		var server = existing.orElseGet(() -> {
+			var t = new Template();
+			t.setTag("_config/server");
+			t.setOrigin("");
+			return t;
+		});
 		var original = server.getConfig();
 		server.setConfig((ObjectNode) new ObjectMapper().readTree("{\"trgmSearch\": false}"));
 		templateRepository.save(server);
@@ -1004,15 +1011,61 @@ public class RefServiceIT {
 			assertThat(refService.count(RefFilter.builder().search("postgr").build())).isZero();
 			assertThat(refService.count(RefFilter.builder().search("trigram").build())).isEqualTo(1);
 		} finally {
-			server.setConfig(original);
-			templateRepository.save(server);
+			if (existing.isPresent()) {
+				server.setConfig(original);
+				templateRepository.save(server);
+			} else {
+				templateRepository.delete(server);
+			}
 			configCache.clearTemplateCache();
 		}
 	}
 
 	@Test
+	void testGetPageRefSearchTrgmInteriorSubstring() {
+		var ref1 = new Ref();
+		ref1.setUrl(URL + "/one");
+		ref1.setTitle("PostgreSQL");
+		ref1.setTags(List.of("public"));
+		refRepository.save(ref1);
+		var ref2 = new Ref();
+		ref2.setUrl(URL + "/two");
+		ref2.setTitle("Unrelated");
+		ref2.setTags(List.of("public"));
+		refRepository.save(ref2);
+
+		assertThat(refService.count(RefFilter.builder().search("gre").build())).isEqualTo(1);
+		assertThat(refService.count(RefFilter.builder().search("sql").build())).isEqualTo(1);
+		assertThat(refService.count(RefFilter.builder().search("e_q").build())).isZero();
+	}
+
+	@Test
+	void testGetPageRefSearchFulltextRanksAboveSubstring() {
+		var ref1 = new Ref();
+		ref1.setUrl(URL + "/one");
+		ref1.setTitle("Catalog");
+		ref1.setTags(List.of("public"));
+		refRepository.save(ref1);
+		var ref2 = new Ref();
+		ref2.setUrl(URL + "/two");
+		ref2.setTitle("Cat");
+		ref2.setTags(List.of("public"));
+		refRepository.save(ref2);
+
+		var page = refService.page(
+			RefFilter.builder()
+				.search("cat")
+				.rankedOrder(true)
+				.build(),
+			PageRequest.of(0, 10));
+
+		assertThat(page.getContent()).extracting("url").containsExactly(URL + "/two", URL + "/one");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"cat -dog", "cat\t-dog", "cat\n-dog"})
 	@jasper.DisabledOnSqlite
-	void testGetPageRefSearchWebsearchNegationPostgres() {
+	void testGetPageRefSearchWebsearchNegationPostgres(String search) {
 		var ref1 = new Ref();
 		ref1.setUrl(URL + "/cat");
 		ref1.setTitle("Cat Guide");
@@ -1026,7 +1079,7 @@ public class RefServiceIT {
 
 		var page = refService.page(
 			RefFilter.builder()
-				.search("cat -dog")
+				.search(search)
 				.rankedOrder(true)
 				.build(),
 			PageRequest.of(0, 10));

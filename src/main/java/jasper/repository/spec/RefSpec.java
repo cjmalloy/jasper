@@ -17,6 +17,7 @@ import org.springframework.data.jpa.domain.Specification;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import static jasper.domain.proj.Tag.isPublicTag;
 import static jasper.domain.proj.Tag.publicTag;
@@ -28,18 +29,24 @@ import static org.springframework.data.jpa.domain.Specification.unrestricted;
 
 public class RefSpec {
 
+	private static final Pattern WEBSEARCH_OPERATORS = Pattern.compile("(^|\\s)-|\"|(^|\\s)or(\\s|$)", Pattern.CASE_INSENSITIVE);
+
 	private static boolean hasWebsearchOperators(String search) {
-		var trimmed = search.trim();
-		return trimmed.startsWith("-")
-			|| trimmed.contains(" -")
-			|| trimmed.contains("\"")
-			|| trimmed.contains(" OR ");
+		return WEBSEARCH_OPERATORS.matcher(search).find();
+	}
+
+	private static String likeContains(String search) {
+		return "%" + search.trim()
+			.replace("\\", "\\\\")
+			.replace("%", "\\%")
+			.replace("_", "\\_") + "%";
 	}
 
 	public static Specification<Ref> fulltextEn(String search, boolean rankedOrder, boolean trgm) {
 		return (root, query, cb) -> {
 			var searchQuery = cb.function("websearch_to_tsquery", Object.class, cb.literal(search));
 			var searchLiteral = cb.literal(search);
+			var searchPattern = cb.literal(likeContains(search));
 			var fulltextMatch = cb.isTrue(
 				cb.function("ts_match_vq", Boolean.class,
 					root.get(Ref_.textsearchEn),
@@ -65,9 +72,9 @@ public class RefSpec {
 			}
 			return cb.or(
 				fulltextMatch,
-				cb.isTrue(cb.function("trgm_match", Boolean.class, searchLiteral, root.get(Ref_.title))),
-				cb.isTrue(cb.function("trgm_match", Boolean.class, searchLiteral, root.get(Ref_.comment))),
-				cb.isTrue(cb.function("trgm_match", Boolean.class, searchLiteral, root.get(Ref_.url)))
+				cb.isTrue(cb.function("trgm_match", Boolean.class, searchLiteral, root.get(Ref_.title), searchPattern)),
+				cb.isTrue(cb.function("trgm_match", Boolean.class, searchLiteral, root.get(Ref_.comment), searchPattern)),
+				cb.isTrue(cb.function("trgm_match", Boolean.class, searchLiteral, root.get(Ref_.url), searchPattern))
 			);
 		};
 	}
