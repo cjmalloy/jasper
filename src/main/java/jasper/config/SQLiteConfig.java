@@ -1,13 +1,19 @@
 package jasper.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.context.EnvironmentAware;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.env.Environment;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
+import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
 import org.sqlite.Function;
 import org.sqlite.SQLiteConnection;
 
@@ -23,10 +29,15 @@ import java.util.regex.Pattern;
  *
  * Wraps the DataSource via BeanPostProcessor so that UDFs are registered on
  * every connection obtained from the pool, surviving connection recycling.
+ *
+ * SQLite allows a single writer, but in WAL mode readers never block it. The
+ * configured Hikari pool (one connection) is kept for writes, and read-only
+ * transactions get their own pool of {@code jasper.sqlite-read-pool-size}
+ * query-only connections, so a slow read doesn't stall the whole server.
  */
 @Configuration
 @Profile("sqlite")
-public class SQLiteConfig implements BeanPostProcessor {
+public class SQLiteConfig implements BeanPostProcessor, EnvironmentAware {
 	private static final Logger logger = LoggerFactory.getLogger(SQLiteConfig.class);
 	private static final ObjectMapper om = new ObjectMapper();
 	/**
@@ -39,13 +50,57 @@ public class SQLiteConfig implements BeanPostProcessor {
 	private static final Pattern ISO_DURATION = Pattern.compile(
 		"P(?=[0-9]|T[0-9])(?:([0-9]{1,6})Y)?(?:([0-9]{1,6})M)?(?:([0-9]{1,6})W)?(?:([0-9]{1,6})D)?(?:T(?=[0-9])(?:([0-9]{1,6})H)?(?:([0-9]{1,6})M)?(?:([0-9]{1,9}(?:[.][0-9]{1,9})?)S)?)?");
 
+	private int readPoolSize = 10;
+
+	@Override
+	public void setEnvironment(Environment env) {
+		readPoolSize = Binder.get(env).bind("jasper.sqlite-read-pool-size", Integer.class).orElse(10);
+	}
+
 	@Override
 	public Object postProcessAfterInitialization(Object bean, String beanName) throws BeansException {
-		if (bean instanceof DataSource ds && !(bean instanceof SQLiteUdfDataSource)) {
+		if (bean instanceof SQLiteUdfDataSource || bean instanceof ReadWriteDataSource) return bean;
+		if (bean instanceof HikariDataSource write && readPoolSize > 0) {
+			logger.info("Using {} SQLite read connections and a single write connection", readPoolSize);
+			return new ReadWriteDataSource(write, readPoolSize);
+		}
+		if (bean instanceof DataSource ds) {
 			logger.info("Wrapping DataSource to register SQLite UDFs on every connection");
 			return new SQLiteUdfDataSource(ds);
 		}
 		return bean;
+	}
+
+	/**
+	 * Routes read-only transactions to a separate pool of query-only connections
+	 * and everything else to the single write connection.
+	 */
+	static class ReadWriteDataSource extends LazyConnectionDataSourceProxy implements AutoCloseable {
+		private final HikariDataSource write;
+		private final HikariDataSource read;
+
+		ReadWriteDataSource(HikariDataSource write, int readPoolSize) {
+			this.write = write;
+			var config = new HikariConfig();
+			write.copyStateTo(config);
+			config.setPoolName((write.getPoolName() == null ? "Hikari" : write.getPoolName()) + "-read");
+			config.setMaximumPoolSize(readPoolSize);
+			// sqlite-jdbc can't change the read-only flag after opening, so guard writes with a pragma instead
+			config.setReadOnly(false);
+			config.setConnectionInitSql("PRAGMA query_only = true");
+			this.read = new HikariDataSource(config);
+			setTargetDataSource(new SQLiteUdfDataSource(write));
+			setReadOnlyDataSource(new SQLiteUdfDataSource(read));
+			setDefaultAutoCommit(write.isAutoCommit());
+			setDefaultTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+			afterPropertiesSet();
+		}
+
+		@Override
+		public void close() {
+			read.close();
+			write.close();
+		}
 	}
 
 	/**
