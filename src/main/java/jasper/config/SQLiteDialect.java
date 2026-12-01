@@ -133,7 +133,8 @@ public class SQLiteDialect extends org.hibernate.community.dialect.SQLiteDialect
 		// Full-text search: use FTS5 via textsearch_en (stores rowid) correlated with ref_fts virtual table
 		functionRegistry.registerPattern("websearch_to_tsquery", "'\"' || REPLACE(?1, '\"', '\"\"') || '\"'", string);
 		functionRegistry.registerPattern("ts_match_vq", "EXISTS (SELECT 1 FROM ref_fts WHERE ref_fts MATCH ?2 AND ref_fts.rowid = CAST(?1 AS INTEGER))", bool);
-		functionRegistry.registerPattern("ts_rank_cd", "COALESCE((SELECT bm25(ref_fts) FROM ref_fts WHERE ref_fts MATCH ?2 AND ref_fts.rowid = CAST(?1 AS INTEGER)), 0)", doubleType);
+		// FTS5 bm25 is lower-is-better, so negate it; column weights mirror the A/B/C weights (title, comment, url)
+		functionRegistry.registerPattern("ts_rank_cd", "COALESCE((SELECT -bm25(ref_fts, 4.0, 2.0, 1.0) FROM ref_fts WHERE ref_fts MATCH ?2 AND ref_fts.rowid = CAST(?1 AS INTEGER)), 0)", doubleType);
 		// jsonb_array_append: append a text value to a JSON array
 		functionRegistry.registerPattern("jsonb_array_append", "json_insert(?1, '$[#]', ?2)", jsonb);
 	}
