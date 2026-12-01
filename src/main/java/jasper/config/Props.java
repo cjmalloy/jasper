@@ -141,6 +141,11 @@ public class Props {
 	 */
 	private int backfillIdleSec = 0;
 	/**
+	 * Number of read-only database connections with SQLite. Writes always use a single connection.
+	 * Set to 0 to share the single connection between reads and writes.
+	 */
+	private int sqliteReadPoolSize = 10;
+	/**
 	 * Number of Refs marked for cascade to update source Metadata for in each run.
 	 */
 	private int cascadeBatchSize = 100;
