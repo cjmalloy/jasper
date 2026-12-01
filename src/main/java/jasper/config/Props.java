@@ -235,6 +235,10 @@ public class Props {
 		 */
 		private Integer maxSources;
 		/**
+		 * Override the server trigram search toggle.
+		 */
+		private Boolean trgmSearch;
+		/**
 		 * Override the server mod seals.
 		 */
 		private List<String> modSeals;

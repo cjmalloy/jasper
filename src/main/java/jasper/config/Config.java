@@ -210,6 +210,7 @@ public interface Config {
 			var server = props.getOverride().getServer();
 			if (isNotBlank(server.getEmailHost())) wrapped = wrapped.withEmailHost(server.getEmailHost());
 			if (server.getMaxSources() != null) wrapped = wrapped.withMaxSources(server.getMaxSources());
+			if (server.getTrgmSearch() != null) wrapped = wrapped.withTrgmSearch(server.getTrgmSearch());
 			if (isNotEmpty(server.getModSeals())) wrapped = wrapped.withModSeals(server.getModSeals());
 			if (isNotEmpty(server.getEditorSeals())) wrapped = wrapped.withEditorSeals(server.getEditorSeals());
 			if (isNotEmpty(server.getWebOrigins())) wrapped = wrapped.withWebOrigins(server.getWebOrigins());

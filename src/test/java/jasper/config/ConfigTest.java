@@ -30,6 +30,14 @@ class ConfigTest {
 	}
 
 	@Test
+	void testWrapOverridesTrgmSearch() {
+		var props = new Props();
+		assertThat(Config.ServerConfig.builder().build().wrap(props).isTrgmSearch()).isTrue();
+		props.getOverride().getServer().setTrgmSearch(false);
+		assertThat(Config.ServerConfig.builder().build().wrap(props).isTrgmSearch()).isFalse();
+	}
+
+	@Test
 	void testScriptWithPluginAndOrigin_MatchesExactOrigin() {
 		var config = Config.ServerConfig.builder()
 			.scriptSelectors(List.of("_plugin/delta/scrape@alice"))
