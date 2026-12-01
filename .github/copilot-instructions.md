@@ -176,7 +176,7 @@ jasper/
 ├── .github/workflows/        # CI pipelines (see above)
 ├── .m2/settings.xml          # Maven settings used by the Dockerfile (mirror commented out)
 ├── docker/entrypoint.sh      # Container entrypoint (heap/GC flags)
-├── docker/postgres/          # Compose db image: postgres:18 + PostGIS (build arg POSTGIS=false for plain)
+├── docker/postgres/          # Compose db image: postgres:19 + PostGIS (build arg POSTGIS=false for plain)
 ├── docs/, _config.yml, _includes/  # GitHub Pages docs
 ├── e2e/                      # Playwright e2e tests (own package.json, Dockerfile and compose files)
 ├── gatling/                  # Separate Maven project for load tests (own Dockerfile and compose files)
@@ -186,7 +186,7 @@ jasper/
 ├── src/main/resources/config/   # application.yml + per-profile files (dev, prod, sqlite, ...) and liquibase/
 ├── src/test/java/            # *Test (unit) and *IT (Spring context) tests
 ├── src/test/resources/config/   # application.yml (test), application-sqlite.yml
-├── docker-compose.yaml       # web (dev,jwt,storage,scripts,proxy) + postgres:18/PostGIS + redis
+├── docker-compose.yaml       # web (dev,jwt,storage,scripts,proxy) + postgres:19/PostGIS + redis
 ├── Dockerfile                # builder → test → deploy stages
 └── pom.xml
 ```
@@ -200,7 +200,7 @@ jasper/
 - `src/main/java/jasper/web/rest/` — REST controllers (`/api/v1/**`, `/pub/api/**`)
 - `src/main/java/jasper/component/vm/` — JavaScript (Bun), Python and Shell script runners
 
-**Versions (check `pom.xml`/`Dockerfile` for current values):** Spring Boot 4.2.x, Spring Cloud 2026.0.x, Java 25 (21 fallback), Maven 3.10 wrapper, PostgreSQL 18, SQLite JDBC 3.53.x, Testcontainers 2.0.x, Liquibase, Caffeine, Redis (optional), Bun 1.4.x in images, Gatling 3.16.x.
+**Versions (check `pom.xml`/`Dockerfile` for current values):** Spring Boot 4.2.x, Spring Cloud 2026.0.x, Java 25 (21 fallback), Maven 3.10 wrapper, PostgreSQL 19, SQLite JDBC 3.53.x, Testcontainers 2.0.x, Liquibase, Caffeine, Redis (optional), Bun 1.4.x in images, Gatling 3.16.x.
 
 ## Code style guidelines
 
