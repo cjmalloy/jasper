@@ -140,6 +140,82 @@ public class GeoIT {
 			"https://example.com/invalid-type");
 	}
 
+	private List<String> geoUrls(String filter) {
+		return refRepository.findAll(RefFilter.builder().filter(List.of(filter)).build().spec())
+			.stream().map(Ref::getUrl).toList();
+	}
+
+	@Test
+	void testJasperUiGeoPlugins() throws Exception {
+		saveRef("https://example.com/multipoint", "plugin/geo/features",
+			"""
+			{"type":"Feature","geometry":{"type":"MultiPoint","coordinates":[[9,9],[11,11]]}}
+			""");
+		saveRef("https://example.com/line", "plugin/geo/features",
+			"""
+			{"type":"Feature","geometry":{"type":"LineString","coordinates":[[9,10.5],[11,10.5]]}}
+			""");
+		saveRef("https://example.com/donut", "plugin/geo/features",
+			"""
+			{"type":"Feature","geometry":{"type":"Polygon","coordinates":[
+				[[5,5],[15,5],[15,15],[5,15],[5,5]],
+				[[8,8],[12,8],[12,12],[8,12],[8,8]]]}}
+			""");
+		saveRef("https://example.com/collection", "plugin/geo/features",
+			"""
+			{"type":"FeatureCollection","features":[
+				{"type":"Feature","geometry":{"type":"Point","coordinates":[0,0]}},
+				{"type":"Feature","geometry":{"type":"Point","coordinates":[10.0005,10]},"properties":{"color":"#e53935"}}]}
+			""");
+		saveRef("https://example.com/point", "plugin/geo/features",
+			"""
+			{"type":"Feature","geometry":{"type":"Point","coordinates":[10,11]}}
+			""");
+		saveRef("https://example.com/unset", "plugin/geo/features",
+			"""
+			{"type":"Feature","geometry":{"type":"Point","coordinates":[0,0]}}
+			""");
+		saveRef("https://example.com/draft", "plugin/geo/features",
+			"""
+			{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[20,20],[22,20],[22,22]]]}}
+			""");
+
+		// Envelope overlaps, but no point is in the box
+		assertThat(geoUrls("plugins->plugin/geo/features:geo/bbox/9.9;9.9;10.1;10.1")).containsExactly("https://example.com/collection");
+		// Segment crosses the box without a vertex inside
+		assertThat(geoUrls("plugins->plugin/geo/features:geo/bbox/9.9;10.4;10.1;10.6")).containsExactly("https://example.com/line");
+		// Box inside the polygon, away from the hole
+		assertThat(geoUrls("plugins->plugin/geo/features:geo/bbox/6;6;7;7")).containsExactly("https://example.com/donut");
+		// [0, 0] Points are unset
+		assertThat(geoUrls("plugins->plugin/geo/features:geo/bbox/-0.1;-0.1;0.1;0.1")).isEmpty();
+		// Unclosed ring is closed instead of failing the query
+		assertThat(geoUrls("plugins->plugin/geo/features:geo/bbox/21.5;20.1;21.9;20.4")).containsExactly("https://example.com/draft");
+
+		// Inside the hole
+		assertThat(geoUrls("plugins->plugin/geo/features:geo/near/10;10;1000")).containsExactly("https://example.com/collection");
+		// Line is ~55.6km away at its middle, the point 1 degree (111195m on the sphere, ~110.6km on the spheroid)
+		assertThat(geoUrls("plugins->plugin/geo/features:geo/near/10;10;111190")).containsExactlyInAnyOrder(
+			"https://example.com/collection",
+			"https://example.com/line");
+		assertThat(geoUrls("plugins->plugin/geo/features:geo/near/10;10;111200")).containsExactlyInAnyOrder(
+			"https://example.com/collection",
+			"https://example.com/line",
+			"https://example.com/point");
+
+		var sorted = refRepository.findAll(
+			RefSpec.sort(RefFilter.builder().build().spec(),
+				PageRequest.of(0, 20, Sort.by(Sort.Direction.ASC, "plugins->plugin/geo/features:geo(10;10)"))),
+			PageRequest.ofSize(20));
+		assertThat(sorted.getContent()).extracting(Ref::getUrl).containsExactly(
+			"https://example.com/collection",
+			"https://example.com/line",
+			"https://example.com/point",
+			"https://example.com/multipoint",
+			"https://example.com/donut",
+			"https://example.com/draft",
+			"https://example.com/unset");
+	}
+
 	@Test
 	void testNestedGeoFieldAndExtGeoFilter() throws Exception {
 		saveRef("https://example.com/nested-near", "plugin/place",

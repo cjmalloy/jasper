@@ -188,13 +188,15 @@ Examples:
 * `filter=plugins->_plugin/cache->contentLength:num/after/1000`: Refs with a cached file over 1000 bytes
 * `filter=plugins->plugin/test->ids:len/before/3`: Refs with fewer than three `ids`
 * `filter=plugins->plugin/test->name/equals/kiwi`: Refs named `kiwi`
-* `filter=plugins->plugin/geo:geo/bbox/-74.1;40.6;-73.8;40.9`: Refs whose geometry intersects the bounding box (`minLon;minLat;maxLon;maxLat`)
+* `filter=plugins->plugin/geo/point:geo/bbox/-74.1;40.6;-73.8;40.9`: Refs whose geometry intersects the bounding box (`minLon;minLat;maxLon;maxLat`)
 * `filter=plugins->plugin/place->location:geo/near/-73.9857;40.7484;5000`: Refs within 5000 meters of a WGS84 point (`lon;lat;meters`)
 
-Spatial columns (`:geo`) read GeoJSON geometries, GeoJSON `Feature` objects, or `{lat, lng}` / `{lat, lon}` /
-`{latitude, longitude}` objects (WGS84, SRID 4326). On PostgreSQL, PostGIS is enabled automatically when available
-and `:geo` entries in `hotPlugins` (e.g. `"plugin/geo:geo"`) build GiST spatial indexes for `bbox`, `near`, and
-`:geo(lon;lat)` distance sorts. On SQLite, equivalent spatial functions run in-process without PostGIS.
+Spatial columns (`:geo`) read GeoJSON geometries, `Feature` and `FeatureCollection` objects (such as the jasper-ui
+`plugin/geo/*` plugins), or `{lat, lng}` / `{lat, lon}` / `{latitude, longitude}` objects (WGS84, SRID 4326).
+A `Point` at `[0, 0]` is treated as unset, and invalid shapes such as unclosed rings are repaired. Distances are
+on a sphere. On PostgreSQL, PostGIS is enabled automatically when available and `:geo` entries in `hotPlugins`
+(e.g. `"plugin/geo/point:geo"`) build GiST spatial indexes for `bbox`, `near`, and `:geo(lon;lat)` distance
+sorts. On SQLite, equivalent spatial functions run in-process without PostGIS.
 
 Filters and sorts on private plugins or tags (`_plugin/...`) need read access, otherwise filters are rejected with
 `403 Forbidden` and sorts are ignored.

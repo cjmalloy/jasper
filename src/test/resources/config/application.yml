@@ -34,7 +34,7 @@ spring:
   datasource:
       type: com.zaxxer.hikari.HikariDataSource
       driver-class-name: org.testcontainers.jdbc.ContainerDatabaseDriver
-      url: jdbc:tc:postgis:18-3.6:///jasper?TC_TMPFS=/testtmpfs:rw
+      url: jdbc:tc:jasperpostgis:18-3.6:///jasper?TC_TMPFS=/testtmpfs:rw
       username: jasper
       password:
       hikari:

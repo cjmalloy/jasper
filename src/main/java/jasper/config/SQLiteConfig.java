@@ -184,7 +184,7 @@ public class SQLiteConfig implements BeanPostProcessor {
 		});
 	}
 
-	private static final double EARTH_RADIUS_M = 6_371_008.8;
+	private static final double EARTH_RADIUS_M = 6_371_008.7714; // PostGIS sphere (WGS84 mean radius)
 
 	/**
 	 * Registers geo_bbox, geo_near and geo_distance for SQLite, matching PostGIS safe_geom behavior.
@@ -244,85 +244,147 @@ public class SQLiteConfig implements BeanPostProcessor {
 		}, Function.FLAG_DETERMINISTIC);
 	}
 
-	private record ParsedGeo(List<double[]> points, List<List<double[]>> rings, double minLon, double minLat, double maxLon, double maxLat) {
-		boolean intersectsBbox(double bMinLon, double bMinLat, double bMaxLon, double bMaxLat) {
-			return maxLon >= bMinLon && minLon <= bMaxLon && maxLat >= bMinLat && minLat <= bMaxLat;
+	/**
+	 * Geometry parsed like PostGIS safe_geom: bbox tests are planar in degrees (ST_Intersects on geometry),
+	 * distances follow great-circle edges on the PostGIS sphere (geography with use_spheroid=false).
+	 */
+	private record ParsedGeo(List<double[]> points, List<List<double[]>> lines, List<List<List<double[]>>> polygons) {
+		boolean intersectsBbox(double minLon, double minLat, double maxLon, double maxLat) {
+			for (var p : points) {
+				if (inBox(p, minLon, minLat, maxLon, maxLat)) return true;
+			}
+			for (var line : lines) {
+				if (inBox(line.getFirst(), minLon, minLat, maxLon, maxLat)) return true;
+				for (int i = 1; i < line.size(); i++) {
+					if (segmentIntersectsBox(line.get(i - 1), line.get(i), minLon, minLat, maxLon, maxLat)) return true;
+				}
+			}
+			for (var polygon : polygons) {
+				for (var ring : polygon) {
+					for (int i = 0, j = ring.size() - 1; i < ring.size(); j = i++) {
+						if (segmentIntersectsBox(ring.get(j), ring.get(i), minLon, minLat, maxLon, maxLat)) return true;
+					}
+				}
+				if (inPolygon(minLon, minLat, polygon)) return true;
+			}
+			return false;
 		}
 
 		double distanceMeters(double lon, double lat) {
-			for (var ring : rings) {
-				if (pointInRing(lon, lat, ring)) return 0.0;
+			for (var polygon : polygons) {
+				if (inPolygon(lon, lat, polygon)) return 0.0;
 			}
+			var p = unit(lon, lat);
 			var min = Double.POSITIVE_INFINITY;
-			for (var p : points) {
-				var d = haversineMeters(lon, lat, p[0], p[1]);
-				if (d < min) min = d;
+			for (var q : points) min = Math.min(min, angle(p, unit(q[0], q[1])));
+			for (var line : lines) {
+				if (line.size() == 1) min = Math.min(min, angle(p, unit(line.getFirst()[0], line.getFirst()[1])));
+				for (int i = 1; i < line.size(); i++) min = Math.min(min, segmentAngle(p, line.get(i - 1), line.get(i)));
 			}
-			return min;
+			for (var polygon : polygons) {
+				for (var ring : polygon) {
+					for (int i = 0, j = ring.size() - 1; i < ring.size(); j = i++) min = Math.min(min, segmentAngle(p, ring.get(j), ring.get(i)));
+				}
+			}
+			return min * EARTH_RADIUS_M;
 		}
 	}
 
 	private static ParsedGeo parseGeo(String json) {
 		if (json == null) return null;
 		try {
-			var node = om.readTree(json);
-			if (node == null || !node.isObject()) return null;
-			if ("Feature".equals(node.path("type").asText(null))) {
-				node = node.get("geometry");
-				if (node == null || !node.isObject()) return null;
-			}
-			var points = new ArrayList<double[]>();
-			var rings = new ArrayList<List<double[]>>();
-			var type = node.path("type").asText(null);
-			if (type != null) {
-				if (!extractGeoJson(node, type, points, rings)) return null;
-			} else {
-				var latNode = node.get("lat");
-				var lonNode = node.has("lng") ? node.get("lng") : node.get("lon");
-				if (latNode == null || lonNode == null) {
-					latNode = node.get("latitude");
-					lonNode = node.get("longitude");
-				}
-				if (latNode == null || lonNode == null || !latNode.isNumber() || !lonNode.isNumber()) return null;
-				var lon = lonNode.asDouble();
-				var lat = latNode.asDouble();
-				if (!validCoord(lon, lat)) return null;
-				points.add(new double[]{lon, lat});
-			}
-			if (points.isEmpty()) return null;
-			double minLon = Double.POSITIVE_INFINITY, minLat = Double.POSITIVE_INFINITY;
-			double maxLon = Double.NEGATIVE_INFINITY, maxLat = Double.NEGATIVE_INFINITY;
-			for (var p : points) {
-				if (p[0] < minLon) minLon = p[0];
-				if (p[0] > maxLon) maxLon = p[0];
-				if (p[1] < minLat) minLat = p[1];
-				if (p[1] > maxLat) maxLat = p[1];
-			}
-			return new ParsedGeo(points, rings, minLon, minLat, maxLon, maxLat);
+			var geo = new ParsedGeo(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+			if (!parseGeo(om.readTree(json), geo)) return null;
+			if (geo.points.isEmpty() && geo.lines.isEmpty() && geo.polygons.isEmpty()) return null;
+			return geo;
 		} catch (Exception e) {
 			return null;
 		}
 	}
 
-	private static boolean extractGeoJson(JsonNode node, String type, List<double[]> points, List<List<double[]>> rings) {
+	private static boolean parseGeo(JsonNode node, ParsedGeo geo) {
+		if (node == null || !node.isObject()) return false;
+		var type = node.path("type").asText(null);
+		if ("FeatureCollection".equals(type)) {
+			var features = node.get("features");
+			if (features == null || !features.isArray()) return false;
+			for (var f : features) {
+				// Like ST_Collect, skip features without a usable geometry
+				var feature = new ParsedGeo(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+				if (!parseGeo(f, feature)) continue;
+				geo.points.addAll(feature.points);
+				geo.lines.addAll(feature.lines);
+				geo.polygons.addAll(feature.polygons);
+			}
+			return true;
+		}
+		if ("Feature".equals(type)) {
+			node = node.get("geometry");
+			if (node == null || !node.isObject()) return false;
+			type = node.path("type").asText(null);
+		}
+		if (type != null) {
+			// [0, 0] is the unset default of a Point
+			if ("Point".equals(type) && node.path("coordinates").path(0).asDouble(1) == 0 && node.path("coordinates").path(1).asDouble(1) == 0) return false;
+			return extractGeoJson(node, type, geo);
+		}
+		var latNode = node.get("lat");
+		var lonNode = node.has("lng") ? node.get("lng") : node.get("lon");
+		if (latNode == null || lonNode == null) {
+			latNode = node.get("latitude");
+			lonNode = node.get("longitude");
+		}
+		if (latNode == null || lonNode == null || !latNode.isNumber() || !lonNode.isNumber()) return false;
+		var lon = lonNode.asDouble();
+		var lat = latNode.asDouble();
+		if (!validCoord(lon, lat)) return false;
+		geo.points.add(new double[]{lon, lat});
+		return true;
+	}
+
+	private static boolean extractGeoJson(JsonNode node, String type, ParsedGeo geo) {
 		var coords = node.get("coordinates");
 		return switch (type) {
-			case "Point" -> addCoord(coords, points);
-			case "MultiPoint", "LineString" -> addCoordArray(coords, points, null);
-			case "MultiLineString" -> addNestedCoordArray(coords, points, false, rings);
-			case "Polygon" -> addNestedCoordArray(coords, points, true, rings);
+			case "Point" -> {
+				var p = coord(coords);
+				if (p == null) yield false;
+				geo.points.add(p);
+				yield true;
+			}
+			case "MultiPoint" -> {
+				var ps = coords(coords);
+				if (ps == null) yield false;
+				geo.points.addAll(ps);
+				yield true;
+			}
+			case "LineString" -> {
+				var line = coords(coords);
+				if (line == null) yield false;
+				if (!line.isEmpty()) geo.lines.add(line);
+				yield true;
+			}
+			case "MultiLineString" -> {
+				if (coords == null || !coords.isArray()) yield false;
+				for (var c : coords) {
+					var line = coords(c);
+					if (line == null) yield false;
+					if (!line.isEmpty()) geo.lines.add(line);
+				}
+				yield true;
+			}
+			case "Polygon" -> addPolygon(coords, geo);
 			case "MultiPolygon" -> {
-				if (coords == null || !coords.isArray() || coords.isEmpty()) yield false;
+				if (coords == null || !coords.isArray()) yield false;
 				for (var poly : coords) {
-					if (!addNestedCoordArray(poly, points, true, rings)) yield false;
+					if (!addPolygon(poly, geo)) yield false;
 				}
 				yield true;
 			}
 			case "GeometryCollection" -> {
 				var geoms = node.get("geometries");
-				if (geoms == null || !geoms.isArray() || geoms.isEmpty()) yield false;
+				if (geoms == null || !geoms.isArray()) yield false;
 				for (var g : geoms) {
-					if (!g.isObject() || !extractGeoJson(g, g.path("type").asText(""), points, rings)) yield false;
+					if (!g.isObject() || !extractGeoJson(g, g.path("type").asText(""), geo)) yield false;
 				}
 				yield true;
 			}
@@ -330,38 +392,77 @@ public class SQLiteConfig implements BeanPostProcessor {
 		};
 	}
 
-	private static boolean addCoord(JsonNode coord, List<double[]> points) {
-		if (coord == null || !coord.isArray() || coord.size() < 2) return false;
-		if (!coord.get(0).isNumber() || !coord.get(1).isNumber()) return false;
+	private static boolean addPolygon(JsonNode arr, ParsedGeo geo) {
+		if (arr == null || !arr.isArray()) return false;
+		var polygon = new ArrayList<List<double[]>>();
+		for (var c : arr) {
+			var ring = coords(c);
+			if (ring == null) return false;
+			if (!ring.isEmpty()) polygon.add(ring);
+		}
+		if (!polygon.isEmpty()) geo.polygons.add(polygon);
+		return true;
+	}
+
+	private static double[] coord(JsonNode coord) {
+		if (coord == null || !coord.isArray() || coord.size() < 2) return null;
+		if (!coord.get(0).isNumber() || !coord.get(1).isNumber()) return null;
 		var lon = coord.get(0).asDouble();
 		var lat = coord.get(1).asDouble();
-		if (!validCoord(lon, lat)) return false;
-		points.add(new double[]{lon, lat});
-		return true;
+		if (!validCoord(lon, lat)) return null;
+		return new double[]{lon, lat};
 	}
 
-	private static boolean addCoordArray(JsonNode arr, List<double[]> points, List<double[]> ring) {
-		if (arr == null || !arr.isArray() || arr.isEmpty()) return false;
+	private static List<double[]> coords(JsonNode arr) {
+		if (arr == null || !arr.isArray()) return null;
+		var result = new ArrayList<double[]>();
 		for (var c : arr) {
-			if (!addCoord(c, points)) return false;
-			if (ring != null) ring.add(points.getLast());
+			var p = coord(c);
+			if (p == null) return null;
+			result.add(p);
 		}
-		return true;
-	}
-
-	private static boolean addNestedCoordArray(JsonNode arr, List<double[]> points, boolean isPolygon, List<List<double[]>> rings) {
-		if (arr == null || !arr.isArray() || arr.isEmpty()) return false;
-		for (int i = 0; i < arr.size(); i++) {
-			List<double[]> ring = isPolygon && i == 0 ? new ArrayList<>() : null;
-			if (!addCoordArray(arr.get(i), points, ring)) return false;
-			if (ring != null) rings.add(ring);
-		}
-		return true;
+		return result;
 	}
 
 	private static boolean validCoord(double lon, double lat) {
 		return Double.isFinite(lon) && Double.isFinite(lat)
 			&& lon >= -180.0 && lon <= 180.0 && lat >= -90.0 && lat <= 90.0;
+	}
+
+	private static boolean inBox(double[] p, double minLon, double minLat, double maxLon, double maxLat) {
+		return p[0] >= minLon && p[0] <= maxLon && p[1] >= minLat && p[1] <= maxLat;
+	}
+
+	/**
+	 * Liang-Barsky clipping of segment a-b against the box.
+	 */
+	private static boolean segmentIntersectsBox(double[] a, double[] b, double minLon, double minLat, double maxLon, double maxLat) {
+		double t0 = 0, t1 = 1;
+		double dx = b[0] - a[0], dy = b[1] - a[1];
+		double[] p = {-dx, dx, -dy, dy};
+		double[] q = {a[0] - minLon, maxLon - a[0], a[1] - minLat, maxLat - a[1]};
+		for (int i = 0; i < 4; i++) {
+			if (p[i] == 0) {
+				if (q[i] < 0) return false;
+			} else {
+				var t = q[i] / p[i];
+				if (p[i] < 0) t0 = Math.max(t0, t);
+				else t1 = Math.min(t1, t);
+				if (t0 > t1) return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Inside the exterior ring and outside every hole.
+	 */
+	private static boolean inPolygon(double x, double y, List<List<double[]>> polygon) {
+		if (!pointInRing(x, y, polygon.getFirst())) return false;
+		for (int i = 1; i < polygon.size(); i++) {
+			if (pointInRing(x, y, polygon.get(i))) return false;
+		}
+		return true;
 	}
 
 	private static boolean pointInRing(double x, double y, List<double[]> ring) {
@@ -376,12 +477,42 @@ public class SQLiteConfig implements BeanPostProcessor {
 		return inside;
 	}
 
-	private static double haversineMeters(double lon1, double lat1, double lon2, double lat2) {
-		double dLat = Math.toRadians(lat2 - lat1);
-		double dLon = Math.toRadians(lon2 - lon1);
-		double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
-			+ Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
-			* Math.sin(dLon / 2) * Math.sin(dLon / 2);
-		return 2 * EARTH_RADIUS_M * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+	private static double[] unit(double lon, double lat) {
+		double phi = Math.toRadians(lat), lambda = Math.toRadians(lon);
+		return new double[]{Math.cos(phi) * Math.cos(lambda), Math.cos(phi) * Math.sin(lambda), Math.sin(phi)};
+	}
+
+	private static double[] cross(double[] a, double[] b) {
+		return new double[]{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+	}
+
+	private static double dot(double[] a, double[] b) {
+		return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+	}
+
+	private static double norm(double[] a) {
+		return Math.sqrt(dot(a, a));
+	}
+
+	/**
+	 * Central angle between unit vectors.
+	 */
+	private static double angle(double[] a, double[] b) {
+		return Math.atan2(norm(cross(a, b)), dot(a, b));
+	}
+
+	/**
+	 * Central angle from p to the great-circle arc a-b.
+	 */
+	private static double segmentAngle(double[] p, double[] a, double[] b) {
+		var ua = unit(a[0], a[1]);
+		var ub = unit(b[0], b[1]);
+		var endpoints = Math.min(angle(p, ua), angle(p, ub));
+		var n = cross(ua, ub);
+		var len = norm(n);
+		if (len < 1e-15) return endpoints;
+		// p projects inside the arc when it lies between the planes through a and b perpendicular to the arc
+		if (dot(cross(ua, p), n) < 0 || dot(cross(p, ub), n) < 0) return endpoints;
+		return Math.min(endpoints, Math.abs(Math.asin(Math.max(-1, Math.min(1, dot(p, n) / len)))));
 	}
 }

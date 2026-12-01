@@ -218,6 +218,12 @@
 									RETURN NULL;
 								END IF;
 							END IF;
+							IF val->>'type' = 'FeatureCollection' THEN
+								IF jsonb_typeof(val->'features') != 'array' THEN
+									RETURN NULL;
+								END IF;
+								RETURN (SELECT ST_Collect(safe_geom(f)) FROM jsonb_array_elements(val->'features') f);
+							END IF;
 							IF val ? 'type' AND val->>'type' IN ('Point', 'LineString', 'Polygon', 'MultiPoint', 'MultiLineString', 'MultiPolygon', 'GeometryCollection') THEN
 								g := ST_SetSRID(ST_GeomFromGeoJSON(val::text), 4326);
 								IF g IS NULL OR ST_IsEmpty(g) THEN
@@ -225,6 +231,17 @@
 								END IF;
 								IF ST_XMin(g) < -180 OR ST_XMax(g) > 180 OR ST_YMin(g) < -90 OR ST_YMax(g) > 90 THEN
 									RETURN NULL;
+								END IF;
+								-- [0, 0] is the unset default of a Point
+								IF GeometryType(g) = 'POINT' AND ST_X(g) = 0 AND ST_Y(g) = 0 THEN
+									RETURN NULL;
+								END IF;
+								-- Repair unclosed or short rings so GEOS predicates don't fail the whole query
+								IF NOT (ST_IsValidDetail(g)).valid THEN
+									g := ST_MakeValid(g);
+									IF g IS NULL OR ST_IsEmpty(g) THEN
+										RETURN NULL;
+									END IF;
 								END IF;
 								RETURN g;
 							END IF;
