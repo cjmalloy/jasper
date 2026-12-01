@@ -88,6 +88,13 @@ public class Index {
 		} else {
 			indexRepository.dropFulltext();
 		}
+		if (index.isTrgm()) {
+			try {
+				indexRepository.buildTrgm();
+			} catch (Exception ignored) {}
+		} else {
+			indexRepository.dropTrgm();
+		}
 		if (index.isPublished()) {
 			try {
 				indexRepository.buildPublished();

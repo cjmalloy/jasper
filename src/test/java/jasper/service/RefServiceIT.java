@@ -917,6 +917,91 @@ public class RefServiceIT {
 	}
 
 	@Test
+	void testGetPageRefSearchTrgmSubstring() {
+		var ref1 = new Ref();
+		ref1.setUrl(URL + "/pg-guide");
+		ref1.setTitle("PostgreSQL Trigram Guide");
+		ref1.setTags(List.of("public"));
+		refRepository.save(ref1);
+		var ref2 = new Ref();
+		ref2.setUrl(URL + "/other");
+		ref2.setTitle("Unrelated Article");
+		ref2.setComment("Notes on pg_trgm indexing");
+		ref2.setTags(List.of("public"));
+		refRepository.save(ref2);
+
+		var page = refService.page(
+			RefFilter.builder()
+				.search("postgr")
+				.rankedOrder(true)
+				.build(),
+			PageRequest.of(0, 10));
+
+		assertThat(page.getTotalElements()).isEqualTo(1);
+		assertThat(page.getContent().getFirst().getUrl()).isEqualTo(URL + "/pg-guide");
+
+		var commentPage = refService.page(
+			RefFilter.builder()
+				.search("trgm")
+				.rankedOrder(true)
+				.build(),
+			PageRequest.of(0, 10));
+
+		assertThat(commentPage.getTotalElements()).isEqualTo(1);
+		assertThat(commentPage.getContent().getFirst().getUrl()).isEqualTo(URL + "/other");
+	}
+
+	@Test
+	@jasper.DisabledOnSqlite
+	void testGetPageRefSearchTrgmFuzzyPostgres() {
+		var ref1 = new Ref();
+		ref1.setUrl(URL + "/pg-guide");
+		ref1.setTitle("PostgreSQL Trigram Guide");
+		ref1.setTags(List.of("public"));
+		refRepository.save(ref1);
+		var ref2 = new Ref();
+		ref2.setUrl(URL + "/other");
+		ref2.setTitle("Unrelated Article");
+		ref2.setTags(List.of("public"));
+		refRepository.save(ref2);
+
+		var page = refService.page(
+			RefFilter.builder()
+				.search("postgreql")
+				.rankedOrder(true)
+				.build(),
+			PageRequest.of(0, 10));
+
+		assertThat(page.getTotalElements()).isEqualTo(1);
+		assertThat(page.getContent().getFirst().getUrl()).isEqualTo(URL + "/pg-guide");
+	}
+
+	@Test
+	@jasper.DisabledOnSqlite
+	void testGetPageRefSearchWebsearchNegationPostgres() {
+		var ref1 = new Ref();
+		ref1.setUrl(URL + "/cat");
+		ref1.setTitle("Cat Guide");
+		ref1.setTags(List.of("public"));
+		refRepository.save(ref1);
+		var ref2 = new Ref();
+		ref2.setUrl(URL + "/cat-dog");
+		ref2.setTitle("Cat and Dog Guide");
+		ref2.setTags(List.of("public"));
+		refRepository.save(ref2);
+
+		var page = refService.page(
+			RefFilter.builder()
+				.search("cat -dog")
+				.rankedOrder(true)
+				.build(),
+			PageRequest.of(0, 10));
+
+		assertThat(page.getTotalElements()).isEqualTo(1);
+		assertThat(page.getContent().getFirst().getUrl()).isEqualTo(URL + "/cat");
+	}
+
+	@Test
 	void testGetPageRefEndsTitle() {
 		var ref1 = new Ref();
 		ref1.setUrl(URL);

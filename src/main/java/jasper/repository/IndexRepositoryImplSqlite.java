@@ -122,6 +122,16 @@ public class IndexRepositoryImplSqlite implements IndexRepository {
 	}
 
 	@Override
+	public void dropTrgm() {
+		// Trigram indexes are only built on PostgreSQL — no-op
+	}
+
+	@Override
+	public void buildTrgm() {
+		// Trigram indexes are only built on PostgreSQL — no-op
+	}
+
+	@Override
 	public void dropPublished() {
 		em.createNativeQuery("DROP INDEX IF EXISTS ref_published_index").executeUpdate();
 	}

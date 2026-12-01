@@ -29,6 +29,8 @@ public class Index implements Serializable {
 	@Builder.Default
 	private boolean fulltext = true;
 	@Builder.Default
+	private boolean trgm = true;
+	@Builder.Default
 	private boolean published = true;
 	@Builder.Default
 	private boolean modified = true;

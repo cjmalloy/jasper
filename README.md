@@ -756,6 +756,7 @@ and each disabled index is dropped.
 | `responses`          | GIN index on responses metadata (PostgreSQL only), and an index for sorting and filtering by `metadata->responses`.                        | `true`        |
 | `internalResponses`  | GIN index on internal responses metadata (PostgreSQL only), and an index for sorting and filtering by `metadata->internalResponses`.       | `true`        |
 | `fulltext`           | Full text search index.                                                                                                                    | `true`        |
+| `trgm`               | GIN trigram (`pg_trgm`) indices on title, comment and URL for fuzzy/substring search (PostgreSQL only).                                    | `true`        |
 | `published`          | Index on the published date.                                                                                                               | `true`        |
 | `modified`           | Index on the modified date.                                                                                                                | `true`        |
 | `created`            | Index on the created date, used when sorting and filtering by `created`.                                                                   | `true`        |

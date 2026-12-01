@@ -28,18 +28,47 @@ import static org.springframework.data.jpa.domain.Specification.unrestricted;
 
 public class RefSpec {
 
+	private static boolean hasWebsearchOperators(String search) {
+		var trimmed = search.trim();
+		return trimmed.startsWith("-")
+			|| trimmed.contains(" -")
+			|| trimmed.contains("\"")
+			|| trimmed.contains(" OR ");
+	}
+
 	public static Specification<Ref> fulltextEn(String search, boolean rankedOrder) {
 		return (root, query, cb) -> {
 			var searchQuery = cb.function("websearch_to_tsquery", Object.class, cb.literal(search));
-			if (rankedOrder) {
-				query.orderBy(cb.desc(cb.function("ts_rank_cd", Object.class,
-					root.get(Ref_.textsearchEn),
-					searchQuery)));
-			}
-			return cb.isTrue(
+			var searchLiteral = cb.literal(search);
+			var fulltextMatch = cb.isTrue(
 				cb.function("ts_match_vq", Boolean.class,
 					root.get(Ref_.textsearchEn),
 					searchQuery));
+			var useTrgm = search.trim().length() >= 3 && !hasWebsearchOperators(search);
+			if (rankedOrder && query.getResultType() != Long.class && query.getResultType() != long.class) {
+				var tsRank = cb.function("ts_rank_cd", Double.class,
+					root.get(Ref_.textsearchEn),
+					searchQuery);
+				if (useTrgm) {
+					var trgmRank = cb.sum(
+						cb.sum(
+							cb.prod(cb.literal(1.0), cb.function("trgm_rank", Double.class, searchLiteral, root.get(Ref_.title))),
+							cb.prod(cb.literal(0.4), cb.function("trgm_rank", Double.class, searchLiteral, root.get(Ref_.comment)))),
+						cb.prod(cb.literal(0.2), cb.function("trgm_rank", Double.class, searchLiteral, root.get(Ref_.url))));
+					query.orderBy(cb.desc(cb.sum(tsRank, trgmRank)));
+				} else {
+					query.orderBy(cb.desc(tsRank));
+				}
+			}
+			if (!useTrgm) {
+				return fulltextMatch;
+			}
+			return cb.or(
+				fulltextMatch,
+				cb.isTrue(cb.function("trgm_match", Boolean.class, searchLiteral, root.get(Ref_.title))),
+				cb.isTrue(cb.function("trgm_match", Boolean.class, searchLiteral, root.get(Ref_.comment))),
+				cb.isTrue(cb.function("trgm_match", Boolean.class, searchLiteral, root.get(Ref_.url)))
+			);
 		};
 	}
 
