@@ -368,7 +368,7 @@ all entities with this tag.
 for private tags.  
 **Tag Write Access:** List of tags this user can write. Only applies to Tag-like entities.  
 **External IDs:** IDs used in an external auth system. Only used when external IDs are enabled.  
-**Pub Key:** OpenSSH public key (`ssh-ed25519` for generated keys). Used for verifying signatures to validate authorship.  
+**Pub Key:** Base 64 encoded OpenSSH public key (`ssh-ed25519` by default). Used for verifying signatures to validate authorship.  
 **Modified:** Last modified date of this User.  
 
 ### Plugin
