@@ -1,0 +1,48 @@
+name: Label PR
+on:
+  pull_request_target:
+    types:
+      - opened
+      - reopened
+      - edited
+      - closed
+
+jobs:
+  label:
+    if: >-
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      (github.event.action != 'closed' || github.event.pull_request.merged) &&
+      (github.event.action != 'edited' || github.event.changes.title)
+    permissions:
+      pull-requests: write
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Label by title
+        # language=bash
+        run: |
+          labels=$(gh pr view "$PR" --json labels --jq '.labels[].name')
+          if grep -qxE 'dependencies|documentation' <<< "$labels"; then
+            exit 0
+          fi
+          if [ "$ACTION" = closed ] && grep -qxE 'bug|enhancement' <<< "$labels"; then
+            exit 0
+          fi
+          title=$(sed -E 's/^\[WIP\][[:space:]]*//I' <<< "$TITLE")
+          if grep -qiE '^release\b' <<< "$title"; then
+            exit 0
+          fi
+          if grep -qiE '^(fix|bug)' <<< "$title"; then
+            add=bug remove=enhancement
+          else
+            add=enhancement remove=bug
+          fi
+          gh pr edit "$PR" --add-label "$add"
+          if grep -qx "$remove" <<< "$labels"; then
+            gh pr edit "$PR" --remove-label "$remove"
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+          TITLE: ${{ github.event.pull_request.title }}
