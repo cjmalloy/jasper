@@ -259,6 +259,14 @@ public class Props {
 		 */
 		private List<String> sshOrigins;
 		/**
+		 * Override the server type of generated SSH keys.
+		 */
+		private String keyType;
+		/**
+		 * Override the server bits for generated SSH keys.
+		 */
+		private Integer keySize;
+		/**
 		 * Override the server maximum batch size for push replicate.
 		 */
 		private Integer maxPushEntityBatch;

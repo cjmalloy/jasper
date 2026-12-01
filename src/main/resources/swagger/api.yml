@@ -1879,7 +1879,7 @@ paths:
       tags:
         - User
       operationId: keygen
-      description: Generate a new RSA key pair for a user, replacing the user's key and pubKey.
+      description: Generate a new SSH key pair (server keyType, RSA by default) for a user, replacing the user's key and pubKey.
       parameters:
         - name: tag
           in: query
