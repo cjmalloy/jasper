@@ -14,6 +14,9 @@ import jasper.repository.filter.TagFilter;
 import jasper.repository.spec.SortSpec;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -21,9 +24,14 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.test.context.support.WithMockUser;
 
 import java.io.ByteArrayInputStream;
+import java.security.KeyPair;
+import java.security.PublicKey;
+import java.security.interfaces.ECPublicKey;
+import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static jasper.util.Crypto.writeSshPublicKey;
 import static org.apache.sshd.common.NamedResource.ofName;
@@ -73,8 +81,7 @@ public class UserServiceIT {
 			.isEqualTo("Custom");
 	}
 
-	@Test
-	void testKeygenEd25519() throws Exception {
+	KeyPair keygen() throws Exception {
 		var user = new User();
 		user.setTag("+user/tester");
 		userService.create(user);
@@ -82,41 +89,89 @@ public class UserServiceIT {
 		userService.keygen("+user/tester");
 
 		var fetched = userRepository.findOneByQualifiedTag("+user/tester").get();
-		assertThat(new String(fetched.getPubKey()))
-			.startsWith("ssh-ed25519 ")
-			.endsWith(" +user/tester");
 		assertThat(new String(fetched.getKey()))
 			.startsWith("-----BEGIN OPENSSH PRIVATE KEY-----");
 		var keyPair = loadKeyPairIdentities(null, ofName("+user/tester"), new ByteArrayInputStream(fetched.getKey()), null).iterator().next();
-		assertThat(keyPair.getPublic().getAlgorithm())
-			.isEqualTo("Ed25519");
 		assertThat(fetched.getPubKey())
 			.isEqualTo(writeSshPublicKey(keyPair.getPublic(), "+user/tester"));
+		assertThat(new String(fetched.getPubKey()))
+			.endsWith(" +user/tester");
+		return keyPair;
 	}
 
-	@Test
-	void testKeygenServerConfigKeyType() throws Exception {
+	void withServerKeyConfig(String keyType, Integer keySize, ThrowingRunnable test) throws Exception {
 		configCache.init();
 		var template = templateRepository.findByTemplateAndOrigin("_config/server", "").orElseThrow();
 		var original = template.getConfig().deepCopy();
 		try {
-			template.getConfig().put("keyType", "ecdsa").put("keySize", 384);
+			template.getConfig().put("keyType", keyType);
+			if (keySize != null) template.getConfig().put("keySize", keySize);
 			templateRepository.save(template);
 			configCache.clearTemplateCache();
-			var user = new User();
-			user.setTag("+user/tester");
-			userService.create(user);
-
-			userService.keygen("+user/tester");
-
-			var fetched = userRepository.findOneByQualifiedTag("+user/tester").get();
-			assertThat(new String(fetched.getPubKey()))
-				.startsWith("ecdsa-sha2-nistp384 ");
+			test.run();
 		} finally {
 			template.setConfig(original);
 			templateRepository.save(template);
 			configCache.clearTemplateCache();
 		}
+	}
+
+	interface ThrowingRunnable {
+		void run() throws Exception;
+	}
+
+	static int bits(PublicKey key) {
+		if (key instanceof RSAPublicKey rsa) return rsa.getModulus().bitLength();
+		if (key instanceof ECPublicKey ec) return ec.getParams().getCurve().getField().getFieldSize();
+		return 256;
+	}
+
+	@Test
+	void testKeygenDefaultRsa4096() throws Exception {
+		var keyPair = keygen();
+
+		var pubKey = new String(userRepository.findOneByQualifiedTag("+user/tester").get().getPubKey());
+		assertThat(pubKey).startsWith("ssh-rsa ");
+		assertThat(bits(keyPair.getPublic())).isEqualTo(4096);
+	}
+
+	static Stream<Arguments> keyTypes() {
+		return Stream.of(
+			Arguments.of("ed25519", null, "ssh-ed25519 ", 256),
+			Arguments.of("ed25519", 4096, "ssh-ed25519 ", 256),
+			Arguments.of("ecdsa", null, "ecdsa-sha2-nistp256 ", 256),
+			Arguments.of("ecdsa", 256, "ecdsa-sha2-nistp256 ", 256),
+			Arguments.of("ecdsa", 384, "ecdsa-sha2-nistp384 ", 384),
+			Arguments.of("ecdsa", 521, "ecdsa-sha2-nistp521 ", 521),
+			Arguments.of("rsa", null, "ssh-rsa ", 4096),
+			Arguments.of("rsa", 2048, "ssh-rsa ", 2048),
+			Arguments.of("rsa", 3072, "ssh-rsa ", 3072));
+	}
+
+	@ParameterizedTest
+	@MethodSource("keyTypes")
+	void testKeygenServerConfigKeyType(String keyType, Integer keySize, String prefix, int bits) throws Exception {
+		withServerKeyConfig(keyType, keySize, () -> {
+			var keyPair = keygen();
+
+			var pubKey = new String(userRepository.findOneByQualifiedTag("+user/tester").get().getPubKey());
+			assertThat(pubKey).startsWith(prefix);
+			assertThat(bits(keyPair.getPublic())).isEqualTo(bits);
+		});
+	}
+
+	@Test
+	void testKeygenUnsupportedKeyType() throws Exception {
+		withServerKeyConfig("dsa", null, () -> {
+			var user = new User();
+			user.setTag("+user/tester");
+			userService.create(user);
+
+			assertThatThrownBy(() -> userService.keygen("+user/tester"))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("dsa");
+			assertThat(userRepository.findOneByQualifiedTag("+user/tester").get().getKey()).isNull();
+		});
 	}
 
 	@Test

@@ -368,7 +368,7 @@ all entities with this tag.
 for private tags.  
 **Tag Write Access:** List of tags this user can write. Only applies to Tag-like entities.  
 **External IDs:** IDs used in an external auth system. Only used when external IDs are enabled.  
-**Pub Key:** Base 64 encoded OpenSSH public key (`ssh-ed25519` by default). Used for verifying signatures to validate authorship.  
+**Pub Key:** Base 64 encoded OpenSSH public key (`ssh-rsa` by default). Used for verifying signatures to validate authorship.  
 **Modified:** Last modified date of this User.  
 
 ### Plugin
@@ -688,7 +688,7 @@ different nodes to run different workloads.
 | `webOrigins`               | Whitelist of origins allowed web access. Supports wildcards.                                    | `[""]` (root origin only)                  |
 | `maxReplEntityBatch`       | Maximum batch size for the replicate controller.                                                | `500`                                      |
 | `sshOrigins`               | Whitelist of origins allowed to open SSH tunnels.                                               | `[""]` (root origin only)                  |
-| `keyType`                  | Type of generated SSH keys: `ed25519`, `ecdsa` or `rsa`.                                        | `"ed25519"`                                |
+| `keyType`                  | Type of generated SSH keys: `ed25519`, `ecdsa` or `rsa`.                                        | `"rsa"`                                    |
 | `keySize`                  | Bits for `ecdsa` (256, 384 or 521) and `rsa` keys.                                              | `256` (ecdsa), `4096` (rsa)                |
 | `maxPushEntityBatch`       | Maximum batch size for push replication.                                                        | `5000`                                     |
 | `maxPullEntityBatch`       | Maximum batch size for pull replication.                                                        | `5000`                                     |

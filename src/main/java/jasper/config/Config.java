@@ -98,7 +98,7 @@ public interface Config {
 		 * Type of generated user and host SSH keys: "ed25519", "ecdsa" or "rsa".
 		 */
 		@Builder.Default
-		private String keyType = "ed25519";
+		private String keyType = "rsa";
 		/**
 		 * Bits for generated "ecdsa" (256, 384 or 521, default 256) and "rsa" (default 4096) keys.
 		 */
