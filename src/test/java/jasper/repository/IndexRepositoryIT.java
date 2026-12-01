@@ -6,6 +6,7 @@ import jasper.DisabledOnSqlite;
 import jasper.IntegrationTest;
 import jasper.SqlCapture;
 import jasper.repository.filter.RefFilter;
+import jasper.repository.filter.TagFilter;
 import jasper.repository.spec.RefSpec;
 import jasper.repository.spec.SortSpec.TagValueSort;
 import org.junit.jupiter.api.Test;
@@ -35,6 +36,9 @@ public class IndexRepositoryIT {
 
 	@Autowired
 	RefRepository refRepository;
+
+	@Autowired
+	ExtRepository extRepository;
 
 	@Autowired
 	JdbcTemplate jdbc;
@@ -768,5 +772,41 @@ public class IndexRepositoryIT {
 		indexRepository.dropAlts();
 		indexRepository.dropResponses();
 		indexRepository.dropInternalResponses();
+	}
+
+	@Test
+	void testBuildAndDropFuzzy() {
+		indexRepository.dropFuzzy();
+		indexRepository.buildFuzzy();
+		indexRepository.buildFuzzy();
+		indexRepository.dropFuzzy();
+	}
+
+	@Test
+	@DisabledOnSqlite
+	@Transactional
+	void testFuzzyIndexesUsedPostgres() {
+		indexRepository.buildAlts();
+		indexRepository.buildFulltext();
+		indexRepository.buildFuzzy();
+		var refPlan = explainFilter(RefFilter.builder().search("jasper").build().spec(), false, "jasper");
+		assertThat(refPlan)
+			.contains("ref_fulltext_index")
+			.contains("ref_title_trgm_index")
+			.contains("ref_comment_trgm_index")
+			.contains("ref_url_trgm_index");
+
+		var extSql = SqlCapture.capture(() -> extRepository.findAll(TagFilter.builder().search("jasper").build().spec()))
+			.stream()
+			.filter(s -> s.contains(" from ext "))
+			.findFirst()
+			.orElseThrow();
+		em.createNativeQuery("SET LOCAL enable_seqscan = off").executeUpdate();
+		var extPlan = jdbc.queryForList("EXPLAIN " + extSql, "deleted", "deleted/%").stream()
+			.map(row -> row.values().stream().reduce((a, b) -> b).orElseThrow().toString())
+			.collect(Collectors.joining("\n"));
+		assertThat(extPlan)
+			.contains("ext_tag_trgm_index")
+			.contains("ext_name_trgm_index");
 	}
 }

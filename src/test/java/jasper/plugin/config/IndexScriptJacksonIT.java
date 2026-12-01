@@ -33,7 +33,7 @@ public class IndexScriptJacksonIT {
 	static final String SCRIPT_TAG = "plugin/script/jacksontest";
 	static final String URL = "test:index-script-jackson";
 
-	static final String INDEX_DEFAULT_JSON = "{\"tags\":true,\"sources\":true,\"alts\":true,\"responses\":true,\"internalResponses\":true,\"fulltext\":true,\"published\":true,\"modified\":true,\"created\":true,\"title\":true,\"origin\":true,\"newResponse\":true,\"newReaction\":true,\"hotTags\":[],\"hotPlugins\":[],\"hotResponses\":[],\"hotRemoteResponses\":[],\"ignored\":true,\"cascade\":true,\"regen\":true}";
+	static final String INDEX_DEFAULT_JSON = "{\"tags\":true,\"sources\":true,\"alts\":true,\"responses\":true,\"internalResponses\":true,\"fulltext\":true,\"fuzzy\":true,\"published\":true,\"modified\":true,\"created\":true,\"title\":true,\"origin\":true,\"newResponse\":true,\"newReaction\":true,\"hotTags\":[],\"hotPlugins\":[],\"hotResponses\":[],\"hotRemoteResponses\":[],\"ignored\":true,\"cascade\":true,\"regen\":true}";
 	static final String SCRIPT_DEFAULT_JSON = "{\"timeoutMs\":30000,\"language\":\"javascript\",\"format\":\"json\"}";
 
 	@Autowired
@@ -86,6 +86,7 @@ public class IndexScriptJacksonIT {
 		assertThat(index.isResponses()).isTrue();
 		assertThat(index.isInternalResponses()).isTrue();
 		assertThat(index.isFulltext()).isTrue();
+		assertThat(index.isFuzzy()).isTrue();
 		assertThat(index.isPublished()).isTrue();
 		assertThat(index.isModified()).isTrue();
 		assertThat(index.isCreated()).isTrue();
@@ -138,6 +139,7 @@ public class IndexScriptJacksonIT {
 		assertThat(index.isAlts()).isTrue();
 		assertThat(index.isResponses()).isTrue();
 		assertThat(index.isInternalResponses()).isTrue();
+		assertThat(index.isFuzzy()).isTrue();
 		assertThat(index.isPublished()).isTrue();
 		assertThat(index.isModified()).isTrue();
 		assertThat(index.isCreated()).isTrue();
