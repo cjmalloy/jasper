@@ -5,49 +5,60 @@ on:
       - opened
       - reopened
       - edited
-      - closed
+  push:
+    branches:
+      - master
 
 jobs:
   label:
     if: >-
-      github.event.pull_request.user.login != 'dependabot[bot]' &&
-      (github.event.action != 'closed' || github.event.pull_request.merged) &&
-      (github.event.action != 'edited' || github.event.changes.title)
+      github.event_name == 'push' ||
+      (github.event.pull_request.user.login != 'dependabot[bot]' &&
+      (github.event.action != 'edited' || github.event.changes.title))
     permissions:
+      contents: read
       pull-requests: write
     runs-on: ubuntu-24.04-arm
     steps:
       - name: Label by title
         # language=bash
         run: |
-          labels=$(gh pr view "$PR" --json labels --jq '.labels[].name')
-          if grep -qxE 'dependencies|documentation' <<< "$labels"; then
-            exit 0
-          fi
-          title=$(sed -E 's/^\[WIP\][[:space:]]*//I' <<< "$TITLE")
-          if grep -qiE '^release\b' <<< "$title"; then
-            for label in bug enhancement; do
-              if grep -qx "$label" <<< "$labels"; then
-                gh pr edit "$PR" --remove-label "$label"
-              fi
-            done
-            exit 0
-          fi
-          if [ "$ACTION" = closed ] && grep -qxE 'bug|enhancement' <<< "$labels"; then
-            exit 0
-          fi
-          if grep -qiE '^(fix|bug)' <<< "$title"; then
-            add=bug remove=enhancement
+          if [ "$EVENT" = push ]; then
+            prs=$(gh api "repos/$GH_REPO/commits/$SHA/pulls" --jq '.[] | select(.merged_at) | .number')
           else
-            add=enhancement remove=bug
+            prs=$PR
           fi
-          gh pr edit "$PR" --add-label "$add"
-          if grep -qx "$remove" <<< "$labels"; then
-            gh pr edit "$PR" --remove-label "$remove"
-          fi
+          for pr in $prs; do
+            pr_json=$(gh pr view "$pr" --json title,labels)
+            labels=$(jq -r '.labels[].name' <<< "$pr_json")
+            if grep -qxE 'dependencies|documentation' <<< "$labels"; then
+              continue
+            fi
+            title=$(jq -r .title <<< "$pr_json" | sed -E 's/^\[WIP\][[:space:]]*//I')
+            if grep -qiE '^release\b' <<< "$title"; then
+              for label in bug enhancement; do
+                if grep -qx "$label" <<< "$labels"; then
+                  gh pr edit "$pr" --remove-label "$label"
+                fi
+              done
+              continue
+            fi
+            if [ "$EVENT" = push ] && grep -qxE 'bug|enhancement' <<< "$labels"; then
+              continue
+            fi
+            if grep -qiE '^(fix|bug)' <<< "$title"; then
+              add=bug remove=enhancement
+            else
+              add=enhancement remove=bug
+            fi
+            gh pr edit "$pr" --add-label "$add"
+            if grep -qx "$remove" <<< "$labels"; then
+              gh pr edit "$pr" --remove-label "$remove"
+            fi
+          done
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
           PR: ${{ github.event.pull_request.number }}
-          ACTION: ${{ github.event.action }}
-          TITLE: ${{ github.event.pull_request.title }}
