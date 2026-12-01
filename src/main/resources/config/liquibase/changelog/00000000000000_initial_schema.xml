@@ -191,6 +191,9 @@
 	<changeSet author="chris" id="00000000000004" dbms="postgresql">
 		<sql>
 			CREATE EXTENSION IF NOT EXISTS pg_trgm;
+			CREATE INDEX IF NOT EXISTS ref_title_trgm_index ON ref USING GIN (title gin_trgm_ops);
+			CREATE INDEX IF NOT EXISTS ref_comment_trgm_index ON ref USING GIN (comment gin_trgm_ops);
+			CREATE INDEX IF NOT EXISTS ref_url_trgm_index ON ref USING GIN (url gin_trgm_ops);
 			CREATE INDEX IF NOT EXISTS ext_tag_trgm_index ON ext USING GIN (lower(tag) gin_trgm_ops);
 			CREATE INDEX IF NOT EXISTS ext_name_trgm_index ON ext USING GIN (lower(name) gin_trgm_ops);
 			CREATE INDEX IF NOT EXISTS users_tag_trgm_index ON users USING GIN (lower(tag) gin_trgm_ops);

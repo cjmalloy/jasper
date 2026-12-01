@@ -36,7 +36,7 @@ public class RefSpec {
 			|| trimmed.contains(" OR ");
 	}
 
-	public static Specification<Ref> fulltextEn(String search, boolean rankedOrder) {
+	public static Specification<Ref> fulltextEn(String search, boolean rankedOrder, boolean trgm) {
 		return (root, query, cb) -> {
 			var searchQuery = cb.function("websearch_to_tsquery", Object.class, cb.literal(search));
 			var searchLiteral = cb.literal(search);
@@ -44,7 +44,7 @@ public class RefSpec {
 				cb.function("ts_match_vq", Boolean.class,
 					root.get(Ref_.textsearchEn),
 					searchQuery));
-			var useTrgm = search.trim().length() >= 3 && !hasWebsearchOperators(search);
+			var useTrgm = trgm && search.trim().length() >= 3 && !hasWebsearchOperators(search);
 			if (rankedOrder && query.getResultType() != Long.class && query.getResultType() != long.class) {
 				var tsRank = cb.function("ts_rank_cd", Double.class,
 					root.get(Ref_.textsearchEn),

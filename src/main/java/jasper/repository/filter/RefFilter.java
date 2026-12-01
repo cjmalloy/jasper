@@ -37,6 +37,8 @@ public class RefFilter implements Query {
 	private String search;
 	private String endsTitle;
 	private boolean rankedOrder;
+	@Builder.Default
+	private boolean trgm = true;
 	private String sources;
 	private String responses;
 	private String user;
@@ -85,7 +87,7 @@ public class RefFilter implements Query {
 			result = result.and(new TagQuery(query).refSpec());
 		}
 		if (isNotBlank(search)) {
-			result = result.and(isUrl(search).or(fulltextEn(search, rankedOrder)));
+			result = result.and(isUrl(search).or(fulltextEn(search, rankedOrder, trgm)));
 		}
 		if (isNotBlank(endsTitle)) {
 			result = result.and(endsWithTitle(endsTitle));

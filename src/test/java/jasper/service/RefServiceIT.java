@@ -977,6 +977,27 @@ public class RefServiceIT {
 	}
 
 	@Test
+	void testGetPageRefSearchTrgmDisabled() {
+		var ref = new Ref();
+		ref.setUrl(URL + "/pg-guide");
+		ref.setTitle("PostgreSQL Trigram Guide");
+		ref.setTags(List.of("public"));
+		refRepository.save(ref);
+
+		var page = refService.page(
+			RefFilter.builder()
+				.search("postgr")
+				.trgm(false)
+				.rankedOrder(true)
+				.build(),
+			PageRequest.of(0, 10));
+
+		assertThat(page.getTotalElements()).isZero();
+		assertThat(refService.count(RefFilter.builder().search("postgr").trgm(false).build())).isZero();
+		assertThat(refService.count(RefFilter.builder().search("trigram").trgm(false).build())).isEqualTo(1);
+	}
+
+	@Test
 	@jasper.DisabledOnSqlite
 	void testGetPageRefSearchWebsearchNegationPostgres() {
 		var ref1 = new Ref();
