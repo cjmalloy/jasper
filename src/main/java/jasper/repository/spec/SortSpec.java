@@ -268,6 +268,8 @@ public class SortSpec {
 			geoLat = Double.parseDouble(geoMatcher.group(2));
 			if (!validCoord(geoLon, geoLat)) throw new InvalidQueryException(property, "invalid geo coordinates");
 			property = property.substring(0, geoMatcher.start());
+		} else if (property.contains(":geo(")) {
+			throw new InvalidQueryException(property, "geo sort requires coordinates :geo(lon;lat)");
 		}
 		var geoFilter = !geoSort && property.endsWith(":geo");
 		if (geoFilter) property = property.substring(0, property.length() - ":geo".length());

@@ -281,8 +281,10 @@
 						EXCEPTION WHEN OTHERS THEN
 							RETURN NULL;
 						END;
-						$$ LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE SET search_path FROM CURRENT;
-					$fn$;
+						$$ LANGUAGE plpgsql IMMUTABLE SET search_path FROM CURRENT
+					$fn$
+					-- PostgreSQL < 17 can't start the EXCEPTION subtransaction in a parallel query
+					|| CASE WHEN current_setting('server_version_num')::int >= 170000 THEN ' PARALLEL SAFE' ELSE ' PARALLEL UNSAFE' END;
 				END IF;
 			END;
 			$postgis$;

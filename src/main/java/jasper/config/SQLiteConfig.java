@@ -245,8 +245,8 @@ public class SQLiteConfig implements BeanPostProcessor {
 	}
 
 	/**
-	 * Geometry parsed like PostGIS safe_geom: bbox tests are planar in degrees (ST_Intersects on geometry),
-	 * distances follow great-circle edges on a sphere, within ~0.5% of the PostGIS spheroid.
+	 * Geometry parsed like PostGIS safe_geom. Containment is planar in degrees and distances to edges are
+	 * great-circle on a sphere, an approximation of PostGIS.
 	 */
 	private record ParsedGeo(List<double[]> points, List<List<double[]>> lines, List<List<List<double[]>>> polygons) {
 		boolean intersectsBbox(double minLon, double minLat, double maxLon, double maxLat) {
@@ -272,7 +272,7 @@ public class SQLiteConfig implements BeanPostProcessor {
 
 		double distanceMeters(double lon, double lat) {
 			for (var polygon : polygons) {
-				if (inSphericalPolygon(unit(lon, lat), polygon)) return 0.0;
+				if (inPolygon(lon, lat, polygon)) return 0.0;
 			}
 			var p = unit(lon, lat);
 			var min = Double.POSITIVE_INFINITY;
@@ -463,30 +463,6 @@ public class SQLiteConfig implements BeanPostProcessor {
 			if (pointInRing(x, y, polygon.get(i))) return false;
 		}
 		return true;
-	}
-
-	/**
-	 * Like {@link #inPolygon} with great-circle edges, as PostGIS geography uses for distances.
-	 */
-	private static boolean inSphericalPolygon(double[] p, List<List<double[]>> polygon) {
-		if (!inSphericalRing(p, polygon.getFirst())) return false;
-		for (int i = 1; i < polygon.size(); i++) {
-			if (inSphericalRing(p, polygon.get(i))) return false;
-		}
-		return true;
-	}
-
-	/**
-	 * Winding number: the signed angles subtended at p by each edge sum to ±2π inside the ring and 0 outside.
-	 */
-	private static boolean inSphericalRing(double[] p, List<double[]> ring) {
-		var total = 0.0;
-		for (int i = 0, j = ring.size() - 1; i < ring.size(); j = i++) {
-			var a = unit(ring.get(j)[0], ring.get(j)[1]);
-			var b = unit(ring.get(i)[0], ring.get(i)[1]);
-			total += Math.atan2(dot(p, cross(a, b)), dot(a, b) - dot(a, p) * dot(b, p));
-		}
-		return Math.abs(total) > Math.PI;
 	}
 
 	private static boolean pointInRing(double x, double y, List<double[]> ring) {

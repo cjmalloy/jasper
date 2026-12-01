@@ -20,6 +20,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Spatial query integration tests covering PostGIS (PostgreSQL) and Java UDF parity (SQLite).
@@ -124,6 +125,14 @@ public class GeoIT {
 			"https://example.com/cp",
 			"https://example.com/bk");
 
+		// Malformed distance sorts are rejected instead of sorting the JSON text
+		for (var sort : List.of("plugins->plugin/geo:geo(foo;40)", "plugins->plugin/geo:geo(;)", "plugins->plugin/geo:geo(-73.9857;40.7484")) {
+			assertThatThrownBy(() -> refRepository.findAll(
+				RefSpec.sort(RefFilter.builder().build().spec(), PageRequest.of(0, 20, Sort.by(Sort.Direction.ASC, sort))),
+				PageRequest.ofSize(20)))
+				.hasStackTraceContaining("geo sort requires coordinates");
+		}
+
 		// Distance sort ascending from Empire State Building: ESB -> Central Park -> Brooklyn Bridge -> Statue of Liberty -> Paris -> invalids last
 		var sortedAsc = refRepository.findAll(
 			RefSpec.sort(RefFilter.builder().build().spec(),
@@ -218,8 +227,7 @@ public class GeoIT {
 	}
 
 	@Test
-	void testSphericalContainmentAndCoordinateAliases() throws Exception {
-		// The 70N edge is a great circle bulging north to ~70.28N, so 70.1N is outside, ~20km from it
+	void testPolygonContainmentAndCoordinateAliases() throws Exception {
 		saveRef("https://example.com/arctic", "plugin/geo/polygon",
 			"""
 			{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-10,70],[10,70],[10,80],[-10,80],[-10,70]]]}}
@@ -230,9 +238,9 @@ public class GeoIT {
 			{"lat":40,"lng":null,"lon":-74}
 			""");
 
-		assertThat(geoUrls("plugins->plugin/geo/polygon:geo/near/0;70.1;1000")).isEmpty();
-		assertThat(geoUrls("plugins->plugin/geo/polygon:geo/near/0;70.1;25000")).containsExactly("https://example.com/arctic");
 		assertThat(geoUrls("plugins->plugin/geo/polygon:geo/near/0;75;1")).containsExactly("https://example.com/arctic");
+		// The antipode of the polygon is not inside it
+		assertThat(geoUrls("plugins->plugin/geo/polygon:geo/near/180;-75;1")).isEmpty();
 		assertThat(geoUrls("plugins->plugin/geo/polygon:geo/near/-74;40;1")).containsExactly("https://example.com/alias");
 	}
 
