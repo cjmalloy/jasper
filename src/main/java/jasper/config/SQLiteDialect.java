@@ -136,6 +136,10 @@ public class SQLiteDialect extends org.hibernate.community.dialect.SQLiteDialect
 		functionRegistry.registerPattern("ts_rank_cd", "COALESCE((SELECT bm25(ref_fts) FROM ref_fts WHERE ref_fts MATCH ?2 AND ref_fts.rowid = CAST(?1 AS INTEGER)), 0)", doubleType);
 		// jsonb_array_append: append a text value to a JSON array
 		functionRegistry.registerPattern("jsonb_array_append", "json_insert(?1, '$[#]', ?2)", jsonb);
+		// Spatial functions registered in SQLiteConfig
+		functionRegistry.registerPattern("geo_bbox", "geo_bbox(?1, ?2, ?3, ?4, ?5)", bool);
+		functionRegistry.registerPattern("geo_near", "geo_near(?1, ?2, ?3, ?4)", bool);
+		functionRegistry.registerPattern("geo_distance", "geo_distance(?1, ?2, ?3)", doubleType);
 	}
 
 	/**

@@ -311,7 +311,9 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 
 	@Override
 	public void updateHotPlugins(List<String> hotPlugins) {
-		var wanted = new HashMap<String, String>();
+		var wantedBtree = new HashMap<String, String>();
+		var wantedGist = new HashMap<String, String>();
+		Boolean postgis = null;
 		if (hotPlugins != null) {
 			for (var hotPlugin : hotPlugins) {
 				var column = hotPluginColumn(hotPlugin);
@@ -319,31 +321,52 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 					logger.warn("Invalid hot plugin index: {}", hotPlugin);
 					continue;
 				}
-				wanted.put(hotPluginIndexName(column), hotPluginExpression(column));
+				if (column.endsWith(":geo")) {
+					if (postgis == null) postgis = hasPostgis();
+					if (!postgis) {
+						logger.warn("Skipping geo hot plugin index {} because PostGIS is not installed", column);
+						continue;
+					}
+					var geom = hotPluginExpression(column);
+					wantedGist.put(hotPluginIndexName(column), geom);
+					wantedGist.put(hotPluginGeogIndexName(column), "(" + geom + ")::geography");
+				} else {
+					wantedBtree.put(hotPluginIndexName(column), hotPluginExpression(column));
+				}
 			}
 		}
-		// Separate sort indexes (ref_hotps_) and indexes without NULLS FIRST are from before sorts used NULLS FIRST
+		// Separate sort indexes (ref_hotps_) and btree indexes without NULLS FIRST are from before sorts used NULLS FIRST
 		@SuppressWarnings("unchecked")
 		List<Object[]> existing = em.createNativeQuery("""
-				SELECT indexname, indexdef LIKE '%NULLS FIRST%' FROM pg_indexes
+				SELECT indexname, indexdef LIKE '%NULLS FIRST%', indexdef LIKE '%USING gist%' FROM pg_indexes
 				WHERE schemaname = current_schema() AND tablename = 'ref'
-					AND (indexname LIKE 'ref\\_hotp\\_%' OR indexname LIKE 'ref\\_hotps\\_%')""")
+					AND (indexname LIKE 'ref\\_hotp\\_%' OR indexname LIKE 'ref\\_hotps\\_%' OR indexname LIKE 'ref\\_hotpg\\_%')""")
 			.getResultList();
 		var current = new HashSet<String>();
 		for (var row : existing) {
 			var name = (String) row[0];
-			if (wanted.containsKey(name) && Boolean.TRUE.equals(row[1])) {
+			if ((wantedBtree.containsKey(name) && Boolean.TRUE.equals(row[1]))
+				|| (wantedGist.containsKey(name) && Boolean.TRUE.equals(row[2]))) {
 				current.add(name);
 				continue;
 			}
 			logger.info("Dropping hot plugin index {}", name);
 			em.createNativeQuery("DROP INDEX IF EXISTS " + name).executeUpdate();
 		}
-		for (var e : wanted.entrySet()) {
+		for (var e : wantedBtree.entrySet()) {
 			if (current.contains(e.getKey())) continue;
 			logger.info("Building hot plugin index {} on {}", e.getKey(), e.getValue());
 			em.createNativeQuery("CREATE INDEX IF NOT EXISTS " + e.getKey() + " ON ref ((" + e.getValue() + ") NULLS FIRST)").executeUpdate();
 		}
+		for (var e : wantedGist.entrySet()) {
+			if (current.contains(e.getKey())) continue;
+			logger.info("Building hot plugin spatial index {} on {}", e.getKey(), e.getValue());
+			em.createNativeQuery("CREATE INDEX IF NOT EXISTS " + e.getKey() + " ON ref USING GIST ((" + e.getValue() + "))").executeUpdate();
+		}
+	}
+
+	private boolean hasPostgis() {
+		return !em.createNativeQuery("SELECT 1 FROM pg_extension WHERE extname = 'postgis'").getResultList().isEmpty();
 	}
 
 	@Override
@@ -416,19 +439,21 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 	static String hotPluginColumn(String hotPlugin) {
 		if (hotPlugin == null) return null;
 		var column = hotPlugin.startsWith("plugins->") ? hotPlugin : "plugins->" + hotPlugin;
-		if (!column.matches(SortSpec.PLUGIN_COLUMN_REGEX)) return null;
+		if (!column.matches(SortSpec.HOT_PLUGIN_COLUMN_REGEX)) return null;
 		return column;
 	}
 
 	/**
 	 * The same SQL that {@link jasper.repository.spec.SortSpec#jsonbColumn} renders with the PostgreSQL dialect
-	 * for a plugin sort or filter, so the planner can match one NULLS FIRST index to both.
+	 * for a plugin sort or filter, so the planner can match one NULLS FIRST index to both (or GiST indexes for :geo).
 	 * The column must be validated with {@link #hotPluginColumn}, so plugin tags and fields are safe to inline.
 	 */
 	static String hotPluginExpression(String column) {
 		var numeric = column.endsWith(":num");
 		var length = column.endsWith(":len");
-		if (numeric || length) column = column.substring(0, column.length() - 4);
+		var geo = column.endsWith(":geo");
+		if (numeric || length || geo) column = column.substring(0, column.length() - 4);
+		var keepJsonb = numeric || geo;
 		var parts = column.split("->");
 		var expr = "plugins";
 		for (int i = 1; i < parts.length; i++) {
@@ -442,18 +467,19 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 					var array = "jsonb_array_element(" + expr + ", " + m.group(2) + ")";
 					return "(CASE WHEN jsonb_typeof(" + array + ") = 'array' THEN jsonb_array_length(" + array + ") END)";
 				} else {
-					expr = "jsonb_array_element" + (numeric ? "" : "_text") + "(" + expr + ", " + m.group(2) + ")";
+					expr = "jsonb_array_element" + (keepJsonb ? "" : "_text") + "(" + expr + ", " + m.group(2) + ")";
 				}
 			} else if (last && length) {
 				var array = "(" + expr + ")->('" + parts[i] + "')";
 				return "(CASE WHEN jsonb_typeof(" + array + ") = 'array' THEN jsonb_array_length(" + array + ") END)";
 			} else if (last) {
-				expr = "(" + expr + ")->" + (numeric ? "" : ">") + "('" + parts[i] + "')";
+				expr = "(" + expr + ")->" + (keepJsonb ? "" : ">") + "('" + parts[i] + "')";
 			} else {
 				expr = "(" + expr + ")->('" + parts[i] + "')";
 			}
 		}
 		if (numeric) return "(CASE WHEN jsonb_typeof(" + expr + ") = 'number' THEN (" + expr + ")::numeric END)";
+		if (geo) return "safe_geom(" + expr + ")";
 		return expr;
 	}
 
@@ -463,6 +489,14 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 	static String hotPluginIndexName(String column) {
 		var hash = md5DigestAsHex(column.getBytes(StandardCharsets.UTF_8)).substring(0, 8);
 		return "ref_hotp_" + truncate(column.substring("plugins->".length()).toLowerCase().replaceAll("[^a-z0-9]+", "_"), 40) + "_" + hash;
+	}
+
+	/**
+	 * Index name for the geography GiST index of a :geo hot plugin column (serves near filters and distance sorts).
+	 */
+	static String hotPluginGeogIndexName(String column) {
+		var hash = md5DigestAsHex(column.getBytes(StandardCharsets.UTF_8)).substring(0, 8);
+		return "ref_hotpg_" + truncate(column.substring("plugins->".length()).toLowerCase().replaceAll("[^a-z0-9]+", "_"), 39) + "_" + hash;
 	}
 
 }

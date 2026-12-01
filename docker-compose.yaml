@@ -11,7 +11,7 @@ services:
     depends_on:
       - db
   db:
-    image: postgres:18
+    image: postgis/postgis:18-3.6
     ports:
       - 5432:5432
     environment:

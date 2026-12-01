@@ -30,23 +30,39 @@ import static java.util.Arrays.stream;
 public class SortSpec {
 
 	private static final Pattern ARRAY_INDEX_PATTERN = Pattern.compile("\\[(\\d+)]");
+	private static final Pattern GEO_SORT_PATTERN = Pattern.compile(":geo\\((-?[0-9]{1,30}(?:\\.[0-9]{1,30})?);(-?[0-9]{1,30}(?:\\.[0-9]{1,30})?)\\)$");
 	public static final String FIELD_REGEX = "(?:[A-Za-z0-9_$-]+(?:\\[[0-9]{1,9}\\])?|\\[[0-9]{1,9}\\])";
 	/**
 	 * A plugin sort column, e.g. "plugins->plugin/test->size:num".
 	 */
 	public static final String PLUGIN_COLUMN_REGEX = "plugins->" + Plugin.REGEX + "(?:->" + FIELD_REGEX + ")*(?::num|:len)?";
+	/**
+	 * A plugin spatial column, e.g. "plugins->plugin/geo:geo" or "plugins->plugin/place->location:geo".
+	 */
+	public static final String PLUGIN_GEO_COLUMN_REGEX = "plugins->" + Plugin.REGEX + "(?:->" + FIELD_REGEX + ")*:geo";
+	/**
+	 * A plugin column that can be indexed via hotPlugins in _config/index.
+	 */
+	public static final String HOT_PLUGIN_COLUMN_REGEX = "plugins->" + Plugin.REGEX + "(?:->" + FIELD_REGEX + ")*(?::num|:len|:geo)?";
 
 	/**
 	 * A sort or filter column, so both render the same SQL expression and one index serves both.
 	 *
-	 * @param expression the value: an Instant for dates, an Integer for lengths, a Double for numbers, otherwise a String
-	 * @param nullable missing values are null, so they sort first ascending and last descending,
-	 *                 so one "(expression) NULLS FIRST" index serves both directions.
-	 *                 This is the default null order on SQLite, so no NULLS clause is rendered there.
+	 * @param expression the value: an Instant for dates, an Integer for lengths, a Double for numbers/distances,
+	 *                   a JSONB expression for spatial filters, otherwise a String
+	 * @param nullable missing values are null, so they sort first ascending and last descending (or last ascending
+	 *                 when {@code nullsLast} is true, e.g. distance sorting for PostGIS GiST KNN index scans).
+	 *                 This is the default null order on SQLite for nulls-first, so no NULLS clause is rendered there.
+	 * @param nullsLast when true, missing values sort last ascending and first descending
 	 */
-	public record Column(Expression<?> expression, boolean nullable) {
+	public record Column(Expression<?> expression, boolean nullable, boolean nullsLast) {
+
+		public Column(Expression<?> expression, boolean nullable) {
+			this(expression, nullable, false);
+		}
 
 		public Order order(CriteriaBuilder cb, boolean ascending) {
+			if (nullable && nullsLast) return ascending ? cb.asc(expression, Nulls.LAST) : cb.desc(expression, Nulls.FIRST);
 			if (nullable) return ascending ? cb.asc(expression, Nulls.FIRST) : cb.desc(expression, Nulls.LAST);
 			return ascending ? cb.asc(expression) : cb.desc(expression);
 		}
@@ -56,12 +72,19 @@ public class SortSpec {
 		 */
 		@SuppressWarnings("unchecked")
 		public Predicate filter(CriteriaBuilder cb, Filter filter) {
-			if (filter.value() instanceof Instant date) {
+			if (filter.value() instanceof Filter.Bbox(var minLon, var minLat, var maxLon, var maxLat)) {
+				return cb.isTrue(cb.function("geo_bbox", Boolean.class,
+					expression, cb.literal(minLon), cb.literal(minLat), cb.literal(maxLon), cb.literal(maxLat)));
+			} else if (filter.value() instanceof Filter.Near(var lon, var lat, var meters)) {
+				return cb.isTrue(cb.function("geo_near", Boolean.class,
+					expression, cb.literal(lon), cb.literal(lat), cb.literal(meters)));
+			} else if (filter.value() instanceof Instant date) {
 				Expression<Instant> expr = (Expression<Instant>) expression;
 				return switch (filter.op()) {
 					case BEFORE -> cb.lessThan(expr, date);
 					case AFTER -> cb.greaterThan(expr, date);
 					case EQUALS -> cb.equal(expr, date);
+					default -> throw new IllegalStateException("Unsupported op: " + filter.op());
 				};
 			} else if (filter.value() instanceof String text) {
 				Expression<String> expr = (Expression<String>) expression;
@@ -69,6 +92,7 @@ public class SortSpec {
 					case BEFORE -> cb.lessThan(expr, text);
 					case AFTER -> cb.greaterThan(expr, text);
 					case EQUALS -> cb.equal(expr, text);
+					default -> throw new IllegalStateException("Unsupported op: " + filter.op());
 				};
 			} else if (filter.value() instanceof Integer length) {
 				Expression<Integer> expr = (Expression<Integer>) expression;
@@ -76,6 +100,7 @@ public class SortSpec {
 					case BEFORE -> cb.lessThan(expr, cb.literal(length));
 					case AFTER -> cb.greaterThan(expr, cb.literal(length));
 					case EQUALS -> cb.equal(expr, cb.literal(length));
+					default -> throw new IllegalStateException("Unsupported op: " + filter.op());
 				};
 			} else {
 				Expression<Double> expr = (Expression<Double>) expression;
@@ -84,6 +109,7 @@ public class SortSpec {
 					case BEFORE -> cb.lessThan(expr, number);
 					case AFTER -> cb.greaterThan(expr, number);
 					case EQUALS -> cb.equal(expr, number);
+					default -> throw new IllegalStateException("Unsupported op: " + filter.op());
 				};
 			}
 		}
@@ -113,7 +139,9 @@ public class SortSpec {
 	 * @param value an Instant, String, Integer, or a BigDecimal for numbers and durations in seconds
 	 */
 	public record Filter(String column, Op op, Object value) {
-		public enum Op { BEFORE, AFTER, EQUALS }
+		public enum Op { BEFORE, AFTER, EQUALS, BBOX, NEAR }
+		public record Bbox(double minLon, double minLat, double maxLon, double maxLat) {}
+		public record Near(double lon, double lat, double meters) {}
 		/**
 		 * The sort columns of Refs that can be filtered.
 		 */
@@ -129,11 +157,17 @@ public class SortSpec {
 		 */
 		public static final String TAG_COLUMN_REGEX = "(?:modified|origin:len|tag:len"
 			+ "|(?:config|defaults|schema|external)(?:->" + FIELD_REGEX + ")+(?::num|:len)?)";
+		/**
+		 * The spatial columns of Exts, Users, Plugins and Templates that can be filtered.
+		 */
+		public static final String TAG_GEO_COLUMN_REGEX = "(?:config|defaults|schema|external)(?:->" + FIELD_REGEX + ")+:geo";
 		public static final String VALUE_REGEX = "(?:(?!->)[^/,])+";
 		public static final String OP_REGEX = "(?:before|after|equals)";
-		public static final String REF_REGEX = REF_COLUMN_REGEX + "/" + OP_REGEX + "/" + VALUE_REGEX;
-		public static final String TAG_REGEX = TAG_COLUMN_REGEX + "/" + OP_REGEX + "/" + VALUE_REGEX;
-		public static final String REGEX = "(?:" + REF_COLUMN_REGEX + "|" + TAG_COLUMN_REGEX + ")/" + OP_REGEX + "/" + VALUE_REGEX;
+		public static final String GEO_OP_REGEX = "(?:bbox|near)";
+		public static final String REF_REGEX = "(?:" + REF_COLUMN_REGEX + "/" + OP_REGEX + "|" + PLUGIN_GEO_COLUMN_REGEX + "/" + GEO_OP_REGEX + ")/" + VALUE_REGEX;
+		public static final String TAG_REGEX = "(?:" + TAG_COLUMN_REGEX + "/" + OP_REGEX + "|" + TAG_GEO_COLUMN_REGEX + "/" + GEO_OP_REGEX + ")/" + VALUE_REGEX;
+		public static final String REGEX = "(?:" + REF_COLUMN_REGEX + "|" + TAG_COLUMN_REGEX + ")/" + OP_REGEX + "/" + VALUE_REGEX
+			+ "|(?:" + PLUGIN_GEO_COLUMN_REGEX + "|" + TAG_GEO_COLUMN_REGEX + ")/" + GEO_OP_REGEX + "/" + VALUE_REGEX;
 		public static final int LEN = 1024;
 		private static final String NUM_REGEX = "-?[0-9]{1,30}([.][0-9]{1,30})?";
 
@@ -147,6 +181,30 @@ public class SortSpec {
 			var column = filter.substring(0, j);
 			var op = Op.valueOf(filter.substring(j + 1, i).toUpperCase());
 			var value = filter.substring(i + 1);
+			if (column.endsWith(":geo")) {
+				if (op == Op.BBOX) {
+					var parts = value.split(";", -1);
+					if (parts.length != 4) return null;
+					for (var p : parts) if (!p.matches(NUM_REGEX)) return null;
+					var minLon = Double.parseDouble(parts[0]);
+					var minLat = Double.parseDouble(parts[1]);
+					var maxLon = Double.parseDouble(parts[2]);
+					var maxLat = Double.parseDouble(parts[3]);
+					if (!validCoord(minLon, minLat) || !validCoord(maxLon, maxLat) || minLon > maxLon || minLat > maxLat) return null;
+					return new Filter(column, op, new Bbox(minLon, minLat, maxLon, maxLat));
+				}
+				if (op == Op.NEAR) {
+					var parts = value.split(";", -1);
+					if (parts.length != 3) return null;
+					for (var p : parts) if (!p.matches(NUM_REGEX)) return null;
+					var lon = Double.parseDouble(parts[0]);
+					var lat = Double.parseDouble(parts[1]);
+					var meters = Double.parseDouble(parts[2]);
+					if (!validCoord(lon, lat) || !Double.isFinite(meters) || meters < 0) return null;
+					return new Filter(column, op, new Near(lon, lat, meters));
+				}
+				return null;
+			}
 			try {
 				if (column.equals("modified") || column.equals("published") || column.equals("created")) {
 					return new Filter(column, op, Instant.parse(value));
@@ -202,7 +260,19 @@ public class SortSpec {
 	public static Column jsonbColumn(Root<?> root, CriteriaBuilder cb, String property, String... prefixes) {
 		var numericSort = property.endsWith(":num");
 		var lengthSort = property.endsWith(":len");
-		if (property.contains(":")) property = property.substring(0, property.lastIndexOf(":"));
+		var geoMatcher = GEO_SORT_PATTERN.matcher(property);
+		var geoSort = geoMatcher.find();
+		double geoLon = 0, geoLat = 0;
+		if (geoSort) {
+			geoLon = Double.parseDouble(geoMatcher.group(1));
+			geoLat = Double.parseDouble(geoMatcher.group(2));
+			if (!validCoord(geoLon, geoLat)) throw new InvalidQueryException(property, "invalid geo coordinates");
+			property = property.substring(0, geoMatcher.start());
+		}
+		var geoFilter = !geoSort && property.endsWith(":geo");
+		if (geoFilter) property = property.substring(0, property.length() - ":geo".length());
+		if (!geoSort && !geoFilter && property.contains(":")) property = property.substring(0, property.lastIndexOf(":"));
+		var keepJsonb = numericSort || geoSort || geoFilter;
 		var parts = property.split("->");
 		if (parts.length < 2) return null;
 		var jsonbFieldName = parts[0];
@@ -228,8 +298,8 @@ public class SortSpec {
 					// Last element with length sort - get as JSONB and apply jsonb_array_length
 					expr = cb.function("jsonb_array_element", Object.class, expr, cb.literal(index));
 					return new Column(cb.function("safe_jsonb_array_length", Integer.class, expr), true);
-				} else if (numericSort) {
-					// Last element with numeric sort - get as JSONB to check for a JSON number
+				} else if (keepJsonb) {
+					// Last element with numeric or geo sort/filter - keep as JSONB
 					expr = cb.function("jsonb_array_element", Object.class, expr, cb.literal(index));
 				} else {
 					// Last element - get as text
@@ -239,8 +309,8 @@ public class SortSpec {
 				// Last field with length sort - get as JSONB and apply jsonb_array_length
 				expr = cb.function("jsonb_object_field", Object.class, expr, cb.literal(field));
 				return new Column(cb.function("safe_jsonb_array_length", Integer.class, expr), true);
-			} else if (i == parts.length - 1 && numericSort) {
-				// Last field with numeric sort - get as JSONB to check for a JSON number
+			} else if (i == parts.length - 1 && keepJsonb) {
+				// Last field with numeric or geo sort/filter - keep as JSONB
 				expr = cb.function("jsonb_object_field", Object.class, expr, cb.literal(field));
 			} else if (i == parts.length - 1) {
 				// Last field - get as text
@@ -251,7 +321,13 @@ public class SortSpec {
 			}
 		}
 		if (numericSort) return new Column(cb.function("safe_numeric", Double.class, expr), true);
+		if (geoSort) return new Column(cb.function("geo_distance", Double.class, expr, cb.literal(geoLon), cb.literal(geoLat)), true, true);
 		return new Column(expr, true);
+	}
+
+	private static boolean validCoord(double lon, double lat) {
+		return Double.isFinite(lon) && Double.isFinite(lat)
+			&& lon >= -180.0 && lon <= 180.0 && lat >= -90.0 && lat <= 90.0;
 	}
 
 	/**
@@ -287,6 +363,9 @@ public class SortSpec {
 			}
 			var jpaOrders = new ArrayList<Order>();
 			for (var order : orders) {
+				if (order.getProperty().endsWith(":geo")) {
+					throw new InvalidQueryException(order.getProperty(), "geo sort requires coordinates :geo(lon;lat)");
+				}
 				var column = tagColumn(root, cb, order.getProperty(), roots);
 				if (column != null) {
 					jpaOrders.add(column.order(cb, order.isAscending()));

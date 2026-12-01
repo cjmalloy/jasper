@@ -1,0 +1,195 @@
+package jasper.repository;
+
+import jasper.IntegrationTest;
+import jasper.domain.Ext;
+import jasper.domain.Ref;
+import jasper.repository.filter.RefFilter;
+import jasper.repository.filter.TagFilter;
+import jasper.repository.spec.RefSpec;
+import jasper.repository.spec.SortSpec;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import java.time.Instant;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Spatial query integration tests covering PostGIS (PostgreSQL) and Java UDF parity (SQLite).
+ */
+@IntegrationTest
+public class GeoIT {
+
+	@Autowired
+	RefRepository refRepository;
+
+	@Autowired
+	ExtRepository extRepository;
+
+	@Autowired
+	ObjectMapper mapper;
+
+	@BeforeEach
+	void setup() {
+		refRepository.deleteAll();
+		extRepository.deleteAll();
+	}
+
+	@AfterEach
+	void cleanup() {
+		refRepository.deleteAll();
+		extRepository.deleteAll();
+	}
+
+	private Ref saveRef(String url, String pluginTag, String json) throws Exception {
+		var ref = new Ref();
+		ref.setUrl(url);
+		ref.setOrigin("");
+		ref.setTitle(url);
+		ref.setTags(List.of("public", pluginTag));
+		ref.setPublished(Instant.now());
+		ref.setModified(Instant.now());
+		ObjectNode plugins = mapper.createObjectNode();
+		plugins.set(pluginTag, mapper.readTree(json));
+		ref.setPlugins(plugins);
+		return refRepository.save(ref);
+	}
+
+	@Test
+	void testBboxAndNearWithMultipleGeoFormats() throws Exception {
+		// Empire State Building (GeoJSON Point)
+		saveRef("https://example.com/esb", "plugin/geo",
+			"""
+			{"type":"Point","coordinates":[-73.9857,40.7484]}
+			""");
+		// Central Park (GeoJSON Feature with Polygon)
+		saveRef("https://example.com/cp", "plugin/geo",
+			"""
+			{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-73.9819,40.7681],[-73.9580,40.7644],[-73.9493,40.7969],[-73.9730,40.8006],[-73.9819,40.7681]]]}}
+			""");
+		// Brooklyn Bridge ({lat, lng})
+		saveRef("https://example.com/bk", "plugin/geo",
+			"""
+			{"lat":40.7061,"lng":-73.9969}
+			""");
+		// Statue of Liberty ({lat, lon})
+		saveRef("https://example.com/sol", "plugin/geo",
+			"""
+			{"lat":40.6892,"lon":-74.0445}
+			""");
+		// Eiffel Tower ({latitude, longitude})
+		saveRef("https://example.com/paris", "plugin/geo",
+			"""
+			{"latitude":48.8584,"longitude":2.2945}
+			""");
+		// Invalid / malformed / out-of-range / missing
+		saveRef("https://example.com/invalid-range", "plugin/geo",
+			"""
+			{"lat":95.0,"lng":200.0}
+			""");
+		saveRef("https://example.com/invalid-type", "plugin/geo",
+			"""
+			{"foo":"bar"}
+			""");
+
+		// NYC bounding box: matches ESB, Central Park, Brooklyn Bridge, Statue of Liberty (not Paris or invalid)
+		var nyc = refRepository.findAll(RefFilter.builder()
+			.filter(List.of("plugins->plugin/geo:geo/bbox/-74.1;40.65;-73.9;40.85"))
+			.build().spec());
+		assertThat(nyc).extracting(Ref::getUrl).containsExactlyInAnyOrder(
+			"https://example.com/esb",
+			"https://example.com/cp",
+			"https://example.com/bk",
+			"https://example.com/sol");
+
+		// Tight bbox around Central Park only (polygon intersection)
+		var midtown = refRepository.findAll(RefFilter.builder()
+			.filter(List.of("plugins->plugin/geo:geo/bbox/-73.97;40.77;-73.96;40.79"))
+			.build().spec());
+		assertThat(midtown).extracting(Ref::getUrl).containsExactly("https://example.com/cp");
+
+		// Near Empire State Building within 5km: ESB (0m), Central Park (~2.2km), Brooklyn Bridge (~4.8km)
+		var nearEsb = refRepository.findAll(RefFilter.builder()
+			.filter(List.of("plugins->plugin/geo:geo/near/-73.9857;40.7484;5000"))
+			.build().spec());
+		assertThat(nearEsb).extracting(Ref::getUrl).containsExactlyInAnyOrder(
+			"https://example.com/esb",
+			"https://example.com/cp",
+			"https://example.com/bk");
+
+		// Distance sort ascending from Empire State Building: ESB -> Central Park -> Brooklyn Bridge -> Statue of Liberty -> Paris -> invalids last
+		var sortedAsc = refRepository.findAll(
+			RefSpec.sort(RefFilter.builder().build().spec(),
+				PageRequest.of(0, 20, Sort.by(Sort.Direction.ASC, "plugins->plugin/geo:geo(-73.9857;40.7484)"))),
+			PageRequest.ofSize(20));
+		assertThat(sortedAsc.getContent()).extracting(Ref::getUrl).startsWith(
+			"https://example.com/esb",
+			"https://example.com/cp",
+			"https://example.com/bk",
+			"https://example.com/sol",
+			"https://example.com/paris");
+		assertThat(sortedAsc.getContent().subList(5, 7)).extracting(Ref::getUrl).containsExactlyInAnyOrder(
+			"https://example.com/invalid-range",
+			"https://example.com/invalid-type");
+	}
+
+	@Test
+	void testNestedGeoFieldAndExtGeoFilter() throws Exception {
+		saveRef("https://example.com/nested-near", "plugin/place",
+			"""
+			{"name":"Cafe","location":{"type":"Point","coordinates":[-73.9857,40.7484]}}
+			""");
+		saveRef("https://example.com/nested-far", "plugin/place",
+			"""
+			{"name":"Far","location":{"type":"Point","coordinates":[2.2945,48.8584]}}
+			""");
+
+		var near = refRepository.findAll(RefFilter.builder()
+			.filter(List.of("plugins->plugin/place->location:geo/near/-73.9857;40.7484;1000"))
+			.build().spec());
+		assertThat(near).extracting(Ref::getUrl).containsExactly("https://example.com/nested-near");
+
+		// Ext config geo query
+		var extNear = new Ext();
+		extNear.setTag("place/nyc");
+		extNear.setOrigin("");
+		extNear.setName("NYC");
+		extNear.setConfig((ObjectNode) mapper.readTree("""
+			{"location":{"lat":40.7484,"lng":-73.9857}}
+			"""));
+		extRepository.save(extNear);
+
+		var extFar = new Ext();
+		extFar.setTag("place/paris");
+		extFar.setOrigin("");
+		extFar.setName("Paris");
+		extFar.setConfig((ObjectNode) mapper.readTree("""
+			{"location":{"lat":48.8584,"lng":2.2945}}
+			"""));
+		extRepository.save(extFar);
+
+		var exts = extRepository.findAll(TagFilter.builder()
+			.filter(List.of("config->location:geo/bbox/-74.1;40.65;-73.9;40.85"))
+			.build().spec("config"));
+		assertThat(exts).extracting(Ext::getTag).containsExactly("place/nyc");
+
+		var sortedExts = extRepository.findAll(
+			SortSpec.sortTags(TagFilter.builder().build().spec("config"),
+				PageRequest.of(0, 10, Sort.by(Sort.Direction.ASC, "config->location:geo(2.2945;48.8584)")), "config"),
+			PageRequest.ofSize(10));
+		assertThat(sortedExts.getContent()).extracting(Ext::getTag).containsExactly("place/paris", "place/nyc");
+
+		var sortedDesc = extRepository.findAll(
+			SortSpec.sortTags(TagFilter.builder().build().spec("config"),
+				PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "config->location:geo(2.2945;48.8584)")), "config"),
+			PageRequest.ofSize(10));
+		assertThat(sortedDesc.getContent()).extracting(Ext::getTag).containsExactly("place/nyc", "place/paris");
+	}
+}

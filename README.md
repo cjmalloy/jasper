@@ -135,6 +135,7 @@ database schema changes.
 - Use `->` as the path separator to navigate fields
 - Append `:num` suffix for numeric sorting (otherwise values sort as strings)
 - Append `:len` suffix to sort by array length, origin nesting level, or tag levels
+- Append `:geo(lon;lat)` suffix to sort by distance from a WGS84 point (ascending puts nearest first and missing/invalid values last)
 - Use `[index]` notation for array element access (e.g., `external->ids[0]`)
 
 The `:num` and `:len` suffixes are automatically applied to metadata fields, so you can use
@@ -187,6 +188,13 @@ Examples:
 * `filter=plugins->_plugin/cache->contentLength:num/after/1000`: Refs with a cached file over 1000 bytes
 * `filter=plugins->plugin/test->ids:len/before/3`: Refs with fewer than three `ids`
 * `filter=plugins->plugin/test->name/equals/kiwi`: Refs named `kiwi`
+* `filter=plugins->plugin/geo:geo/bbox/-74.1;40.6;-73.8;40.9`: Refs whose geometry intersects the bounding box (`minLon;minLat;maxLon;maxLat`)
+* `filter=plugins->plugin/place->location:geo/near/-73.9857;40.7484;5000`: Refs within 5000 meters of a WGS84 point (`lon;lat;meters`)
+
+Spatial columns (`:geo`) read GeoJSON geometries, GeoJSON `Feature` objects, or `{lat, lng}` / `{lat, lon}` /
+`{latitude, longitude}` objects (WGS84, SRID 4326). On PostgreSQL, PostGIS is enabled automatically when available
+and `:geo` entries in `hotPlugins` (e.g. `"plugin/geo:geo"`) build GiST spatial indexes for `bbox`, `near`, and
+`:geo(lon;lat)` distance sorts. On SQLite, equivalent spatial functions run in-process without PostGIS.
 
 Filters and sorts on private plugins or tags (`_plugin/...`) need read access, otherwise filters are rejected with
 `403 Forbidden` and sorts are ignored.
@@ -201,7 +209,7 @@ See [DB Indices](#db-indices-_configindex-template).
 
 ### Filtering Exts, Users, Plugins and Templates
 Exts, Users, Plugins and Templates take the same filters on their sort columns: `modified`, `origin:len`, `tag:len`
-and `{field}->{path}[:num|:len]`, where `{field}` is `config` for Exts, `external` for Users, and `config`, `defaults`
+and `{field}->{path}[:num|:len|:geo]`, where `{field}` is `config` for Exts, `external` for Users, and `config`, `defaults`
 and `schema` for Plugins and Templates. For example, `filter=config->pinned:len/after/0` matches Exts with pinned Refs,
 `filter=external->ids:len/after/1` matches Users with more than one external ID, and
 `filter=config->version:num/after/3` matches Plugins with a version over 3. Only mods can filter or sort Users by
