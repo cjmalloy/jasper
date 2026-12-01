@@ -17,6 +17,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -290,6 +291,8 @@ public class SQLiteConfig implements BeanPostProcessor {
 		}
 	}
 
+	private static final Set<String> GEOJSON_TYPES = Set.of("Point", "LineString", "Polygon", "MultiPoint", "MultiLineString", "MultiPolygon", "GeometryCollection");
+
 	private static ParsedGeo parseGeo(String json) {
 		if (json == null) return null;
 		try {
@@ -323,7 +326,7 @@ public class SQLiteConfig implements BeanPostProcessor {
 			if (node == null || !node.isObject()) return false;
 			type = node.path("type").asText(null);
 		}
-		if (type != null) {
+		if (type != null && GEOJSON_TYPES.contains(type)) {
 			// [0, 0] is the unset default of a Point
 			if ("Point".equals(type) && node.path("coordinates").path(0).asDouble(1) == 0 && node.path("coordinates").path(1).asDouble(1) == 0) return false;
 			return extractGeoJson(node, type, geo);

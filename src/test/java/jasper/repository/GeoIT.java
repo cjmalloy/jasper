@@ -237,11 +237,17 @@ public class GeoIT {
 			"""
 			{"lat":40,"lng":null,"lon":-74}
 			""");
+		// A non-GeoJSON type field doesn't hide the coordinates
+		saveRef("https://example.com/typed-alias", "plugin/geo/polygon",
+			"""
+			{"type":"place","lat":-33.8568,"lng":151.2153}
+			""");
 
 		assertThat(geoUrls("plugins->plugin/geo/polygon:geo/near/0;75;1")).containsExactly("https://example.com/arctic");
 		// The antipode of the polygon is not inside it
 		assertThat(geoUrls("plugins->plugin/geo/polygon:geo/near/180;-75;1")).isEmpty();
 		assertThat(geoUrls("plugins->plugin/geo/polygon:geo/near/-74;40;1")).containsExactly("https://example.com/alias");
+		assertThat(geoUrls("plugins->plugin/geo/polygon:geo/near/151.2153;-33.8568;1")).containsExactly("https://example.com/typed-alias");
 	}
 
 	@Test
