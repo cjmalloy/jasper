@@ -88,6 +88,13 @@ public class Index {
 		} else {
 			indexRepository.dropFulltext();
 		}
+		if (index.isFuzzy()) {
+			try {
+				indexRepository.buildFuzzy();
+			} catch (Exception ignored) {}
+		} else {
+			indexRepository.dropFuzzy();
+		}
 		if (index.isPublished()) {
 			try {
 				indexRepository.buildPublished();
