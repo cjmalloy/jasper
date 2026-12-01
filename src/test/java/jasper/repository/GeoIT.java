@@ -194,11 +194,11 @@ public class GeoIT {
 
 		// Inside the hole
 		assertThat(geoUrls("plugins->plugin/geo/features:geo/near/10;10;1000")).containsExactly("https://example.com/collection");
-		// Line is ~55.6km away at its middle, the point 1 degree (111195m on the sphere, ~110.6km on the spheroid)
-		assertThat(geoUrls("plugins->plugin/geo/features:geo/near/10;10;111190")).containsExactlyInAnyOrder(
+		// Line is ~55km away at its middle, the point 1 degree north (~110.6km on the spheroid, 111.2km on the sphere)
+		assertThat(geoUrls("plugins->plugin/geo/features:geo/near/10;10;110000")).containsExactlyInAnyOrder(
 			"https://example.com/collection",
 			"https://example.com/line");
-		assertThat(geoUrls("plugins->plugin/geo/features:geo/near/10;10;111200")).containsExactlyInAnyOrder(
+		assertThat(geoUrls("plugins->plugin/geo/features:geo/near/10;10;112000")).containsExactlyInAnyOrder(
 			"https://example.com/collection",
 			"https://example.com/line",
 			"https://example.com/point");

@@ -96,7 +96,7 @@ public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
 		functionRegistry.registerPattern("jsonb_array_append", "(?1 || to_jsonb(CAST(?2 AS text)))", jsonb);
 		// PostGIS spatial functions (requires postgis extension and safe_geom(jsonb))
 		functionRegistry.registerPattern("geo_bbox", "ST_Intersects(safe_geom(?1), ST_MakeEnvelope(CAST(?2 AS double precision), CAST(?3 AS double precision), CAST(?4 AS double precision), CAST(?5 AS double precision), 4326))", bool);
-		functionRegistry.registerPattern("geo_near", "ST_DWithin((safe_geom(?1))::geography, ST_SetSRID(ST_MakePoint(CAST(?2 AS double precision), CAST(?3 AS double precision)), 4326)::geography, CAST(?4 AS double precision), false)", bool);
+		functionRegistry.registerPattern("geo_near", "ST_DWithin((safe_geom(?1))::geography, ST_SetSRID(ST_MakePoint(CAST(?2 AS double precision), CAST(?3 AS double precision)), 4326)::geography, CAST(?4 AS double precision))", bool);
 		functionRegistry.registerPattern("geo_distance", "((safe_geom(?1))::geography <-> ST_SetSRID(ST_MakePoint(CAST(?2 AS double precision), CAST(?3 AS double precision)), 4326)::geography)", doubleType);
 	}
 

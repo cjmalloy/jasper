@@ -246,7 +246,7 @@ public class SQLiteConfig implements BeanPostProcessor {
 
 	/**
 	 * Geometry parsed like PostGIS safe_geom: bbox tests are planar in degrees (ST_Intersects on geometry),
-	 * distances follow great-circle edges on the PostGIS sphere (geography with use_spheroid=false).
+	 * distances follow great-circle edges on a sphere, within ~0.5% of the PostGIS spheroid.
 	 */
 	private record ParsedGeo(List<double[]> points, List<List<double[]>> lines, List<List<List<double[]>>> polygons) {
 		boolean intersectsBbox(double minLon, double minLat, double maxLon, double maxLat) {

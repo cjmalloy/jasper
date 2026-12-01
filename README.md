@@ -193,8 +193,8 @@ Examples:
 
 Spatial columns (`:geo`) read GeoJSON geometries, `Feature` and `FeatureCollection` objects (such as the jasper-ui
 `plugin/geo/*` plugins), or `{lat, lng}` / `{lat, lon}` / `{latitude, longitude}` objects (WGS84, SRID 4326).
-A `Point` at `[0, 0]` is treated as unset, and invalid shapes such as unclosed rings are repaired. Distances are
-on a sphere. On PostgreSQL, PostGIS is enabled automatically when available and `:geo` entries in `hotPlugins`
+A `Point` at `[0, 0]` is treated as unset, and invalid shapes such as unclosed rings are repaired. `near` uses
+the WGS84 spheroid on PostgreSQL; sorts and SQLite use a sphere (within ~0.5%). On PostgreSQL, PostGIS is enabled automatically when available and `:geo` entries in `hotPlugins`
 (e.g. `"plugin/geo/point:geo"`) build GiST spatial indexes for `bbox`, `near`, and `:geo(lon;lat)` distance
 sorts. On SQLite, equivalent spatial functions run in-process without PostGIS.
 
