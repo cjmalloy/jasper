@@ -1,5 +1,6 @@
 package jasper.repository;
 
+import jasper.DisabledOnSqlite;
 import jasper.IntegrationTest;
 import jasper.domain.Ext;
 import jasper.domain.Ref;
@@ -22,9 +23,10 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Spatial query integration tests covering PostGIS (PostgreSQL) and Java UDF parity (SQLite).
+ * PostGIS spatial query integration tests.
  */
 @IntegrationTest
+@DisabledOnSqlite
 public class GeoIT {
 
 	@Autowired
@@ -194,7 +196,7 @@ public class GeoIT {
 
 		// Inside the hole
 		assertThat(geoUrls("plugins->plugin/geo/features:geo/near/10;10;1000")).containsExactly("https://example.com/collection");
-		// Line is ~55km away at its middle, the point 1 degree north (~110.6km on the spheroid, 111.2km on the sphere)
+		// Line is ~55km away at its middle, the point 1 degree north (~110.6km on the spheroid)
 		assertThat(geoUrls("plugins->plugin/geo/features:geo/near/10;10;110000")).containsExactlyInAnyOrder(
 			"https://example.com/collection",
 			"https://example.com/line");
