@@ -225,7 +225,7 @@
 								RETURN (SELECT ST_Collect(safe_geom(f)) FROM jsonb_array_elements(val->'features') f);
 							END IF;
 							IF val ? 'type' AND val->>'type' IN ('Point', 'LineString', 'Polygon', 'MultiPoint', 'MultiLineString', 'MultiPolygon', 'GeometryCollection') THEN
-								g := ST_SetSRID(ST_GeomFromGeoJSON(val::text), 4326);
+								g := ST_SetSRID(ST_Force2D(ST_GeomFromGeoJSON(val::text)), 4326);
 								IF g IS NULL OR ST_IsEmpty(g) THEN
 									RETURN NULL;
 								END IF;

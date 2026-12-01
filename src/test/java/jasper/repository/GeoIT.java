@@ -165,7 +165,8 @@ public class GeoIT {
 			"""
 			{"type":"FeatureCollection","features":[
 				{"type":"Feature","geometry":{"type":"Point","coordinates":[0,0]}},
-				{"type":"Feature","geometry":{"type":"Point","coordinates":[10.0005,10]},"properties":{"color":"#e53935"}}]}
+				{"type":"Feature","geometry":{"type":"Point","coordinates":[10.0005,10]},"properties":{"color":"#e53935"}},
+				{"type":"Feature","geometry":{"type":"Point","coordinates":[10.0006,10,100]}}]}
 			""");
 		saveRef("https://example.com/point", "plugin/geo/features",
 			"""
