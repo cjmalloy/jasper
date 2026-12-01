@@ -140,6 +140,10 @@ public class SQLiteDialect extends org.hibernate.community.dialect.SQLiteDialect
 		functionRegistry.registerPattern("trgm_rank", "CASE WHEN ?2 IS NOT NULL AND INSTR(LOWER(?2), LOWER(?1)) > 0 THEN 1.0 ELSE 0.0 END", doubleType);
 		// jsonb_array_append: append a text value to a JSON array
 		functionRegistry.registerPattern("jsonb_array_append", "json_insert(?1, '$[#]', ?2)", jsonb);
+		// Spatial functions registered in SQLiteConfig
+		functionRegistry.registerPattern("geo_bbox", "geo_bbox(?1, ?2, ?3, ?4, ?5)", bool);
+		functionRegistry.registerPattern("geo_near", "geo_near(?1, ?2, ?3, ?4)", bool);
+		functionRegistry.registerPattern("geo_distance", "geo_distance(?1, ?2, ?3)", doubleType);
 	}
 
 	/**

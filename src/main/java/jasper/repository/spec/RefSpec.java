@@ -372,6 +372,9 @@ public class RefSpec {
 			var jpaOrders = new ArrayList<Order>();
 			for (Sort.Order order : orders) {
 				var property = order.getProperty();
+				if (property.endsWith(":geo")) {
+					throw new InvalidQueryException(property, "geo sort requires coordinates :geo(lon;lat)");
+				}
 				var column = column(root, cb, property);
 				if (column != null) {
 					jpaOrders.add(column.order(cb, order.isAscending()));

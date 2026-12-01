@@ -827,4 +827,41 @@ public class IndexRepositoryIT {
 			.contains("ext_tag_trgm_index")
 			.contains("ext_name_trgm_index");
 	}
+
+	@Test
+	@DisabledOnSqlite
+	@Transactional
+	void testHotPluginGeoIndexesUsedPostgres() {
+		var column = "plugins->plugin/geo:geo";
+		var geomIdx = IndexRepositoryImplPostgres.hotPluginIndexName(column);
+		var geogIdx = IndexRepositoryImplPostgres.hotPluginGeogIndexName(column);
+		indexRepository.updateHotPlugins(List.of("plugin/geo:geo"));
+
+		var indexes = jdbc.queryForList(
+			"SELECT indexname FROM pg_indexes WHERE tablename = 'ref' AND indexname IN (?, ?) ORDER BY indexname",
+			String.class, geomIdx, geogIdx);
+		assertThat(indexes).containsExactlyInAnyOrder(geomIdx, geogIdx);
+
+		// bbox uses geometry GiST index
+		assertThat(explainFilter(
+			RefFilter.builder().filter(List.of("plugins->plugin/geo:geo/bbox/-74.1;40.6;-73.8;40.9")).build().spec(),
+			false))
+			.contains(geomIdx);
+
+		// near uses geography GiST index
+		assertThat(explainFilter(
+			RefFilter.builder().filter(List.of("plugins->plugin/geo:geo/near/-73.9857;40.7484;5000")).build().spec(),
+			false))
+			.contains(geogIdx);
+
+		// :geo(lon;lat) ASC uses geography GiST KNN index
+		assertThat(explainSort("plugins->plugin/geo:geo(-73.9857;40.7484)", Sort.Direction.ASC, false))
+			.contains(geogIdx);
+
+		// Dropping removes both GiST indexes
+		indexRepository.updateHotPlugins(List.of());
+		assertThat(jdbc.queryForList(
+			"SELECT indexname FROM pg_indexes WHERE tablename = 'ref' AND indexname IN (?, ?)",
+			String.class, geomIdx, geogIdx)).isEmpty();
+	}
 }

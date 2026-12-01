@@ -205,4 +205,90 @@
 		</sql>
 	</changeSet>
 
+	<changeSet author="chris" id="00000000000005" dbms="postgresql" runAlways="true" runOnChange="true">
+		<!-- Enable PostGIS if available and define IMMUTABLE safe_geom(jsonb) for spatial queries and GiST indexes. -->
+		<sql splitStatements="false"><![CDATA[
+			DO $postgis$
+			BEGIN
+				IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'postgis')
+					AND EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'postgis') THEN
+					BEGIN
+						CREATE EXTENSION IF NOT EXISTS postgis;
+					EXCEPTION WHEN insufficient_privilege THEN
+						RAISE NOTICE 'PostGIS extension is available but could not be created due to insufficient privileges';
+					END;
+				END IF;
+				IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'postgis') THEN
+					EXECUTE $fn$
+						CREATE OR REPLACE FUNCTION safe_geom(val jsonb) RETURNS geometry AS $$
+						DECLARE
+							g geometry;
+							lat double precision;
+							lon double precision;
+						BEGIN
+							IF val IS NULL OR jsonb_typeof(val) != 'object' THEN
+								RETURN NULL;
+							END IF;
+							IF val->>'type' = 'Feature' THEN
+								val := val->'geometry';
+								IF val IS NULL OR jsonb_typeof(val) != 'object' THEN
+									RETURN NULL;
+								END IF;
+							END IF;
+							IF val->>'type' = 'FeatureCollection' THEN
+								IF jsonb_typeof(val->'features') != 'array' THEN
+									RETURN NULL;
+								END IF;
+								RETURN (SELECT ST_Collect(safe_geom(f)) FROM jsonb_array_elements(val->'features') f);
+							END IF;
+							IF val ? 'type' AND val->>'type' IN ('Point', 'LineString', 'Polygon', 'MultiPoint', 'MultiLineString', 'MultiPolygon', 'GeometryCollection') THEN
+								g := ST_SetSRID(ST_Force2D(ST_GeomFromGeoJSON(val::text)), 4326);
+								IF g IS NULL OR ST_IsEmpty(g) THEN
+									RETURN NULL;
+								END IF;
+								IF ST_XMin(g) < -180 OR ST_XMax(g) > 180 OR ST_YMin(g) < -90 OR ST_YMax(g) > 90 THEN
+									RETURN NULL;
+								END IF;
+								-- [0, 0] is the unset default of a Point
+								IF GeometryType(g) = 'POINT' AND ST_X(g) = 0 AND ST_Y(g) = 0 THEN
+									RETURN NULL;
+								END IF;
+								-- Repair unclosed or short rings so GEOS predicates don't fail the whole query
+								IF NOT (ST_IsValidDetail(g)).valid THEN
+									g := ST_MakeValid(g);
+									IF g IS NULL OR ST_IsEmpty(g) THEN
+										RETURN NULL;
+									END IF;
+								END IF;
+								RETURN g;
+							END IF;
+							IF jsonb_typeof(val->'lat') = 'number' AND jsonb_typeof(val->'lng') = 'number' THEN
+								lat := (val->>'lat')::double precision;
+								lon := (val->>'lng')::double precision;
+							ELSIF jsonb_typeof(val->'lat') = 'number' AND jsonb_typeof(val->'lon') = 'number' THEN
+								lat := (val->>'lat')::double precision;
+								lon := (val->>'lon')::double precision;
+							ELSIF jsonb_typeof(val->'latitude') = 'number' AND jsonb_typeof(val->'longitude') = 'number' THEN
+								lat := (val->>'latitude')::double precision;
+								lon := (val->>'longitude')::double precision;
+							ELSE
+								RETURN NULL;
+							END IF;
+							IF lat < -90 OR lat > 90 OR lon < -180 OR lon > 180 THEN
+								RETURN NULL;
+							END IF;
+							RETURN ST_SetSRID(ST_MakePoint(lon, lat), 4326);
+						EXCEPTION WHEN OTHERS THEN
+							RETURN NULL;
+						END;
+						$$ LANGUAGE plpgsql IMMUTABLE SET search_path FROM CURRENT
+					$fn$
+					-- PostgreSQL < 17 can't start the EXCEPTION subtransaction in a parallel query
+					|| CASE WHEN current_setting('server_version_num')::int >= 170000 THEN ' PARALLEL SAFE' ELSE ' PARALLEL UNSAFE' END;
+				END IF;
+			END;
+			$postgis$;
+		]]></sql>
+	</changeSet>
+
 </databaseChangeLog>

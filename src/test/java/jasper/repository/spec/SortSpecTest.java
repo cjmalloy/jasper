@@ -90,6 +90,29 @@ class SortSpecTest {
 		assertFilter("schema->properties->name->type/after/string", "schema->properties->name->type", "string");
 	}
 
+	@Test
+	void testGeoFilter() {
+		var bbox = Filter.parse("plugins->plugin/geo:geo/bbox/-74.1;40.6;-73.8;40.9");
+		assertThat(bbox).isNotNull();
+		assertThat(bbox.column()).isEqualTo("plugins->plugin/geo:geo");
+		assertThat(bbox.op()).isEqualTo(Op.BBOX);
+		assertThat(bbox.value()).isEqualTo(new Filter.Bbox(-74.1, 40.6, -73.8, 40.9));
+		assertThat("plugins->plugin/geo:geo/bbox/-74.1;40.6;-73.8;40.9").matches(Filter.REF_REGEX);
+
+		var near = Filter.parse("plugins->plugin/place->location:geo/near/-73.9857;40.7484;5000");
+		assertThat(near).isNotNull();
+		assertThat(near.column()).isEqualTo("plugins->plugin/place->location:geo");
+		assertThat(near.op()).isEqualTo(Op.NEAR);
+		assertThat(near.value()).isEqualTo(new Filter.Near(-73.9857, 40.7484, 5000));
+		assertThat("plugins->plugin/place->location:geo/near/-73.9857;40.7484;5000").matches(Filter.REF_REGEX);
+
+		var extNear = Filter.parse("config->location:geo/near/0;0;1000");
+		assertThat(extNear).isNotNull();
+		assertThat(extNear.op()).isEqualTo(Op.NEAR);
+		assertThat("config->location:geo/near/0;0;1000").matches(Filter.TAG_REGEX);
+		assertThat("config->location:geo/near/0;0;1000").doesNotMatch(Filter.REF_REGEX);
+	}
+
 	@ParameterizedTest
 	@ValueSource(strings = {
 		"modified/before/2024-01-01",
@@ -101,6 +124,17 @@ class SortSpecTest {
 		"tags->plugin/progress:num/before/abc",
 		"plugins->plugin/test->ids:len/before/-1",
 		"plugins->plugin/test->size:num/before/abc",
+		"plugins->plugin/geo:geo/bbox/-74;40;-73",
+		"plugins->plugin/geo:geo/bbox/-200;40;-73;41",
+		"plugins->plugin/geo:geo/bbox/-74;-95;-73;41",
+		"plugins->plugin/geo:geo/bbox/-73;40;-74;41",
+		"plugins->plugin/geo:geo/bbox/-74;41;-73;40",
+		"plugins->plugin/geo:geo/near/-74;40;-1",
+		"plugins->plugin/geo:geo/near/181;40;1000",
+		"plugins->plugin/geo:geo/near/-74;91;1000",
+		"plugins->plugin/geo:geo/near/a;b;c",
+		"plugins->plugin/geo:geo/after/1",
+		"plugins->plugin/geo:geo/equals/1",
 	})
 	void testInvalidFilterValue(String filter) {
 		assertThat(Filter.parse(filter)).isNull();
