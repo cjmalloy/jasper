@@ -24,11 +24,16 @@ jobs:
           if grep -qxE 'dependencies|documentation' <<< "$labels"; then
             exit 0
           fi
-          if [ "$ACTION" = closed ] && grep -qxE 'bug|enhancement' <<< "$labels"; then
-            exit 0
-          fi
           title=$(sed -E 's/^\[WIP\][[:space:]]*//I' <<< "$TITLE")
           if grep -qiE '^release\b' <<< "$title"; then
+            for label in bug enhancement; do
+              if grep -qx "$label" <<< "$labels"; then
+                gh pr edit "$PR" --remove-label "$label"
+              fi
+            done
+            exit 0
+          fi
+          if [ "$ACTION" = closed ] && grep -qxE 'bug|enhancement' <<< "$labels"; then
             exit 0
           fi
           if grep -qiE '^(fix|bug)' <<< "$title"; then
