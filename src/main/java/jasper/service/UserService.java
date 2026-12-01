@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.fge.jsonpatch.JsonPatchException;
 import com.github.fge.jsonpatch.Patch;
 import io.micrometer.core.annotation.Timed;
+import jasper.component.ConfigCache;
 import jasper.component.IngestUser;
 import jasper.config.Props;
 import jasper.domain.User;
@@ -29,8 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.security.NoSuchAlgorithmException;
-import java.security.interfaces.RSAPublicKey;
+import java.security.GeneralSecurityException;
 import java.time.Instant;
 
 import static jasper.domain.proj.Tag.localTag;
@@ -43,8 +43,8 @@ import static jasper.security.AuthoritiesConstants.MOD;
 import static jasper.security.AuthoritiesConstants.USER;
 import static jasper.security.AuthoritiesConstants.VIEWER;
 import static jasper.util.Crypto.keyPair;
-import static jasper.util.Crypto.writeRsaPrivatePem;
-import static jasper.util.Crypto.writeSshRsa;
+import static jasper.util.Crypto.writeSshPrivateKey;
+import static jasper.util.Crypto.writeSshPublicKey;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.springframework.data.domain.PageRequest.of;
 
@@ -59,6 +59,9 @@ public class UserService {
 
 	@Autowired
 	IngestUser ingest;
+
+	@Autowired
+	ConfigCache configs;
 
 	@Autowired
 	Auth auth;
@@ -171,13 +174,13 @@ public class UserService {
 
 	@PreAuthorize("@auth.canWriteUserTag(#qualifiedTag)")
 	@Timed(value = "jasper.service", extraTags = {"service", "user"}, histogram = true)
-	public Instant keygen(String qualifiedTag) throws NoSuchAlgorithmException, IOException {
+	public Instant keygen(String qualifiedTag) throws GeneralSecurityException, IOException {
 		var maybeExisting = userRepository.findOneByQualifiedTag(qualifiedTag);
 		if (maybeExisting.isEmpty()) throw new NotFoundException("User " + qualifiedTag);
 		var user = maybeExisting.get();
-		var kp = keyPair();
-		user.setKey(writeRsaPrivatePem(kp.getPrivate()).getBytes());
-		user.setPubKey(writeSshRsa(((RSAPublicKey) kp.getPublic()), user.getQualifiedTag()).getBytes());
+		var kp = keyPair(configs.root().getKeyType(), configs.root().getKeySize());
+		user.setKey(writeSshPrivateKey(kp));
+		user.setPubKey(writeSshPublicKey(kp.getPublic(), user.getQualifiedTag()));
 		ingest.update(user);
 		return user.getModified();
 	}

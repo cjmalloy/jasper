@@ -32,7 +32,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
-import java.security.NoSuchAlgorithmException;
+import java.security.GeneralSecurityException;
 import java.time.Instant;
 import java.util.List;
 
@@ -158,7 +158,7 @@ public class UserController {
 	@PostMapping("keygen")
 	Instant keygen(
 			@RequestParam @Length(max = QTAG_LEN) @Pattern(regexp = User.QTAG_REGEX) String tag
-	) throws NoSuchAlgorithmException, IOException {
+	) throws GeneralSecurityException, IOException {
 		return userService.keygen(tag);
 	}
 
