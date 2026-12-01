@@ -6,7 +6,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeansException;
-import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.beans.factory.config.DestructionAwareBeanPostProcessor;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.EnvironmentAware;
 import org.springframework.context.annotation.Configuration;
@@ -20,6 +20,8 @@ import org.sqlite.SQLiteConnection;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -37,7 +39,7 @@ import java.util.regex.Pattern;
  */
 @Configuration
 @Profile("sqlite")
-public class SQLiteConfig implements BeanPostProcessor, EnvironmentAware {
+public class SQLiteConfig implements DestructionAwareBeanPostProcessor, EnvironmentAware {
 	private static final Logger logger = LoggerFactory.getLogger(SQLiteConfig.class);
 	private static final ObjectMapper om = new ObjectMapper();
 	/**
@@ -51,6 +53,10 @@ public class SQLiteConfig implements BeanPostProcessor, EnvironmentAware {
 		"P(?=[0-9]|T[0-9])(?:([0-9]{1,6})Y)?(?:([0-9]{1,6})M)?(?:([0-9]{1,6})W)?(?:([0-9]{1,6})D)?(?:T(?=[0-9])(?:([0-9]{1,6})H)?(?:([0-9]{1,6})M)?(?:([0-9]{1,9}(?:[.][0-9]{1,9})?)S)?)?");
 
 	private int readPoolSize = 10;
+	/**
+	 * Spring only destroys the original write pool bean, so close the read pools alongside it.
+	 */
+	private final Map<HikariDataSource, ReadWriteDataSource> readWrite = new ConcurrentHashMap<>();
 
 	@Override
 	public void setEnvironment(Environment env) {
@@ -65,7 +71,9 @@ public class SQLiteConfig implements BeanPostProcessor, EnvironmentAware {
 				logger.info("Not using SQLite read connections with an in-memory database");
 			} else {
 				logger.info("Using {} SQLite read connections and a single write connection", readPoolSize);
-				return new ReadWriteDataSource(write, readPoolSize);
+				var ds = new ReadWriteDataSource(write, readPoolSize);
+				readWrite.put(write, ds);
+				return ds;
 			}
 		}
 		if (bean instanceof DataSource ds) {
@@ -73,6 +81,19 @@ public class SQLiteConfig implements BeanPostProcessor, EnvironmentAware {
 			return new SQLiteUdfDataSource(ds);
 		}
 		return bean;
+	}
+
+	@Override
+	public boolean requiresDestruction(Object bean) {
+		return bean instanceof HikariDataSource ds && readWrite.containsKey(ds);
+	}
+
+	@Override
+	public void postProcessBeforeDestruction(Object bean, String beanName) throws BeansException {
+		if (bean instanceof HikariDataSource ds) {
+			var rw = readWrite.remove(ds);
+			if (rw != null) rw.getReadPool().close();
+		}
 	}
 
 	/**
@@ -108,6 +129,10 @@ public class SQLiteConfig implements BeanPostProcessor, EnvironmentAware {
 			setDefaultAutoCommit(write.isAutoCommit());
 			setDefaultTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
 			afterPropertiesSet();
+		}
+
+		HikariDataSource getReadPool() {
+			return read;
 		}
 
 		@Override

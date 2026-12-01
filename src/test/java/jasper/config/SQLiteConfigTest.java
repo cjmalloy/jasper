@@ -3,6 +3,7 @@ package jasper.config;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -83,5 +84,26 @@ public class SQLiteConfigTest {
 			writer.get(10, TimeUnit.SECONDS);
 			assertThat(readTx.<Integer>execute(s -> jdbc.queryForObject("SELECT count(*) FROM t", Integer.class))).isEqualTo(1);
 		}
+	}
+
+	@Test
+	void testReadPoolClosedWithContext(@TempDir Path dir) {
+		var ctx = new AnnotationConfigApplicationContext();
+		ctx.getEnvironment().setActiveProfiles("sqlite");
+		ctx.register(SQLiteConfig.class);
+		ctx.registerBean("dataSource", HikariDataSource.class, () -> {
+			var ds = new HikariDataSource();
+			ds.setJdbcUrl("jdbc:sqlite:" + dir.resolve("db.sqlite") + "?journal_mode=WAL");
+			return ds;
+		});
+		ctx.refresh();
+		var ds = ctx.getBean("dataSource");
+		assertThat(ds).isInstanceOf(SQLiteConfig.ReadWriteDataSource.class);
+		var read = ((SQLiteConfig.ReadWriteDataSource) ds).getReadPool();
+		assertThat(read.isClosed()).isFalse();
+
+		ctx.close();
+
+		assertThat(read.isClosed()).isTrue();
 	}
 }
