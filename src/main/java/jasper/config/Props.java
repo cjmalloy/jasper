@@ -237,7 +237,7 @@ public class Props {
 		/**
 		 * Override the server trigram search toggle.
 		 */
-		private Boolean trgmSearch;
+		private Boolean fuzzySearch;
 		/**
 		 * Override the server mod seals.
 		 */

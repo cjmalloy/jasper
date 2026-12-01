@@ -30,11 +30,11 @@ class ConfigTest {
 	}
 
 	@Test
-	void testWrapOverridesTrgmSearch() {
+	void testWrapOverridesFuzzySearch() {
 		var props = new Props();
-		assertThat(Config.ServerConfig.builder().build().wrap(props).isTrgmSearch()).isTrue();
-		props.getOverride().getServer().setTrgmSearch(false);
-		assertThat(Config.ServerConfig.builder().build().wrap(props).isTrgmSearch()).isFalse();
+		assertThat(Config.ServerConfig.builder().build().wrap(props).isFuzzySearch()).isTrue();
+		props.getOverride().getServer().setFuzzySearch(false);
+		assertThat(Config.ServerConfig.builder().build().wrap(props).isFuzzySearch()).isFalse();
 	}
 
 	@Test

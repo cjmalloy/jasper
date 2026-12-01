@@ -42,7 +42,7 @@ public class RefSpec {
 			.replace("_", "\\_") + "%";
 	}
 
-	public static Specification<Ref> fulltextEn(String search, boolean rankedOrder, boolean trgm) {
+	public static Specification<Ref> fulltextEn(String search, boolean rankedOrder, boolean fuzzy) {
 		return (root, query, cb) -> {
 			var searchQuery = cb.function("websearch_to_tsquery", Object.class, cb.literal(search));
 			var searchLiteral = cb.literal(search);
@@ -51,23 +51,23 @@ public class RefSpec {
 				cb.function("ts_match_vq", Boolean.class,
 					root.get(Ref_.textsearchEn),
 					searchQuery));
-			var useTrgm = trgm && search.trim().length() >= 3 && !hasWebsearchOperators(search);
+			var useFuzzy = fuzzy && search.trim().length() >= 3 && !hasWebsearchOperators(search);
 			if (rankedOrder && query.getResultType() != Long.class && query.getResultType() != long.class) {
 				var tsRank = cb.function("ts_rank_cd", Double.class,
 					root.get(Ref_.textsearchEn),
 					searchQuery);
-				if (useTrgm) {
-					var trgmRank = cb.sum(
+				if (useFuzzy) {
+					var fuzzyRank = cb.sum(
 						cb.sum(
 							cb.prod(cb.literal(1.0), cb.function("trgm_rank", Double.class, searchLiteral, root.get(Ref_.title))),
 							cb.prod(cb.literal(0.4), cb.function("trgm_rank", Double.class, searchLiteral, root.get(Ref_.comment)))),
 						cb.prod(cb.literal(0.2), cb.function("trgm_rank", Double.class, searchLiteral, root.get(Ref_.url))));
-					query.orderBy(cb.desc(cb.sum(tsRank, trgmRank)));
+					query.orderBy(cb.desc(cb.sum(tsRank, fuzzyRank)));
 				} else {
 					query.orderBy(cb.desc(tsRank));
 				}
 			}
-			if (!useTrgm) {
+			if (!useFuzzy) {
 				return fulltextMatch;
 			}
 			return cb.or(

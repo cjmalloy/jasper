@@ -122,12 +122,12 @@ public class IndexRepositoryImplSqlite implements IndexRepository {
 	}
 
 	@Override
-	public void dropTrgm() {
+	public void dropFuzzy() {
 		// Trigram indexes are only built on PostgreSQL — no-op
 	}
 
 	@Override
-	public void buildTrgm() {
+	public void buildFuzzy() {
 		// Trigram indexes are only built on PostgreSQL — no-op
 	}
 

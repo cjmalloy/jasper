@@ -38,7 +38,7 @@ public class RefFilter implements Query {
 	private String endsTitle;
 	private boolean rankedOrder;
 	@Builder.Default
-	private boolean trgm = true;
+	private boolean fuzzy = true;
 	private String sources;
 	private String responses;
 	private String user;
@@ -54,8 +54,8 @@ public class RefFilter implements Query {
 		return spec();
 	}
 
-	public Specification<Ref> spec(String user, String userOrigin, boolean trgm) {
-		this.trgm = trgm;
+	public Specification<Ref> spec(String user, String userOrigin, boolean fuzzy) {
+		this.fuzzy = fuzzy;
 		return spec(user, userOrigin);
 	}
 
@@ -92,7 +92,7 @@ public class RefFilter implements Query {
 			result = result.and(new TagQuery(query).refSpec());
 		}
 		if (isNotBlank(search)) {
-			result = result.and(isUrl(search).or(fulltextEn(search, rankedOrder, trgm)));
+			result = result.and(isUrl(search).or(fulltextEn(search, rankedOrder, fuzzy)));
 		}
 		if (isNotBlank(endsTitle)) {
 			result = result.and(endsWithTitle(endsTitle));

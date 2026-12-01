@@ -775,20 +775,20 @@ public class IndexRepositoryIT {
 	}
 
 	@Test
-	void testBuildAndDropTrgm() {
-		indexRepository.dropTrgm();
-		indexRepository.buildTrgm();
-		indexRepository.buildTrgm();
-		indexRepository.dropTrgm();
+	void testBuildAndDropFuzzy() {
+		indexRepository.dropFuzzy();
+		indexRepository.buildFuzzy();
+		indexRepository.buildFuzzy();
+		indexRepository.dropFuzzy();
 	}
 
 	@Test
 	@DisabledOnSqlite
 	@Transactional
-	void testTrgmIndexesUsedPostgres() {
+	void testFuzzyIndexesUsedPostgres() {
 		indexRepository.buildAlts();
 		indexRepository.buildFulltext();
-		indexRepository.buildTrgm();
+		indexRepository.buildFuzzy();
 		var refPlan = explainFilter(RefFilter.builder().search("jasper").build().spec(), false, "jasper");
 		assertThat(refPlan)
 			.contains("ref_fulltext_index")

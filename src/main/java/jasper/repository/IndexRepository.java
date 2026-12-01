@@ -21,8 +21,8 @@ public interface IndexRepository {
 	void buildInternalResponses();
 	void dropFulltext();
 	void buildFulltext();
-	void dropTrgm();
-	void buildTrgm();
+	void dropFuzzy();
+	void buildFuzzy();
 	void dropPublished();
 	void buildPublished();
 	void dropModified();

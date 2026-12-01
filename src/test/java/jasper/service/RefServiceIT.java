@@ -922,7 +922,7 @@ public class RefServiceIT {
 	}
 
 	@Test
-	void testGetPageRefSearchTrgmSubstring() {
+	void testGetPageRefSearchFuzzySubstring() {
 		var ref1 = new Ref();
 		ref1.setUrl(URL + "/pg-guide");
 		ref1.setTitle("PostgreSQL Trigram Guide");
@@ -958,7 +958,7 @@ public class RefServiceIT {
 
 	@Test
 	@jasper.DisabledOnSqlite
-	void testGetPageRefSearchTrgmFuzzyPostgres() {
+	void testGetPageRefSearchFuzzyTypoPostgres() {
 		var ref1 = new Ref();
 		ref1.setUrl(URL + "/pg-guide");
 		ref1.setTitle("PostgreSQL Trigram Guide");
@@ -982,7 +982,7 @@ public class RefServiceIT {
 	}
 
 	@Test
-	void testGetPageRefSearchTrgmDisabled() throws Exception {
+	void testGetPageRefSearchFuzzyDisabled() throws Exception {
 		var ref = new Ref();
 		ref.setUrl(URL + "/pg-guide");
 		ref.setTitle("PostgreSQL Trigram Guide");
@@ -996,7 +996,7 @@ public class RefServiceIT {
 			return t;
 		});
 		var original = server.getConfig();
-		server.setConfig((ObjectNode) new ObjectMapper().readTree("{\"trgmSearch\": false}"));
+		server.setConfig((ObjectNode) new ObjectMapper().readTree("{\"fuzzySearch\": false}"));
 		templateRepository.save(server);
 		configCache.clearTemplateCache();
 		try {
@@ -1022,7 +1022,7 @@ public class RefServiceIT {
 	}
 
 	@Test
-	void testGetPageRefSearchTrgmInteriorSubstring() {
+	void testGetPageRefSearchFuzzyInteriorSubstring() {
 		var ref1 = new Ref();
 		ref1.setUrl(URL + "/one");
 		ref1.setTitle("PostgreSQL");
