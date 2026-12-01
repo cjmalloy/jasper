@@ -17,6 +17,7 @@ import jasper.errors.InvalidQueryException;
 import jasper.errors.ModifiedException;
 import jasper.repository.PluginRepository;
 import jasper.repository.RefRepository;
+import jasper.repository.TemplateRepository;
 import jasper.repository.UserRepository;
 import jasper.repository.filter.RefFilter;
 import jasper.repository.spec.RefSpec;
@@ -62,6 +63,9 @@ public class RefServiceIT {
 
 	@Autowired
 	ConfigCache configCache;
+
+	@Autowired
+	TemplateRepository templateRepository;
 
 	static final String URL = "https://www.example.com/";
 
@@ -977,24 +981,33 @@ public class RefServiceIT {
 	}
 
 	@Test
-	void testGetPageRefSearchTrgmDisabled() {
+	void testGetPageRefSearchTrgmDisabled() throws Exception {
 		var ref = new Ref();
 		ref.setUrl(URL + "/pg-guide");
 		ref.setTitle("PostgreSQL Trigram Guide");
 		ref.setTags(List.of("public"));
 		refRepository.save(ref);
+		var server = templateRepository.findByTemplateAndOrigin("_config/server", "").orElseThrow();
+		var original = server.getConfig();
+		server.setConfig((ObjectNode) new ObjectMapper().readTree("{\"trgmSearch\": false}"));
+		templateRepository.save(server);
+		configCache.clearTemplateCache();
+		try {
+			var page = refService.page(
+				RefFilter.builder()
+					.search("postgr")
+					.rankedOrder(true)
+					.build(),
+				PageRequest.of(0, 10));
 
-		var page = refService.page(
-			RefFilter.builder()
-				.search("postgr")
-				.trgm(false)
-				.rankedOrder(true)
-				.build(),
-			PageRequest.of(0, 10));
-
-		assertThat(page.getTotalElements()).isZero();
-		assertThat(refService.count(RefFilter.builder().search("postgr").trgm(false).build())).isZero();
-		assertThat(refService.count(RefFilter.builder().search("trigram").trgm(false).build())).isEqualTo(1);
+			assertThat(page.getTotalElements()).isZero();
+			assertThat(refService.count(RefFilter.builder().search("postgr").build())).isZero();
+			assertThat(refService.count(RefFilter.builder().search("trigram").build())).isEqualTo(1);
+		} finally {
+			server.setConfig(original);
+			templateRepository.save(server);
+			configCache.clearTemplateCache();
+		}
 	}
 
 	@Test

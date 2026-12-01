@@ -54,6 +54,11 @@ public class RefFilter implements Query {
 		return spec();
 	}
 
+	public Specification<Ref> spec(String user, String userOrigin, boolean trgm) {
+		this.trgm = trgm;
+		return spec(user, userOrigin);
+	}
+
 	public Specification<Ref> spec() {
 		if ("!@*".equals(query)) return none();
 		var result = Specification.<Ref>unrestricted();

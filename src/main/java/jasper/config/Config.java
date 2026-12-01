@@ -48,6 +48,11 @@ public interface Config {
 		private String emailHost = "jasper.local";
 		@Builder.Default
 		private int maxSources = 1000;
+		/**
+		 * Fuzzy/substring trigram (pg_trgm) matching in Ref search.
+		 */
+		@Builder.Default
+		private boolean trgmSearch = true;
 		@Builder.Default
 		private List<String> modSeals = List.of("seal", "+seal", "_seal", "_moderated");
 		@Builder.Default

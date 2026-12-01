@@ -681,6 +681,7 @@ different nodes to run different workloads.
 |----------------------------|-------------------------------------------------------------------------------------------------|--------------------------------------------|
 | `emailHost`                | Email host used for sending emails.                                                             | `jasper.local`                             |
 | `maxSources`               | Maximum number of sources allowed per Ref.                                                      | `1000`                                     |
+| `trgmSearch`               | Fuzzy/substring trigram (`pg_trgm`) matching and ranking in Ref search.                         | `true`                                     |
 | `modSeals`                 | List of tags that act as mod seals (protected tags that only mods can add/remove).              | `["seal", "+seal", "_seal", "_moderated"]` |
 | `editorSeals`              | List of tags that act as editor seals.                                                          | `["plugin/qc"]`                            |
 | `webOrigins`               | Whitelist of origins allowed web access. Supports wildcards.                                    | `[""]` (root origin only)                  |
@@ -756,7 +757,7 @@ and each disabled index is dropped.
 | `responses`          | GIN index on responses metadata (PostgreSQL only), and an index for sorting and filtering by `metadata->responses`.                        | `true`        |
 | `internalResponses`  | GIN index on internal responses metadata (PostgreSQL only), and an index for sorting and filtering by `metadata->internalResponses`.       | `true`        |
 | `fulltext`           | Full text search index.                                                                                                                    | `true`        |
-| `trgm`               | Fuzzy/substring trigram (`pg_trgm`) Ref search, with GIN trigram indices on Ref title, comment and URL and on tag/name of Exts, Users, Plugins and Templates (indices PostgreSQL only). Set to `false` to disable trigram search and drop the indices. | `true`        |
+| `trgm`               | GIN trigram (`pg_trgm`) indices on Ref title, comment and URL and on Ext, User, Plugin and Template tag/name (PostgreSQL only).            | `true`        |
 | `published`          | Index on the published date.                                                                                                               | `true`        |
 | `modified`           | Index on the modified date.                                                                                                                | `true`        |
 | `created`            | Index on the created date, used when sorting and filtering by `created`.                                                                   | `true`        |

@@ -12,7 +12,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import jasper.aop.ClearIdle;
-import jasper.component.ConfigCache;
 import jasper.component.HttpCache;
 import jasper.domain.Plugin;
 import jasper.domain.Ref;
@@ -63,9 +62,6 @@ public class RefController {
 
 	@Autowired
 	HttpCache httpCache;
-
-	@Autowired
-	ConfigCache configs;
 
 	@ApiResponses({
 		@ApiResponse(responseCode = "201"),
@@ -148,7 +144,6 @@ public class RefController {
 				.query(query)
 				.nesting(nesting)
 				.search(search)
-				.trgm(configs.index().isTrgm())
 				.rankedOrder(rankedSort)
 				.sources(sources)
 				.responses(responses)
@@ -181,7 +176,6 @@ public class RefController {
 				.query(query)
 				.nesting(nesting)
 				.search(search)
-				.trgm(configs.index().isTrgm())
 				.url(url)
 				.obsolete(obsolete)
 				.scheme(scheme)
