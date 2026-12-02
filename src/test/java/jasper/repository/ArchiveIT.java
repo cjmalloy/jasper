@@ -88,7 +88,7 @@ import static org.springframework.test.util.ReflectionTestUtils.invokeMethod;
 @IntegrationTest
 @ActiveProfiles({"archive", "test"})
 // Use a separate database since the archive migration is one-way
-@TestPropertySource(properties = "spring.datasource.url=jdbc:tc:postgresql:14.2:///jasper-archive?TC_TMPFS=/testtmpfs:rw")
+@TestPropertySource(properties = "spring.datasource.url=jdbc:tc:jasperpostgis:19:///jasper-archive?TC_TMPFS=/testtmpfs:rw")
 @DisabledIfSystemProperty(named = "spring.profiles.active", matches = ".*sqlite.*")
 @WithMockUser(value = "+user/tester", roles = "ADMIN")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
