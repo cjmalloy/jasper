@@ -87,10 +87,8 @@ public class Validate {
 			if (!auth.hasRole(EDITOR)) ref.removeTags(root.getEditorSeals());
 			editor = auth.getUserTag();
 		} catch (ScopeNotActiveException e) {
-			ref.removeTags(root.getModSeals());
-			ref.removeTags(root.getEditorSeals());
+			// System edits keep all seals
 		}
-		// System edits keep the last user audit seal
 		if (editor != null && !auth.hasRole(ADMIN)) ref.removeTags(root.getCursorSeals());
 		tags(rootOrigin, ref);
 		plugins(rootOrigin, ref, stripOnError);
@@ -125,9 +123,7 @@ public class Validate {
 			if (!auth.hasRole(ADMIN)) ref.removeTags(root.getCursorSeals());
 			if (!auth.hasRole(EDITOR)) ref.removeTags(root.getEditorSeals());
 		} catch (ScopeNotActiveException e) {
-			ref.removeTags(root.getModSeals());
-			ref.removeTags(root.getCursorSeals());
-			ref.removeTags(root.getEditorSeals());
+			// System edits keep all seals
 		}
 		tags(rootOrigin, ref);
 		plugins(rootOrigin, ref, false);
