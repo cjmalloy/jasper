@@ -1,5 +1,10 @@
 package jasper.security.jwt;
 
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.ServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import jasper.component.ConfigCache;
 import jasper.config.Props;
 import org.slf4j.Logger;
@@ -8,15 +13,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.GenericFilterBean;
 
-import javax.servlet.FilterChain;
-import javax.servlet.ServletException;
-import javax.servlet.ServletRequest;
-import javax.servlet.ServletResponse;
-import javax.servlet.http.HttpServletRequest;
 import java.io.IOException;
 
 import static jasper.security.Auth.LOCAL_ORIGIN_HEADER;
-import static org.apache.commons.lang3.StringUtils.isNotBlank;
+import static jasper.security.Auth.resolveOrigin;
 
 /**
  * Filters incoming requests and installs a Spring Security principal if a header corresponding to a valid user is
@@ -43,16 +43,19 @@ public class JWTFilter extends GenericFilterBean {
 	public void doFilter(ServletRequest servletRequest, ServletResponse servletResponse, FilterChain filterChain) throws IOException, ServletException {
 		var httpServletRequest = (HttpServletRequest) servletRequest;
 		if (!"OPTIONS".equalsIgnoreCase(httpServletRequest.getMethod())) {
-			var origin = resolveOrigin(httpServletRequest);
-			var jwt = resolveToken(httpServletRequest);
-			if (configs.root().getWebOrigins().contains(origin)) {
-				if (tokenProvider.validateToken(jwt, origin)) {
-					SecurityContextHolder.getContext().setAuthentication(tokenProvider.getAuthentication(jwt, origin));
+			var route = httpServletRequest.getRequestURI();
+			if (route.startsWith("/api/") || route.startsWith("/pub/api/")) {
+				var origin = resolveOrigin(props, httpServletRequest.getHeader(LOCAL_ORIGIN_HEADER));
+				var jwt = resolveToken(httpServletRequest);
+				if (configs.root().web(origin)) {
+					if (tokenProvider.validateToken(jwt, origin)) {
+						SecurityContextHolder.getContext().setAuthentication(tokenProvider.getAuthentication(jwt, origin));
+					} else {
+						SecurityContextHolder.getContext().setAuthentication(defaultTokenProvider.getAuthentication(null, origin));
+					}
 				} else {
-					SecurityContextHolder.getContext().setAuthentication(defaultTokenProvider.getAuthentication(null, origin));
+					logger.error("{} No web access for origin ({}): {} ", props.getOrigin(), origin, route);
 				}
-			} else {
-				logger.debug("No web access for origin ({})", jwt);
 			}
 		}
 		filterChain.doFilter(servletRequest, servletResponse);
@@ -64,22 +67,5 @@ public class JWTFilter extends GenericFilterBean {
 			return bearerToken.substring(7);
 		}
 		return null;
-	}
-
-	private String resolveOrigin(HttpServletRequest request) {
-		var origin = props.getLocalOrigin();
-		if (props.isAllowLocalOriginHeader()) {
-			var headerOrigin = request.getHeader(LOCAL_ORIGIN_HEADER);
-			if (isNotBlank(headerOrigin)) {
-				logger.trace("Origin set by header ({})", headerOrigin.toLowerCase());
-				return headerOrigin.toLowerCase();
-			} else {
-				logger.trace("Origin header not allowed to be blank");
-			}
-		} else {
-			logger.trace("Origin header not allowed");
-		}
-		logger.trace("Default origin used ({})", origin);
-		return origin;
 	}
 }

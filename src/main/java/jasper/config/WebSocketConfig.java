@@ -1,6 +1,10 @@
 package jasper.config;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jasper.component.ConfigCache;
+import jasper.domain.proj.HasOrigin;
 import jasper.security.Auth;
+import jasper.security.AuthFactory;
 import jasper.security.jwt.TokenProvider;
 import jasper.security.jwt.TokenProviderImplDefault;
 import jasper.service.dto.UserDto;
@@ -8,9 +12,8 @@ import org.apache.tomcat.websocket.server.WsSci;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.web.embedded.tomcat.TomcatContextCustomizer;
-import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory;
+import org.springframework.boot.tomcat.TomcatContextCustomizer;
+import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -27,6 +30,8 @@ import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.messaging.support.MessageHeaderAccessor;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.WebSocketSession;
@@ -38,16 +43,25 @@ import org.springframework.web.socket.handler.WebSocketHandlerDecorator;
 import org.springframework.web.socket.server.HandshakeInterceptor;
 import org.springframework.web.socket.server.support.DefaultHandshakeHandler;
 
-import javax.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.security.Principal;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
+import static jasper.domain.proj.HasOrigin.isSubOrigin;
+import static jasper.repository.spec.QualifiedTag.qt;
 import static jasper.security.Auth.LOCAL_ORIGIN_HEADER;
+import static jasper.security.Auth.READ_ACCESS_HEADER;
+import static jasper.security.Auth.TAG_READ_ACCESS_HEADER;
+import static jasper.security.Auth.TAG_WRITE_ACCESS_HEADER;
+import static jasper.security.Auth.USER_ROLE_HEADER;
+import static jasper.security.Auth.USER_TAG_HEADER;
+import static jasper.security.Auth.WRITE_ACCESS_HEADER;
+import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.apache.commons.lang3.StringUtils.isNotBlank;
 
 @Profile("!no-websocket")
@@ -57,9 +71,13 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 	private static final Logger logger = LoggerFactory.getLogger(WebSocketConfig.class);
 
 	public static final String AUTHORIZATION_HEADER = "Authorization";
+	private static final String USER_TAGS_ATTRIBUTE = "userTags";
 
 	@Autowired
 	Props props;
+
+	@Autowired
+	ConfigCache configs;
 
 	@Autowired
 	TokenProvider tokenProvider;
@@ -68,15 +86,15 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 	TokenProviderImplDefault defaultTokenProvider;
 
 	@Autowired
-	@Qualifier("authSingleton")
-	Auth auth;
+	AuthFactory authFactory;
 
-	private Set<WebSocketSession> sessions = new HashSet<>();
+	Set<WebSocketSession> sessions = ConcurrentHashMap.newKeySet();
+	final AtomicLong userRevision = new AtomicLong();
 
 	@Bean
 	public TomcatServletWebServerFactory tomcatContainerFactory() {
-		TomcatServletWebServerFactory factory = new TomcatServletWebServerFactory();;
-		factory.setTomcatContextCustomizers(Collections.singletonList(tomcatContextCustomizer()));
+		var factory = new TomcatServletWebServerFactory();
+		factory.addContextCustomizers(tomcatContextCustomizer());
 		return factory;
 	}
 
@@ -94,7 +112,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 	@Override
 	public void registerStompEndpoints(StompEndpointRegistry registry) {
 		registry
-			.addEndpoint("/")
+			.addEndpoint("/api/stomp/")
 				.setHandshakeHandler(new StompDefaultHandshakeHandler())
 				.addInterceptors(new StompHandshakeInterceptor())
 				.setAllowedOriginPatterns("*")
@@ -115,32 +133,73 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 				sessions.add(session);
 				super.afterConnectionEstablished(session);
 			}
+			@Override
+			public void afterConnectionClosed(WebSocketSession session, CloseStatus closeStatus) throws Exception {
+				sessions.remove(session);
+				super.afterConnectionClosed(session, closeStatus);
+			}
+
 		});
 	}
 
+	@SuppressWarnings("unchecked")
 	@ServiceActivator(inputChannel = "userRxChannel")
 	public void handleUserUpdate(Message<UserDto> message) {
-		// Just drop all sessions for now
+		var origin = (String) message.getHeaders().get("origin");
+		var tag = (String) message.getHeaders().get("tag");
+		if (isBlank(tag) || "~".equals(tag)) return;
+		var userTag = qt(tag + ("default".equals(origin) ? "" : origin)).toString();
+		userRevision.incrementAndGet();
 		sessions.forEach(s -> {
-            try {
-                s.close(CloseStatus.SERVICE_RESTARTED);
-            } catch (IOException e) {
-                logger.warn("Could not close websocket session.", e);
-            }
-        });
-		sessions.clear();
+			Set<String> userTags;
+			synchronized (s.getAttributes()) {
+				userTags = (Set<String>) s.getAttributes().get(USER_TAGS_ATTRIBUTE);
+			}
+			if (userTags == null || (!userTags.contains("+" + userTag.substring(1))
+				&& !userTags.contains("_" + userTag.substring(1)))) return;
+			sessions.remove(s);
+			try {
+				s.close(CloseStatus.SERVICE_RESTARTED);
+			} catch (IOException e) {
+				logger.warn("{} Could not close websocket session for {}.", origin, userTag, e);
+			}
+		});
+	}
+
+	private static void addUserTag(Map<String, Object> attributes, String userTag) {
+		synchronized (attributes) {
+			@SuppressWarnings("unchecked")
+			var userTags = (Set<String>) attributes.computeIfAbsent(USER_TAGS_ATTRIBUTE, k -> ConcurrentHashMap.newKeySet());
+			userTags.add(userTag);
+		}
+	}
+
+	/**
+	 * Authenticate the session from its handshake headers. Called for every
+	 * subscription so that user changes since the handshake are applied
+	 * regardless of the SockJS transport.
+	 */
+	private Authentication sessionAuthentication(Map<String, Object> attributes) {
+		var origin = (String) attributes.get("origin");
+		var token = (String) attributes.get("jwt");
+		return token != null && tokenProvider.validateToken(token, origin)
+			? tokenProvider.getAuthentication(token, origin)
+			: defaultTokenProvider.getAuthentication(null, origin);
 	}
 
 	class StompHandshakeInterceptor implements HandshakeInterceptor {
 
 		private String resolveOrigin(HttpServletRequest request) {
-			var origin = props.getLocalOrigin();
-			var headerOrigin = request.getHeader(LOCAL_ORIGIN_HEADER);
-			logger.debug("STOMP Local Origin Header: {}", headerOrigin);
-			if (props.isAllowLocalOriginHeader() && isNotBlank(headerOrigin)) {
-				return headerOrigin.toLowerCase();
+			var originHeader = request.getHeader(LOCAL_ORIGIN_HEADER);
+			logger.debug("STOMP Local Origin Header: {}", originHeader);
+			if (isNotBlank(originHeader)) {
+				originHeader = originHeader.toLowerCase();
+				if ("default".equals(originHeader)) return props.getLocalOrigin();
+				if (originHeader.matches(HasOrigin.REGEX) && isSubOrigin(props.getLocalOrigin(), originHeader)) {
+					return originHeader;
+				}
 			}
-			return origin;
+			return props.getOrigin();
 		}
 
 		@Override
@@ -149,10 +208,20 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 			if (request instanceof ServletServerHttpRequest servletRequest) {
 				var httpServletRequest = servletRequest.getServletRequest();
 				var token = httpServletRequest.getHeader(AUTHORIZATION_HEADER);
-				if (isNotBlank(token)) {
+				if (isNotBlank(token) && token.startsWith("Bearer ")) {
 					attributes.put("jwt", token.substring("Bearer ".length()));
 				}
 				attributes.put("origin", resolveOrigin(httpServletRequest));
+				// Create WebSocket request attributes for proxy-controlled headers
+				var wsAttributes = new WebSocketRequestAttributes();
+				wsAttributes.setHeader(LOCAL_ORIGIN_HEADER, httpServletRequest.getHeader(LOCAL_ORIGIN_HEADER));
+				wsAttributes.setHeader(USER_ROLE_HEADER, httpServletRequest.getHeader(USER_ROLE_HEADER));
+				wsAttributes.setHeader(USER_TAG_HEADER, httpServletRequest.getHeader(USER_TAG_HEADER));
+				wsAttributes.setHeader(READ_ACCESS_HEADER, httpServletRequest.getHeader(READ_ACCESS_HEADER));
+				wsAttributes.setHeader(WRITE_ACCESS_HEADER, httpServletRequest.getHeader(WRITE_ACCESS_HEADER));
+				wsAttributes.setHeader(TAG_READ_ACCESS_HEADER, httpServletRequest.getHeader(TAG_READ_ACCESS_HEADER));
+				wsAttributes.setHeader(TAG_WRITE_ACCESS_HEADER, httpServletRequest.getHeader(TAG_WRITE_ACCESS_HEADER));
+				attributes.put("wsAttributes", wsAttributes);
 			}
 			return true;
 		}
@@ -165,42 +234,115 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 		@Override
 		public Principal determineUser(ServerHttpRequest request, WebSocketHandler handler, Map<String, Object> attributes) {
 			var origin = (String) attributes.get("origin");
-			logger.debug("STOMP Determine User: " + origin);
-			if (!attributes.containsKey("jwt")) return defaultTokenProvider.getAuthentication(null, origin);
-			var token = (String) attributes.get("jwt");
-			return tokenProvider.validateToken(token, origin) ? tokenProvider.getAuthentication(token, origin) : defaultTokenProvider.getAuthentication(null, origin);
+			WebSocketConfig.logger.debug("{} STOMP Determine User", origin);
+			if (!configs.root().web(origin)) {
+				WebSocketConfig.logger.error("{} No web access for origin", origin);
+				return null;
+			}
+			try {
+				var wsAttributes = (WebSocketRequestAttributes) attributes.get("wsAttributes");
+				RequestContextHolder.setRequestAttributes(wsAttributes);
+				return sessionAuthentication(attributes);
+			} finally {
+				RequestContextHolder.resetRequestAttributes();
+			}
 		}
 	}
 
 	class JwtChannelInterceptor implements ChannelInterceptor {
 		@Override
 		public Message<?> preSend(Message<?> message, MessageChannel channel) {
+			Auth auth = null;
 			try {
 				var accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
 				if (accessor.getCommand() == StompCommand.BEGIN) return null; // No Transactions
 				if (accessor.getCommand() == StompCommand.SEND) return null; // No Client Messages
 				if (accessor.getCommand() != StompCommand.SUBSCRIBE) return message;
-				if (accessor.getUser() instanceof Authentication authentication) {
-					logger.debug("STOMP User Set");
-					auth.clear(authentication);
-					var headers = message.getHeaders().get("nativeHeaders", Map.class);
-					var token = ((ArrayList<String>) headers.get("jwt")).get(0);
-					var origin = auth.getOrigin();
-					if  (tokenProvider.validateToken(token, origin)) {
-						logger.debug("STOMP SUBSCRIBE Credentials Header");
-						auth.clear(tokenProvider.getAuthentication(token, origin));
+				var wsAttributes = (WebSocketRequestAttributes) accessor.getSessionAttributes().get("wsAttributes");
+				RequestContextHolder.setRequestAttributes(wsAttributes);
+				long revision;
+				boolean allowed;
+				do {
+					revision = userRevision.get();
+					auth = authFactory.create();
+					if (accessor.getUser() instanceof Authentication) {
+						// Re-authenticate instead of using the handshake principal, which may predate a user update
+						auth.clear(sessionAuthentication(accessor.getSessionAttributes()));
+						logger.debug("{} STOMP User Set {}", auth.getOrigin(), auth.getUserTag());
+						@SuppressWarnings("unchecked")
+						var headers = (Map<String, ArrayList<String>>) message.getHeaders().get("nativeHeaders", Map.class);
+						if (headers != null && headers.get("jwt") != null && headers.get("jwt").size() > 0) {
+							var token = headers.get("jwt").get(0);
+							var origin = auth.getOrigin();
+							if  (tokenProvider.validateToken(token, origin)) {
+								auth.clear(tokenProvider.getAuthentication(token, origin));
+								logger.debug("{} STOMP SUBSCRIBE Credentials Header {}", auth.getOrigin(), auth.getUserTag());
+							}
+						}
+					} else {
+						auth.clear(defaultTokenProvider.getAuthentication(null, props.getOrigin()));
+						logger.debug("{} STOMP Default auth {}", auth.getOrigin(), auth.getUserTag());
 					}
-				} else {
-					logger.debug("STOMP Default auth");
-					auth.clear(defaultTokenProvider.getAuthentication(null, props.getLocalOrigin()));
-				}
-				if (auth.canSubscribeTo(accessor.getDestination())) return message;
-				logger.error("{} can't subscribe to {}", auth.getUserTag(), accessor.getDestination());
+					if (!configs.root().web(auth.getOrigin())) {
+						logger.error("{} No web access for origin", auth.getOrigin());
+						return null;
+					}
+					allowed = auth.canSubscribeTo(accessor.getDestination());
+					if (allowed && auth.isLoggedIn()) addUserTag(accessor.getSessionAttributes(), auth.getUserTag().toString());
+					// Authorize again if a user was updated while authorizing
+				} while (revision != userRevision.get());
+				if (allowed) return message;
+				logger.warn("{} {} can't subscribe to {}", auth.getOrigin(), auth.getUserTag(), accessor.getDestination());
 			} catch (Exception e) {
-				logger.warn("Cannot authorize websocket subscription.");
+				logger.error("{} Cannot authorize websocket subscription.", auth == null ? props.getOrigin() : auth.getOrigin(), e);
+			} finally {
+				RequestContextHolder.resetRequestAttributes();
 			}
-			logger.error("Websocket authentication failed.");
 			return null;
 		}
+	}
+
+	public static class WebSocketRequestAttributes implements RequestAttributes {
+		private final Map<String, String> headers = new HashMap<>();
+
+		public void setHeader(String name, String value) {
+			headers.put(name, value);
+		}
+
+		public String getHeader(String name) {
+			return headers.get(name);
+		}
+
+		@Override
+		public Object getAttribute(String name, int scope) {
+			return headers.get(name);
+		}
+
+		@Override
+		public void setAttribute(String name, Object value, int scope) {
+			headers.put(name, (String)value);
+		}
+
+		@Override
+		public void removeAttribute(String name, int scope) {
+
+		}
+
+		@Override
+		public String[] getAttributeNames(int scope) {
+			return new String[0];
+		}
+
+		@Override
+		public void registerDestructionCallback(String name, Runnable callback, int scope) {}
+
+		@Override
+		public Object resolveReference(String key) { return null; }
+
+		@Override
+		public String getSessionId() { return null; }
+
+		@Override
+		public Object getSessionMutex() { return null; }
 	}
 }

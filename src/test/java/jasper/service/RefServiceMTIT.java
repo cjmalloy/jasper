@@ -1,7 +1,10 @@
 package jasper.service;
 
 import jasper.MultiTenantIntegrationTest;
+import jasper.component.ConfigCache;
+import jasper.component.Ingest;
 import jasper.config.Props;
+import jasper.domain.Metadata;
 import jasper.domain.Plugin;
 import jasper.domain.Ref;
 import jasper.domain.User;
@@ -19,7 +22,9 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.test.context.support.WithMockUser;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -33,6 +38,9 @@ public class RefServiceMTIT {
 	Props props;
 
 	@Autowired
+	Ingest ingest;
+
+	@Autowired
 	RefService refService;
 
 	@Autowired
@@ -43,6 +51,9 @@ public class RefServiceMTIT {
 
 	@Autowired
 	UserRepository userRepository;
+
+	@Autowired
+	ConfigCache configCache;
 
 	static final String URL = "https://www.example.com/";
 
@@ -78,6 +89,9 @@ public class RefServiceMTIT {
 		refRepository.deleteAll();
 		pluginRepository.deleteAll();
 		userRepository.deleteAll();
+		configCache.clearUserCache();
+		configCache.clearPluginCache();
+		configCache.clearTemplateCache();
 	}
 
 	@BeforeEach
@@ -92,7 +106,7 @@ public class RefServiceMTIT {
 	void testCreateUntaggedRef() {
 		var ref = getRef();
 
-		refService.create(ref, false);
+		refService.create(ref);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
 			.isTrue();
@@ -104,7 +118,7 @@ public class RefServiceMTIT {
 		ref.setUrl(URL);
 		ref.setOrigin("@remote");
 
-		assertThatThrownBy(() -> refService.create(ref, false))
+		assertThatThrownBy(() -> refService.create(ref))
 			.isInstanceOf(AccessDeniedException.class);
 	}
 
@@ -117,7 +131,7 @@ public class RefServiceMTIT {
 		var ref = getRef();
 		ref.setUrl(URL);
 
-		assertThatThrownBy(() -> refService.create(ref, false))
+		assertThatThrownBy(() -> refService.create(ref))
 			.isInstanceOf(AlreadyExistsException.class);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
@@ -134,7 +148,7 @@ public class RefServiceMTIT {
 		var ref = getRef();
 		ref.setUrl(URL);
 
-		refService.create(ref, false);
+		refService.create(ref);
 
 		assertThat(refRepository.existsByUrlAndOrigin("https://www.different.com/", "@other"))
 			.isTrue();
@@ -145,10 +159,9 @@ public class RefServiceMTIT {
 	@Test
 	void testCreateRefWithPublicTag() {
 		var ref = getRef();
-		ref.setUrl(URL);
 		ref.setTags(new ArrayList<>(List.of("public")));
 
-		refService.create(ref, false);
+		refService.create(ref);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
 			.isTrue();
@@ -161,7 +174,7 @@ public class RefServiceMTIT {
 		ref.setOrigin("@remote");
 		ref.setTags(new ArrayList<>(List.of("public")));
 
-		assertThatThrownBy(() -> refService.create(ref, false))
+		assertThatThrownBy(() -> refService.create(ref))
 			.isInstanceOf(AccessDeniedException.class);
 	}
 
@@ -171,7 +184,7 @@ public class RefServiceMTIT {
 		ref.setUrl(URL);
 		ref.setTags(new ArrayList<>(List.of("public", "custom", "tags")));
 
-		refService.create(ref, false);
+		refService.create(ref);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
 			.isTrue();
@@ -183,7 +196,7 @@ public class RefServiceMTIT {
 		ref.setUrl(URL);
 		ref.setTags(new ArrayList<>(List.of("_secret")));
 
-		assertThatThrownBy(() -> refService.create(ref, false))
+		assertThatThrownBy(() -> refService.create(ref))
 			.isInstanceOf(AccessDeniedException.class);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
@@ -200,7 +213,7 @@ public class RefServiceMTIT {
 		ref.setUrl(URL);
 		ref.setTags(new ArrayList<>(List.of("_secret")));
 
-		refService.create(ref, false);
+		refService.create(ref);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
 			.isTrue();
@@ -214,12 +227,14 @@ public class RefServiceMTIT {
 		ref.setUrl(URL);
 		ref.setTags(new ArrayList<>(List.of("+user/tester")));
 
-		refService.create(ref, false);
+		refService.create(ref);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
 			.isTrue();
 		assertThat(refRepository.findOneByUrlAndOrigin(URL, "@other").get().getTags())
-			.containsExactly("+user/tester", "+user");
+			.containsExactly("+user/tester", "_seal/user/tester");
+		assertThat(refRepository.findOneByUrlAndOrigin(URL, "@other").get().getExpandedTags())
+			.containsExactly("+user/tester", "_seal/user/tester", "_seal/user", "_seal", "+user");
 	}
 
 	@Test
@@ -229,12 +244,14 @@ public class RefServiceMTIT {
 		ref.setUrl(URL);
 		ref.setTags(new ArrayList<>(List.of("_user/tester")));
 
-		refService.create(ref, false);
+		refService.create(ref);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
 			.isTrue();
 		assertThat(refRepository.findOneByUrlAndOrigin(URL, "@other").get().getTags())
-			.containsExactly("_user/tester", "_user");
+			.containsExactly("_user/tester", "_seal/user/tester");
+		assertThat(refRepository.findOneByUrlAndOrigin(URL, "@other").get().getExpandedTags())
+			.containsExactly("_user/tester", "_seal/user/tester", "_seal/user", "_seal", "_user");
 	}
 
 	@Test
@@ -244,11 +261,47 @@ public class RefServiceMTIT {
 		ref.setUrl(URL);
 		ref.setTags(new ArrayList<>(List.of("_user/other")));
 
-		assertThatThrownBy(() -> refService.create(ref, false))
+		assertThatThrownBy(() -> refService.create(ref))
 			.isInstanceOf(AccessDeniedException.class);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
 			.isFalse();
+	}
+
+	@Test
+	void testUpdateRefSetsMetadataObsolete() {
+		var ref = getRef("@other");
+		ref.setTitle("Ref");
+		refRepository.save(ref);
+		var other = getRef("@other.nested");
+		other.setTitle("Other");
+		ingest.push("@other", other, true, false);
+
+		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
+			.isTrue();
+		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other.nested"))
+			.isTrue();
+		var fetched = refRepository.findAll(RefFilter.builder().url(URL).obsolete(false).build().spec());
+		assertThat(fetched.size())
+			.isEqualTo(1);
+	}
+
+	@Test
+	void testUpdateRefIgnoresParentMetadataObsolete() {
+		var ref = getRef("");
+		ref.setTitle("Ref");
+		refRepository.save(ref);
+		var other = getRef("@other");
+		other.setTitle("Other");
+		refService.create(other);
+
+		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
+			.isTrue();
+		assertThat(refRepository.existsByUrlAndOrigin(URL, ""))
+			.isTrue();
+		var fetched = refRepository.findAll(RefFilter.builder().url(URL).build().spec());
+		assertThat(fetched.size())
+			.isEqualTo(2);
 	}
 
 	@Test
@@ -786,7 +839,7 @@ public class RefServiceMTIT {
 		update.setTitle("Second");
 		update.setModified(ref.getModified());
 
-		assertThatThrownBy(() -> refService.update(update, false))
+		assertThatThrownBy(() -> refService.update(update))
 			.isInstanceOf(AccessDeniedException.class);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
@@ -809,7 +862,7 @@ public class RefServiceMTIT {
 		update.setTags(new ArrayList<>(List.of("public")));
 		update.setModified(ref.getModified());
 
-		assertThatThrownBy(() -> refService.update(update, false))
+		assertThatThrownBy(() -> refService.update(update))
 			.isInstanceOf(AccessDeniedException.class);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
@@ -832,7 +885,7 @@ public class RefServiceMTIT {
 		update.setTags(new ArrayList<>(List.of("+user/tester")));
 		update.setModified(ref.getModified());
 
-		refService.update(update, false);
+		refService.update(update);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
 			.isTrue();
@@ -854,7 +907,7 @@ public class RefServiceMTIT {
 		update.setTags(new ArrayList<>(List.of("+user/tester")));
 		update.setModified(ref.getModified());
 
-		assertThatThrownBy(() -> refService.update(update, false))
+		assertThatThrownBy(() -> refService.update(update))
 			.isInstanceOf(AccessDeniedException.class);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
@@ -878,7 +931,7 @@ public class RefServiceMTIT {
 		update.setTags(new ArrayList<>(List.of("+user/tester")));
 		update.setModified(ref.getModified());
 
-		assertThatThrownBy(() -> refService.update(update, false))
+		assertThatThrownBy(() -> refService.update(update))
 			.isInstanceOf(AccessDeniedException.class);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
@@ -901,7 +954,7 @@ public class RefServiceMTIT {
 		update.setTags(new ArrayList<>(List.of("+user/tester")));
 		update.setModified(ref.getModified().minusSeconds(60));
 
-		assertThatThrownBy(() -> refService.update(update, false))
+		assertThatThrownBy(() -> refService.update(update))
 			.isInstanceOf(ModifiedException.class);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
@@ -928,7 +981,7 @@ public class RefServiceMTIT {
 		update.setTags(new ArrayList<>(List.of("custom")));
 		update.setModified(ref.getModified());
 
-		assertThatThrownBy(() -> refService.update(update, false))
+		assertThatThrownBy(() -> refService.update(update))
 			.isInstanceOf(AccessDeniedException.class);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
@@ -958,7 +1011,7 @@ public class RefServiceMTIT {
 		update.setTags(new ArrayList<>(List.of("+custom")));
 		update.setModified(ref.getModified());
 
-		assertThatThrownBy(() -> refService.update(update, false))
+		assertThatThrownBy(() -> refService.update(update))
 			.isInstanceOf(AccessDeniedException.class);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@remote"))
@@ -985,7 +1038,7 @@ public class RefServiceMTIT {
 		update.setTags(new ArrayList<>(List.of("+custom")));
 		update.setModified(ref.getModified());
 
-		refService.update(update, false);
+		refService.update(update);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
 			.isTrue();
@@ -1006,7 +1059,7 @@ public class RefServiceMTIT {
 		update.setTitle("Second");
 		update.setModified(ref.getModified());
 
-		assertThatThrownBy(() -> refService.update(update, false))
+		assertThatThrownBy(() -> refService.update(update))
 			.isInstanceOf(AccessDeniedException.class);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
@@ -1029,7 +1082,7 @@ public class RefServiceMTIT {
 		update.setTags(new ArrayList<>(List.of("+user/tester", "custom")));
 		update.setModified(ref.getModified());
 
-		refService.update(update, false);
+		refService.update(update);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
 			.isTrue();
@@ -1056,7 +1109,7 @@ public class RefServiceMTIT {
 		update.setTitle("Second");
 		update.setModified(ref.getModified());
 
-		assertThatThrownBy(() -> refService.update(update, false))
+		assertThatThrownBy(() -> refService.update(update))
 			.isInstanceOf(AccessDeniedException.class);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
@@ -1082,7 +1135,7 @@ public class RefServiceMTIT {
 		update.setTitle("Second");
 		update.setModified(ref.getModified());
 
-		refService.update(update, false);
+		refService.update(update);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
 			.isTrue();
@@ -1097,12 +1150,12 @@ public class RefServiceMTIT {
 		source.setUrl(URL + "source");
 		source.setTitle("Source");
 		source.setTags(new ArrayList<>(List.of("+user/tester")));
-		refService.create(source, false);
+		refService.create(source);
 		var ref = getRef();
 		ref.setUrl(URL);
 		ref.setTitle("First");
 		ref.setTags(new ArrayList<>(List.of("+user/tester")));
-		refService.create(ref, false);
+		refService.create(ref);
 		var update = getRef();
 		update.setUrl(URL);
 		update.setSources(List.of(URL + "source"));
@@ -1110,7 +1163,7 @@ public class RefServiceMTIT {
 		update.setTags(new ArrayList<>(List.of("+user/tester")));
 		update.setModified(ref.getModified());
 
-		refService.update(update, false);
+		refService.update(update);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL + "source", "@other"))
 			.isTrue();
@@ -1127,12 +1180,12 @@ public class RefServiceMTIT {
 		source.setUrl(URL + "source");
 		source.setTitle("Source");
 		source.setTags(new ArrayList<>(List.of("+user/tester")));
-		refService.create(source, false);
+		refService.create(source);
 		var ref = getRef();
 		ref.setUrl(URL);
 		ref.setTitle("First");
 		ref.setTags(new ArrayList<>(List.of("+user/tester", "internal")));
-		refService.create(ref, false);
+		refService.create(ref);
 		var update = getRef();
 		update.setUrl(URL);
 		update.setSources(List.of(URL + "source"));
@@ -1140,7 +1193,7 @@ public class RefServiceMTIT {
 		update.setTags(new ArrayList<>(List.of("+user/tester", "internal")));
 		update.setModified(ref.getModified());
 
-		refService.update(update, false);
+		refService.update(update);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL + "source", "@other"))
 			.isTrue();
@@ -1157,20 +1210,20 @@ public class RefServiceMTIT {
 		source.setUrl(URL + "source");
 		source.setTitle("Source");
 		source.setTags(new ArrayList<>(List.of("+user/tester")));
-		refService.create(source, false);
+		refService.create(source);
 		var ref = getRef();
 		ref.setUrl(URL);
 		ref.setSources(List.of(URL + "source"));
 		ref.setTitle("First");
 		ref.setTags(new ArrayList<>(List.of("+user/tester")));
-		refService.create(ref, false);
+		refService.create(ref);
 		var update = getRef();
 		update.setUrl(URL);
 		update.setTitle("Second");
 		update.setTags(new ArrayList<>(List.of("+user/tester")));
 		update.setModified(ref.getModified());
 
-		refService.update(update, false);
+		refService.update(update);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL + "source", "@other"))
 			.isTrue();
@@ -1185,18 +1238,17 @@ public class RefServiceMTIT {
 	void testUpdateRefCreatesPluginMetadata() {
 		var plugin = getPlugin();
 		plugin.setTag("plugin/comment");
-		plugin.setGenerateMetadata(true);
 		pluginRepository.save(plugin);
 		var source = getRef();
 		source.setUrl(URL + "source");
 		source.setTitle("Source");
 		source.setTags(new ArrayList<>(List.of("+user/tester")));
-		refService.create(source, false);
+		refService.create(source);
 		var ref = getRef();
 		ref.setUrl(URL);
 		ref.setTitle("First");
 		ref.setTags(new ArrayList<>(List.of("+user/tester", "plugin/comment")));
-		refService.create(ref, false);
+		refService.create(ref);
 		var update = getRef();
 		update.setUrl(URL);
 		update.setSources(List.of(URL + "source"));
@@ -1204,7 +1256,7 @@ public class RefServiceMTIT {
 		update.setTags(new ArrayList<>(List.of("+user/tester", "plugin/comment")));
 		update.setModified(ref.getModified());
 
-		refService.update(update, false);
+		refService.update(update);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL + "source", "@other"))
 			.isTrue();
@@ -1214,33 +1266,32 @@ public class RefServiceMTIT {
 		assertThat(fetched.getMetadata().getResponses())
 			.containsExactly(URL);
 		assertThat(fetched.getMetadata().getPlugins().get("plugin/comment"))
-			.containsExactly(URL);
+			.isEqualTo(1);
 	}
 
 	@Test
 	void testUpdateRefUpdatesPluginMetadata() {
 		var plugin = getPlugin();
 		plugin.setTag("plugin/comment");
-		plugin.setGenerateMetadata(true);
 		pluginRepository.save(plugin);
 		var source = getRef();
 		source.setUrl(URL + "source");
 		source.setTitle("Source");
 		source.setTags(new ArrayList<>(List.of("+user/tester")));
-		refService.create(source, false);
+		refService.create(source);
 		var ref = getRef();
 		ref.setUrl(URL);
 		ref.setSources(List.of(URL + "source"));
 		ref.setTitle("First");
 		ref.setTags(new ArrayList<>(List.of("+user/tester", "plugin/comment")));
-		refService.create(ref, false);
+		refService.create(ref);
 		var update = getRef();
 		update.setUrl(URL);
 		update.setTitle("Second");
 		update.setTags(new ArrayList<>(List.of("+user/tester", "plugin/comment")));
 		update.setModified(ref.getModified());
 
-		refService.update(update, false);
+		refService.update(update);
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL + "source", "@other"))
 			.isTrue();
@@ -1248,9 +1299,9 @@ public class RefServiceMTIT {
 		assertThat(fetched.getTitle())
 			.isEqualTo("Source");
 		assertThat(fetched.getMetadata().getResponses())
-			.isNull();
-		assertThat(fetched.getMetadata().getPlugins().get("plugin/comment"))
-			.isEmpty();
+			.isNullOrEmpty();
+		assertThat(fetched.getMetadata().getPlugins())
+			.isNullOrEmpty();
 	}
 
 	@Test
@@ -1416,6 +1467,72 @@ public class RefServiceMTIT {
 
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
 			.isFalse();
+	}
+
+	Ref saveWithUserUrl(String url, String userUrl) {
+		return saveWithUserUrl(url, "@other", userUrl);
+	}
+
+	Ref saveWithUserUrl(String url, String origin, String userUrl) {
+		var ref = getRef(origin);
+		ref.setUrl(url);
+		ref.setTags(new ArrayList<>(List.of("public")));
+		ref.setMetadata(Metadata.builder()
+			.userUrls(new HashMap<>(Map.of("+plugin/user/run", List.of(userUrl))))
+			.build());
+		return refRepository.save(ref);
+	}
+
+	@Test
+	void testUserUrlsOnlyShowsUserFromSameOrigin() {
+		saveWithUserUrl(URL, "tag:/user/tester@other?url=" + URL);
+		saveWithUserUrl(URL + 2, "tag:/user/tester?url=" + URL + 2);
+
+		assertThat(refService.get(URL, "@other").getMetadata().getUserUrls())
+			.containsExactly("+plugin/user/run");
+		assertThat(refService.get(URL + 2, "@other").getMetadata().getUserUrls())
+			.isNullOrEmpty();
+	}
+
+	@Test
+	void testUserResponseFilterOnlyMatchesUserFromSameOrigin() {
+		saveWithUserUrl(URL, "tag:/user/tester@other?url=" + URL);
+		saveWithUserUrl(URL + 2, "tag:/user/tester?url=" + URL + 2);
+
+		var page = refService.page(
+			RefFilter.builder().userResponse(List.of("+plugin/user/run")).build(),
+			PageRequest.of(0, 10));
+		assertThat(page.getContent())
+			.extracting(r -> r.getUrl())
+			.containsExactly(URL);
+
+		var noPage = refService.page(
+			RefFilter.builder().noUserResponse(List.of("+plugin/user/run")).build(),
+			PageRequest.of(0, 10));
+		assertThat(noPage.getContent())
+			.extracting(r -> r.getUrl())
+			.containsExactly(URL + 2);
+	}
+
+	@Test
+	void testUserResponseToSubOriginRef() {
+		saveWithUserUrl(URL, "@other.sub", "tag:/user/tester@other?url=" + URL);
+		saveWithUserUrl(URL + 2, "@other.sub", "tag:/user/tester@other.sub?url=" + URL + 2);
+
+		assertThat(refService.get(URL, "@other.sub").getMetadata().getUserUrls())
+			.containsExactly("+plugin/user/run");
+		assertThat(refService.get(URL + 2, "@other.sub").getMetadata().getUserUrls())
+			.isNullOrEmpty();
+		assertThat(refService.page(
+				RefFilter.builder().query("@other.sub").userResponse(List.of("+plugin/user/run")).build(),
+				PageRequest.of(0, 10)).getContent())
+			.extracting(r -> r.getUrl())
+			.containsExactly(URL);
+		assertThat(refService.page(
+				RefFilter.builder().query("@other.sub").noUserResponse(List.of("+plugin/user/run")).build(),
+				PageRequest.of(0, 10)).getContent())
+			.extracting(r -> r.getUrl())
+			.containsExactly(URL + 2);
 	}
 
 }

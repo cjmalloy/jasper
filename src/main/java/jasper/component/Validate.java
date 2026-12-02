@@ -1,6 +1,5 @@
 package jasper.component;
 
-import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.NullNode;
@@ -21,6 +20,7 @@ import jasper.errors.InvalidPluginException;
 import jasper.errors.InvalidPluginUserUrlException;
 import jasper.errors.InvalidTemplateException;
 import jasper.errors.PublishDateException;
+import jasper.errors.ValidationErrors;
 import jasper.repository.RefRepository;
 import jasper.security.Auth;
 import jasper.service.dto.TemplateDto;
@@ -33,11 +33,15 @@ import org.springframework.stereotype.Component;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 
+import static jasper.component.Meta.SYNC_SOURCES;
+import static jasper.component.Meta.expandTags;
 import static jasper.domain.proj.HasTags.author;
 import static jasper.domain.proj.HasTags.prefix;
-import static jasper.domain.proj.Tag.urlForUser;
+import static jasper.domain.proj.Tag.matchesTemplate;
+import static jasper.domain.proj.Tag.urlForTag;
 import static jasper.repository.spec.QualifiedTag.qt;
 import static jasper.security.AuthoritiesConstants.EDITOR;
 import static jasper.security.AuthoritiesConstants.MOD;
@@ -61,8 +65,8 @@ public class Validate {
 	@Autowired
 	ConfigCache configs;
 
-	@Timed("jasper.validate.ref")
-	public void refUpdate(Ref ref, boolean force) {
+	@Timed("jasper.validate")
+	public void refUpdate(String rootOrigin, Ref ref) {
 		var root = configs.root();
 		try {
 			if (!auth.hasRole(MOD)) ref.removeTags(root.getModSeals());
@@ -75,47 +79,79 @@ public class Validate {
 			ref.addTag("_seal/system/" + Instant.now().toString());
 		}
 		ref.removeTags(root.getCursorSeals());
-		refPush(ref, ref.getOrigin(), force);
+		refPush(rootOrigin, ref, false);
+		if (ref.getTags() == null) return;
 		for (var i = ref.getTags().size() - 1; i >= 0; i--) {
 			var t = ref.getTags().get(i);
 			if (author(t)) ref.addTag(prefix("_seal", t));
 		}
 	}
 
-	@Timed("jasper.validate.ref")
-	public void refPush(Ref ref, String validationOrigin, boolean force) {
-		tags(ref);
-		plugins(ref, validationOrigin, force);
-		sources(ref, true);
-		responses(ref, true);
-		sources(ref, false);
-		responses(ref, false);
+	@Timed("jasper.validate")
+	public void refPush(String rootOrigin, Ref ref) {
+		refPush(rootOrigin, ref, false);
 	}
 
-	@Timed("jasper.validate.ext")
-	public void ext(Ext ext) {
-		ext(ext,false);
+	@Timed("jasper.validate")
+	public void refPush(String rootOrigin, Ref ref, boolean stripOnError) {
+		var root = configs.root();
+		tags(rootOrigin, ref);
+		plugins(rootOrigin, ref, stripOnError);
+		if (ref.hasTag("internal")) {
+			// Internal Refs are autofixed against internal and non-internal Refs using the first sources,
+			// but may keep any published date if the conflict can't be autofixed
+			responses(rootOrigin, ref, true, true);
+			sources(rootOrigin, ref, true, SYNC_SOURCES, SYNC_SOURCES);
+		} else {
+			// Non-internal Refs are autofixed against non-internal Refs only and must end up consistent
+			// Sources are only autofixed up to the configured max sources, but all sources are checked
+			responses(rootOrigin, ref, true, false);
+			var published = ref.getPublished();
+			sources(rootOrigin, ref, false, Integer.MAX_VALUE, root.getMaxSources());
+			// Only moving the published date forward can create a new conflict with a response
+			if (!Objects.equals(published, ref.getPublished())) responses(rootOrigin, ref, false, false);
+		}
 	}
 
-	@Timed("jasper.validate.ext")
-	public void ext(Ext ext, boolean stripOnError) {
-		ext(ext, ext.getOrigin(), stripOnError);
+	@Timed("jasper.validate")
+	public void response(String rootOrigin, Ref ref) {
+		var root = configs.root();
+		try {
+			if (!auth.hasRole(MOD)) ref.removeTags(root.getModSeals());
+			if (!auth.hasRole(MOD)) ref.removeTags(root.getCursorSeals());
+			if (!auth.hasRole(EDITOR)) ref.removeTags(root.getEditorSeals());
+		} catch (ScopeNotActiveException e) {
+			ref.removeTags(root.getModSeals());
+			ref.removeTags(root.getCursorSeals());
+			ref.removeTags(root.getEditorSeals());
+		}
+		tags(rootOrigin, ref);
+		plugins(rootOrigin, ref, false);
 	}
 
-	@Timed("jasper.validate.ext")
-	public void ext(Ext ext, String origin, boolean stripOnError) {
-		var templates = configs.getSchemas(ext.getTag(), origin);
+	@Timed("jasper.validate")
+	public void ext(String rootOrigin, Ext ext) {
+		ext(rootOrigin, ext,false);
+	}
+
+	@Timed("jasper.validate")
+	public void ext(String rootOrigin, Ext ext, boolean stripOnError) {
+		var templates = configs.getSchemas(ext.getTag(), rootOrigin);
 		if (templates.isEmpty()) {
 			// If an ext has no template, or the template is schemaless, no config is allowed
-			if (ext.getConfig() != null && !ext.getConfig().isEmpty()) throw new InvalidTemplateException(ext.getTag());
+			if (ext.getConfig() != null && !ext.getConfig().isEmpty()) {
+				throw new InvalidTemplateException(ext.getTag(), ValidationErrors.SCHEMALESS, "config is not allowed without a template schema");
+			}
 			return;
 		}
-		var mergedDefaults = templates
+		var defaults = configs.getDefaults(ext.getTag(), rootOrigin);
+		var mergedDefaults = defaults
 			.stream()
 			.map(TemplateDto::getDefaults)
 			.filter(Objects::nonNull)
 			.reduce(null, this::merge);
-		if (ext.getConfig() == null) {
+		var usingDefaults = ext.getConfig() == null;
+		if (usingDefaults) {
 			ext.setConfig(mergedDefaults);
 			stripOnError = true;
 		}
@@ -127,30 +163,30 @@ public class Validate {
 		var schema = objectMapper.convertValue(mergedSchemas, Schema.class);
 		if (stripOnError) {
 			try {
-				template(schema, ext.getTag(), mergedDefaults);
+				template(rootOrigin, schema, ext.getTag(), mergedDefaults);
 			} catch (Exception e) {
-				logger.error("Defaults for {} Template do not pass validation", ext.getTag());
+				logger.error("{} Defaults for {} Template do not pass validation", rootOrigin, ext.getTag());
 				// Defaults don't validate anyway,
 				// so cancel stripping plugins to pass validation
 				stripOnError = false;
 			}
 		}
 		try {
-			template(schema, ext.getTag(), ext.getConfig());
-		} catch (Exception e) {
-			if (!stripOnError) throw e;
-			template(schema, ext.getTag(), mergedDefaults);
+			template(rootOrigin, schema, ext.getTag(), ext.getConfig());
+		} catch (InvalidTemplateException e) {
+			if (!stripOnError) throw usingDefaults ? e.withReason(ValidationErrors.INVALID_DEFAULTS) : e;
+			template(rootOrigin, schema, ext.getTag(), mergedDefaults);
 			ext.setConfig(mergedDefaults);
 		}
 	}
 
-	@Timed("jasper.validate.plugin")
-	public void plugin(Plugin plugin) {
+	@Timed("jasper.validate")
+	public void plugin(String rootOrigin, Plugin plugin) {
 
 	}
 
-	@Timed("jasper.validate.template")
-	public void template(Template template) {
+	@Timed("jasper.validate")
+	public void template(String rootOrigin, Template template) {
 		try {
 			switch (template.getTag()) {
 				case "_config/server":
@@ -161,11 +197,12 @@ public class Validate {
 					break;
 			}
 		} catch (Exception e) {
-			throw new InvalidTemplateException(template.getTag());
+			var errors = SchemaErrors.of(e);
+			throw new InvalidTemplateException(template.getTag(), ValidationErrors.CONFIG, errors.isEmpty() ? "invalid config" : ValidationErrors.summary(errors), errors, e);
 		}
 	}
 
-	public JsonNode templateDefaults(String qualifiedTag) {
+	public ObjectNode templateDefaults(String qualifiedTag) {
 		var qt = qt(qualifiedTag);
 		var templates = configs.getSchemas(qt.tag, qt.origin);
 		return templates
@@ -174,7 +211,7 @@ public class Validate {
 			.reduce(null, this::merge);
 	}
 
-	private void template(Schema schema, String tag, JsonNode template) {
+	private void template(String rootOrigin, Schema schema, String tag, JsonNode template) {
 		if (template == null || template.isNull()) {
 			// Allow null to stand in for empty config
 			if (schema.getOptionalProperties() != null) {
@@ -186,113 +223,123 @@ public class Validate {
 		try {
 			var errors = validator.validate(schema, new JacksonAdapter(template));
 			for (var error : errors) {
-				logger.debug("Error validating template {}: {}", tag, error);
+				logger.debug("{} Error validating template {}: {}", rootOrigin, tag, error);
 			}
 			if (!errors.isEmpty()) {
-				throw new InvalidTemplateException(tag + ": " + errors);
+				throw new InvalidTemplateException(tag, ValidationErrors.SCHEMA, SchemaErrors.of(schema, template, errors));
 			}
 		} catch (MaxDepthExceededException e) {
-			throw new InvalidTemplateException(tag, e);
+			throw new InvalidTemplateException(tag, ValidationErrors.MAX_DEPTH, "data exceeds the max schema depth", List.of(), e);
 		}
 	}
 
-	private void tags(Ref ref) {
+	private void tags(String rootOrigin, Ref ref) {
 		if (ref.getTags() == null) return;
 		if (!ref.getTags().stream().allMatch(new HashSet<>()::add)) {
 			throw new DuplicateTagException();
 		}
 	}
 
-	private void plugins(Ref ref, String origin, boolean stripOnError) {
+	private void plugins(String rootOrigin, Ref ref, boolean stripOnError) {
 		if (ref.getPlugins() != null) {
 			// Plugin fields must be tagged
 			var strip = new ArrayList<String>();
 			ref.getPlugins().fieldNames().forEachRemaining(field -> {
-				if (ref.getTags() == null || !ref.getTags().contains(field)) {
-					if (!stripOnError) throw new InvalidPluginException(field);
+				if (!ref.hasTag(field)) {
+					logger.debug("{} Plugin missing tag: {}", rootOrigin, field);
+					if (!stripOnError) throw new InvalidPluginException(field, ValidationErrors.UNTAGGED, "plugin data requires the " + field + " tag");
 					strip.add(field);
 				}
 			});
 			strip.forEach(field -> ref.getPlugins().remove(field));
 		}
-		if (ref.getTags() == null) return;
-		for (var tag : ref.getTags()) {
-			plugin(ref, tag, origin, stripOnError);
+		for (var tag : expandTags(ref.getTags())) {
+			plugin(rootOrigin, ref, tag, stripOnError);
 		}
 	}
 
-	private <T extends JsonNode> T merge(T a, T b) {
+	ObjectNode merge(ObjectNode a, ObjectNode b) {
+		if (a == null && b == null) return objectMapper.createObjectNode();
 		if (a == null) return b.deepCopy();
 		if (b == null) return a.deepCopy();
-		if (!a.isObject() || !b.isObject()) return b.deepCopy();
-		try {
-			return objectMapper.updateValue(a, b);
-		} catch (JsonMappingException e) {
-			throw new InvalidPluginException("Merging", e);
-		}
+		var result = a.deepCopy();
+		b.fieldNames().forEachRemaining(field -> {
+			var aNode = result.get(field);
+			var bNode = b.get(field);
+			if (aNode instanceof ObjectNode aObj && bNode instanceof ObjectNode bObj) {
+				result.set(field, merge(aObj, bObj));
+			} else {
+				result.set(field, bNode.deepCopy());
+			}
+		});
+		return result;
 	}
 
-	private void plugin(Ref ref, String tag, String origin, boolean stripOnError) {
-		var plugin = configs.getPlugin(tag, origin);
-		plugin.ifPresent(p -> {
-			if (p.isUserUrl()) userUrl(ref, p);
-		});
+	private void plugin(String rootOrigin, Ref ref, String tag, boolean stripOnError) {
+		userUrl(ref, tag);
+		var plugin = configs.getPlugin(tag, rootOrigin);
 		if (plugin.isEmpty() || plugin.get().getSchema() == null) {
 			// If a tag has no plugin, or the plugin is schemaless, plugin data is not allowed
 			if (ref.hasPlugin(tag)) {
-				if (!stripOnError) throw new InvalidPluginException(tag);
-				ref.getPlugins().remove(tag);
+				logger.debug("{} Plugin data not allowed: {}", rootOrigin, tag);
+				if (!stripOnError) throw new InvalidPluginException(tag, ValidationErrors.SCHEMALESS, "plugin data is not allowed without a plugin schema");
 			}
+			if (ref.getPlugins() != null) ref.getPlugins().remove(tag);
 			return;
 		}
 		var defaults = plugin.map(Plugin::getDefaults).orElse(null);
-		if (!ref.hasPlugin(tag)) {
+		var usingDefaults = !ref.hasPlugin(tag);
+		if (usingDefaults) {
 			ref.setPlugin(tag, defaults);
 			stripOnError = true;
 		}
 		var schema = objectMapper.convertValue(plugin.get().getSchema(), Schema.class);
 		if (stripOnError) {
 			try {
-				plugin(schema, tag, defaults);
+				plugin(rootOrigin, schema, tag, defaults);
 			} catch (Exception e) {
-				logger.error("Defaults for {} Plugin do not pass validation", tag);
+				logger.error("{} Defaults for {} Plugin do not pass validation", rootOrigin, tag);
 				// Defaults don't validate anyway,
 				// so cancel stripping plugins to pass validation
 				stripOnError = false;
 			}
 		}
 		try {
-			plugin(schema, tag, ref.getPlugin(tag));
-		} catch (Exception e) {
-			if (!stripOnError) throw e;
+			plugin(rootOrigin, schema, tag, ref.getPlugin(tag));
+		} catch (InvalidPluginException e) {
+			if (!stripOnError) throw usingDefaults ? e.withReason(ValidationErrors.INVALID_DEFAULTS) : e;
 			ref.setPlugin(tag, defaults);
 		}
 	}
 
-	private void userUrl(Ref ref, Plugin plugin) {
+	private void userUrl(Ref ref, String plugin) {
+		if (!matchesTemplate("plugin/user", plugin)) return;
 		if (ref.getSources() == null || ref.getSources().size() != 1) {
-			throw new InvalidPluginUserUrlException(plugin.getTag());
+			throw new InvalidPluginUserUrlException(plugin, ValidationErrors.USER_URL_SOURCES, "requires exactly one source");
 		}
 		var userTag = ref.getTags().stream().filter(t -> t.startsWith("+user") || t.startsWith("_user")).findFirst();
-		if (userTag.isEmpty() || !ref.getUrl().startsWith(urlForUser(ref.getSources().get(0), userTag.get()))) {
-			throw new InvalidPluginUserUrlException(plugin.getTag());
+		if (userTag.isEmpty()) {
+			throw new InvalidPluginUserUrlException(plugin, ValidationErrors.USER_URL_USER_TAG, "requires a user tag");
+		}
+		var target = ref.getSources().getFirst();
+		if (!ref.getUrl().startsWith(urlForTag(target, userTag.get()))) {
+			throw new InvalidPluginUserUrlException(plugin, ValidationErrors.USER_URL_PREFIX, "URL must start with the user URL for the source");
 		}
 	}
 
-	public ObjectNode pluginDefaults(Ref ref) {
+	public ObjectNode pluginDefaults(String rootOrigin, Ref ref) {
 		var result = objectMapper.getNodeFactory().objectNode();
-		if (ref.getTags() == null) return result;
-		for (var tag : ref.getTags()) {
-			var plugin = configs.getPlugin(tag, ref.getOrigin());
+		for (var tag : expandTags(ref.getTags())) {
+			var plugin = configs.getPlugin(tag, rootOrigin);
 			plugin.ifPresent(p -> {
-				if (p.getDefaults() != null && !p.getDefaults().isEmpty()) result.set(tag, p.getDefaults());
+				if (p.getDefaults() != null && !p.getDefaults().isNull() && (p.getDefaults().isValueNode() || !p.getDefaults().isEmpty())) result.set(tag, p.getDefaults().deepCopy());
 			});
 		}
 		if (ref.getPlugins() != null) return merge(result, ref.getPlugins());
 		return result;
 	}
 
-	private void plugin(Schema schema, String tag, JsonNode plugin) {
+	private void plugin(String rootOrigin, Schema schema, String tag, JsonNode plugin) {
 		if (plugin == null || plugin.isNull()) {
 			// Allow null to stand in for empty objects or arrays
 			if (schema.getOptionalProperties() != null) {
@@ -306,34 +353,41 @@ public class Validate {
 		try {
 			var errors = validator.validate(schema, new JacksonAdapter(plugin));
 			for (var error : errors) {
-				logger.debug("Error validating plugin {}: {}", tag, error);
+				logger.debug("{} Error validating plugin {}: {}", rootOrigin, tag, error);
 			}
 			if (!errors.isEmpty()) {
-				throw new InvalidPluginException(tag + ": " + errors);
+				throw new InvalidPluginException(tag, ValidationErrors.SCHEMA, SchemaErrors.of(schema, plugin, errors));
 			}
 		} catch (MaxDepthExceededException e) {
-			throw new InvalidPluginException(tag, e);
+			throw new InvalidPluginException(tag, ValidationErrors.MAX_DEPTH, "data exceeds the max schema depth", List.of(), e);
 		}
 	}
 
-	private void sources(Ref ref, boolean fix) {
+	private void sources(String rootOrigin, Ref ref, boolean includeInternal, int limit, int fixLimit) {
 		if (ref.getSources() == null) return;
-		for (var sourceUrl : ref.getSources()) {
-			var sources = refRepository.findAllPublishedByUrlAndPublishedGreaterThanEqual(sourceUrl, ref.getOrigin(), ref.getPublished());
+		var fixable = new HashSet<>(ref.getSources().stream().limit(fixLimit).toList());
+		for (var sourceUrl : ref.getSources().stream().limit(limit).filter(s -> !s.equals(ref.getUrl())).distinct().toList()) {
+			var sources = refRepository.findAllPublishedByUrlAndPublishedGreaterThanEqual(sourceUrl, rootOrigin, ref.getPublished(), includeInternal);
 			for (var source : sources) {
-				if (!fix) throw new PublishDateException(source.getUrl(), ref.getUrl());
 				if (source.getPublished().isAfter(ref.getPublished())) {
+					if (!fixable.contains(sourceUrl)) throw new PublishDateException(
+						ref.getUrl(), ref.getPublished(), source.getUrl(), source.getPublished());
 					ref.setPublished(source.getPublished().plusMillis(1));
 				}
 			}
 		}
 	}
 
-	private void responses(Ref ref, boolean fix) {
-		var responses = refRepository.findAllResponsesPublishedBeforeThanEqual(ref.getUrl(), ref.getOrigin(), ref.getPublished());
+	private void responses(String rootOrigin, Ref ref, boolean fix, boolean includeInternal) {
+		var responses = refRepository.findAllResponsesPublishedBeforeThanEqual(ref.getUrl(), rootOrigin, ref.getPublished(), includeInternal);
 		for (var response : responses) {
-			if (!fix) throw new PublishDateException(response.getUrl(), ref.getUrl());
 			if (response.getPublished().isBefore(ref.getPublished())) {
+				if (response.hasTag("plugin/user")) {
+					response.setPublished(ref.getPublished());
+					continue;
+				}
+				if (!fix) throw new PublishDateException(
+					response.getUrl(), response.getPublished(), ref.getUrl(), ref.getPublished());
 				ref.setPublished(response.getPublished().minusMillis(1));
 			}
 		}

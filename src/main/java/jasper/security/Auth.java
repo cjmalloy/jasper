@@ -1,10 +1,10 @@
 package jasper.security;
 
-import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.impl.DefaultClaims;
+import jakarta.annotation.PostConstruct;
 import jasper.component.ConfigCache;
 import jasper.config.Config.SecurityConfig;
 import jasper.config.Props;
+import jasper.config.WebSocketConfig;
 import jasper.domain.Ref;
 import jasper.domain.User;
 import jasper.domain.proj.HasOrigin;
@@ -13,17 +13,25 @@ import jasper.domain.proj.Tag;
 import jasper.errors.FreshLoginException;
 import jasper.repository.RefRepository;
 import jasper.repository.filter.Query;
+import jasper.repository.filter.RefFilter;
+import jasper.repository.filter.TagFilter;
 import jasper.repository.spec.QualifiedTag;
+import jasper.repository.spec.SortSpec.Filter;
+import jasper.security.jwt.Claims;
 import jasper.security.jwt.JwtAuthentication;
 import jasper.service.dto.UserDto;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
@@ -31,8 +39,6 @@ import org.springframework.web.context.annotation.RequestScope;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
-import javax.annotation.PostConstruct;
-import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -43,10 +49,17 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static jasper.config.JacksonConfiguration.dump;
 import static jasper.domain.proj.HasOrigin.isSubOrigin;
+import static jasper.domain.proj.Tag.matchesTag;
+import static jasper.domain.proj.Tag.matchesTemplate;
+import static jasper.domain.proj.Tag.tagOrigin;
+import static jasper.domain.proj.Tag.tagUrl;
+import static jasper.domain.proj.Tag.urlToTag;
+import static jasper.domain.proj.Tag.userUrl;
 import static jasper.repository.spec.OriginSpec.isOrigin;
 import static jasper.repository.spec.QualifiedTag.qt;
 import static jasper.repository.spec.QualifiedTag.qtList;
@@ -62,10 +75,12 @@ import static jasper.security.AuthoritiesConstants.MOD;
 import static jasper.security.AuthoritiesConstants.ROLE_PREFIX;
 import static jasper.security.AuthoritiesConstants.USER;
 import static jasper.security.AuthoritiesConstants.VIEWER;
+import static java.net.URLDecoder.decode;
 import static java.util.Optional.ofNullable;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.apache.commons.lang3.StringUtils.isNotBlank;
 import static org.springframework.data.jpa.domain.Specification.where;
+import static org.springframework.security.core.authority.AuthorityUtils.authorityListToSet;
 
 /**
  * This single class is where all authorization decisions are made.
@@ -153,7 +168,7 @@ public class Auth {
 	protected String principal;
 	protected QualifiedTag userTag;
 	protected String origin;
-	protected Optional<UserDto> user;
+	protected Optional<User> user;
 	protected List<QualifiedTag> readAccess;
 	protected List<QualifiedTag> writeAccess;
 	protected List<QualifiedTag> tagReadAccess;
@@ -167,6 +182,7 @@ public class Auth {
 	}
 
 	public void clear(Authentication authentication) {
+		logger.debug("CLEAR AUTHENTICATION {}", authentication.getPrincipal());
 		this.authentication = authentication;
 		roles = null;
 		claims = null;
@@ -189,7 +205,7 @@ public class Auth {
 		logger.debug("AUTH{} User: {} {} (hasUser: {})",
 			getOrigin(), getPrincipal(), getAuthoritySet(), getUser().isPresent());
 		if (logger.isTraceEnabled()) {
-			logger.trace("Auth Config: {} {}", dump(configs.root()), dump(configs.security(getOrigin())));
+			logger.trace("Auth Config: {} {}", dump(configs.root()), dump(security()));
 		}
 	}
 
@@ -209,7 +225,7 @@ public class Auth {
 	 * be the default origin.
 	 */
 	public boolean local(String origin) {
-		if (isBlank(origin)) return isBlank(this.getOrigin());
+		if (isBlank(origin)) return isBlank(getOrigin());
 		if (!origin.startsWith("@")) origin = qt(origin).origin;
 		return getOrigin().equals(origin);
 	}
@@ -218,7 +234,7 @@ public class Auth {
 	 * Is this origin a sub-origin.
 	 */
 	public boolean subOrigin(String origin) {
-		return isSubOrigin(getOrigin(), origin);
+		return isSubOrigin(getOrigin(), tagOrigin(origin));
 	}
 
 	/**
@@ -226,7 +242,7 @@ public class Auth {
 	 */
 	public boolean freshLogin() {
 		var iat = getClaims().getIssuedAt();
-		if (iat != null && iat.toInstant().isAfter(Instant.now().minus(Duration.of(15, ChronoUnit.MINUTES)))) {
+		if (iat != null && iat.isAfter(Instant.now().minus(Duration.of(15, ChronoUnit.MINUTES)))) {
 			return true;
 		}
 		throw new FreshLoginException();
@@ -261,6 +277,10 @@ public class Auth {
 		if (hasRole(MOD)) return true;
 		// Min Role
 		if (!minRole()) return false;
+		// User URL
+		if (userUrl(ref.getUrl())) return isLoggedIn() && userUrl(ref.getUrl(), getUserTag().tag);
+		// Tag URLs
+		if (tagUrl(ref.getUrl())) return canReadTag(urlToTag(ref.getUrl()) + ref.getOrigin());
 		// No tags, only mods can read
 		if (ref.getTags() == null) return false;
 		// Add the ref's origin to its tag list
@@ -277,8 +297,15 @@ public class Auth {
 	public boolean canReadRef(String url, String origin) {
 		// Only origin and sub origins can be read
 		if (!subOrigin(origin)) return false;
+		// Mods can read anything
+		if (hasRole(MOD)) return true;
+		// User URL
+		if (userUrl(url) && isLoggedIn() && userUrl(url, getUserTag().tag)) return true;
+		// Tag URLs
+		if (tagUrl(url)) return canReadTag(urlToTag(url) + origin);
 		var maybeExisting = refRepository.findOneByUrlAndOrigin(url, origin);
-		return maybeExisting.filter(this::canReadRef).isPresent();
+		// Missing Refs can be watched for in a readable origin
+		return maybeExisting.map(this::canReadRef).orElseGet(() -> canReadOrigin(origin));
 	}
 
 	/**
@@ -309,15 +336,18 @@ public class Auth {
 		if (!minRole()) return false;
 		// Minimum role for writing
 		if (!minWriteRole()) return false;
+		// User URL
+		if (userUrl(url)) return hasRole(MOD) || isLoggedIn() && userUrl(url, getUserTag().tag);
+		// Tag URLs
+		if (tagUrl(url)) return hasRole(MOD) || canWriteTag(urlToTag(url) + origin);
 		var maybeExisting = refRepository.findOneByUrlAndOrigin(url, origin);
 		if (maybeExisting.isEmpty()) {
-			if (url.startsWith("tag:/")) return hasRole(MOD) || url.startsWith("tag:/" + getUserTag().tag + "?");
 			// If we're creating, simply having the role USER is enough
 			return hasRole(USER);
 		}
 		var existing = maybeExisting.get();
 		// First write check of an existing Ref must be for the locked tag
-		if (existing.getTags() != null && existing.getTags().contains("locked")) return false;
+		if (existing.hasTag("locked")) return false;
 		// Mods can write anything in their origin
 		if (hasRole(MOD)) return true;
 		if (existing.getTags() == null) return false;
@@ -325,7 +355,10 @@ public class Auth {
 		// Check if owner
 		if (owns(qualifiedTags)) return true;
 		// Check access tags
-		return captures(getWriteAccess(), qualifiedTags);
+		return captures(getWriteAccess(), qualifiedTags.stream()
+			// Remove public tags to avoid downward matching
+			.filter(tag -> !isPublicTag(tag.tag))
+			.toList());
 	}
 
 	/**
@@ -344,20 +377,27 @@ public class Auth {
 			var origin = topic.substring(0, topic.indexOf('/'));
 			if (origin.equals("default")) origin = "";
 			var tag = topic.substring(topic.indexOf('/') + 1);
-			var decodedTag = URLDecoder.decode(tag, StandardCharsets.UTF_8);
+			var decodedTag = decode(tag, StandardCharsets.UTF_8);
             return canReadTag(decodedTag + origin);
 		} else if (destination.startsWith("/topic/ref/")) {
 			var topic = destination.substring("/topic/ref/".length());
 			var origin = topic.substring(0, topic.indexOf('/'));
 			if (origin.equals("default")) origin = "";
 			var url = topic.substring(topic.indexOf('/') + 1);
-			var decodedUrl = URLDecoder.decode(url, StandardCharsets.UTF_8);
+			var decodedUrl = decode(url, StandardCharsets.UTF_8);
 			return canReadRef(decodedUrl, origin);
 		} else if (destination.startsWith("/topic/response/")) {
 			var topic = destination.substring("/topic/response/".length());
 			var origin = topic.substring(0, topic.indexOf('/'));
 			if (origin.equals("default")) origin = "";
 			return subOrigin(origin);
+		} else if (destination.startsWith("/topic/ext/")) {
+			var topic = destination.substring("/topic/ext/".length());
+			var origin = topic.substring(0, topic.indexOf('/'));
+			if (origin.equals("default")) origin = "";
+			var tag = topic.substring(topic.indexOf('/') + 1);
+			var decodedTag = decode(tag, StandardCharsets.UTF_8);
+			return canReadTag(decodedTag + origin);
 		}
 		return false;
 	}
@@ -378,21 +418,42 @@ public class Auth {
 	}
 
 	/**
-	 * Does the user have permission to use all tags when tagging Refs?
+	 * Does the user have permission to remove a tag when tagging Refs?
 	 */
-	public boolean canAddTags(List<String> tags) {
+	public boolean canDeleteTag(String tag) {
 		// Min Role
 		if (!minRole()) return false;
 		// Minimum role for writing
 		if (!minWriteRole()) return false;
 		if (hasRole(MOD)) return true;
-		return tags.stream().allMatch(this::canAddTag);
+		if (!isPrivateTag(tag)) return true;
+		var qt = qt(tag + getOrigin());
+		if (isUser(qt)) return true;
+		return captures(getTagReadAccess(), qt);
+	}
+
+	/**
+	 * Does the user have permission to use all tags when tagging Refs?
+	 */
+	public boolean canPatchTags(List<String> tags) {
+		// Min Role
+		if (!minRole()) return false;
+		// Minimum role for writing
+		if (!minWriteRole()) return false;
+		if (hasRole(MOD)) return true;
+		return tags.stream().allMatch(t -> {
+			if (t.startsWith("-")) {
+				return this.canDeleteTag(t.substring(1));
+			} else {
+				return this.canAddTag(t);
+			}
+		});
 	}
 
 	/**
 	 * Can the user add these tags to an existing ref?
 	 */
-	public boolean canTagAll(List<String> tags, String url, String origin) {
+	public boolean canPatchTags(List<String> tags, String url, String origin) {
 		// Only writing to the local origin ever permitted
 		if (!local(origin)) return false;
 		// Min Role
@@ -401,13 +462,13 @@ public class Auth {
 		if (!minWriteRole()) return false;
 		if (hasRole(MOD)) return true;
 		for (var tag : tags) {
-			if (!canTag(tag, url, origin)) return false;
+			if (tag.startsWith("-")) {
+				if (!canUntag(tag.substring(1), url, origin)) return false;
+			} else {
+				if (!canTag(tag, url, origin)) return false;
+			}
 		}
 		return true;
-	}
-
-	public List<String> tagPatch(List<String> patch) {
-		return patch.stream().map(p -> p.startsWith("-") ? p.substring(1) : p).toList();
 	}
 
 	/**
@@ -422,13 +483,37 @@ public class Auth {
 		// Editor has special access to add public tags to Refs they can read
 		if (hasRole(EDITOR) &&
 			isPublicTag(tag) &&
+			// Except for user, an Editor cannot add ownership to a Ref or vice-versa
+			!matchesTemplate("user", tag) &&
 			// Except for public, an Editor cannot make a private Ref public or vice-versa
-			!tag.equals("public") &&
+			!matchesTag("public", tag) &&
 			// Except for locked, an Editor cannot make a locked Ref editable or vice-versa
-			!tag.equals("locked") &&
+			!matchesTag("locked", tag) &&
 			canReadRef(url, origin)) return true;
 		// You can add the tag, and you can edit the ref
 		return canAddTag(tag) && canWriteRef(url, origin);
+	}
+
+	/**
+	 * Can the user remove this tag to an existing ref?
+	 */
+	public boolean canUntag(String tag, String url, String origin) {
+		// Only writing to the local origin ever permitted
+		if (!local(origin)) return false;
+		// Min Role
+		if (!minRole()) return false;
+		// Editor has special access to remove public tags to Refs they can read
+		if (hasRole(EDITOR) &&
+			isPublicTag(tag) &&
+			// Except for user, an Editor cannot add ownership to a Ref or vice-versa
+			!matchesTemplate("user", tag) &&
+			// Except for public, an Editor cannot make a private Ref public or vice-versa
+			!matchesTag("public", tag) &&
+			// Except for locked, an Editor cannot make a locked Ref editable or vice-versa
+			!matchesTag("locked", tag) &&
+			canReadRef(url, origin)) return true;
+		// You can delete the tag, and you can edit the ref
+		return canDeleteTag(tag) && canWriteRef(url, origin);
 	}
 
 	/**
@@ -512,7 +597,7 @@ public class Auth {
 	 * Does the user's tag match this tag?
 	 */
 	public boolean isUser(QualifiedTag qt) {
-		return isLoggedIn() && getUserTag().matches(qt);
+		return !isPublicTag(qt.tag) && isLoggedIn() && getUserTag().matchesDownwards(qt);
 	}
 
 	public boolean isUser(String qualifiedTag) {
@@ -530,11 +615,15 @@ public class Auth {
 	public boolean canReadQuery(Query filter) {
 		// Min Role
 		if (!minRole()) return false;
+		var columns = filter instanceof RefFilter f
+			? f.filters().stream().map(Filter::column).toList()
+			: List.<String>of();
 		// Anyone can read the empty query (retrieve all Refs)
-		if (filter.getQuery() == null) return true;
+		if (filter.getQuery() == null && columns.isEmpty()) return true;
 		// Mod
 		if (hasRole(MOD)) return true;
-		var tagList = Arrays.stream(filter.getQuery().split("[!:|()\\s]+"))
+		if (!columns.stream().allMatch(this::canReadColumn)) return false;
+		var tagList = (filter.getQuery() == null ? Stream.<String>empty() : Arrays.stream(filter.getQuery().split("[!:|()\\s]+")))
 			.filter(StringUtils::isNotBlank)
 			.filter(Auth::isPrivateTag)
 			.filter(qt -> !isUser(qt))
@@ -545,7 +634,86 @@ public class Auth {
 	}
 
 	/**
-	 * Has the minimum role.
+	 * Silently remove sorts that reference private plugins or tags the user cannot read.
+	 */
+	public Pageable pageable(Pageable pageable) {
+		if (pageable == null || pageable.getSort().isUnsorted()) return pageable;
+		if (hasRole(MOD)) return pageable;
+		var orders = pageable.getSort().toList();
+		var filtered = orders.stream()
+			.filter(order -> canReadColumn(order.getProperty()))
+			.toList();
+		if (filtered.size() == orders.size()) return pageable;
+		return PageRequest.of(
+			pageable.getPageNumber(),
+			pageable.getPageSize(),
+			Sort.by(filtered));
+	}
+
+	/**
+	 * Can sort or filter Refs by this column. Columns on private plugins or tags reveal
+	 * their values, so the user must be able to read the tag, or own it.
+	 */
+	private boolean canReadColumn(String column) {
+		String afterPrefix;
+		if (column.startsWith("plugins->")) {
+			afterPrefix = column.substring("plugins->".length());
+		} else if (column.startsWith("metadata->plugins->")) {
+			afterPrefix = column.substring("metadata->plugins->".length());
+		} else if (column.startsWith("metadata->remotePlugins->")) {
+			afterPrefix = column.substring("metadata->remotePlugins->".length());
+		} else if (column.startsWith("tags->")) {
+			afterPrefix = column.substring("tags->".length());
+		} else {
+			return true;
+		}
+		int end = afterPrefix.indexOf("->");
+		if (end == -1) end = afterPrefix.indexOf(":");
+		var tag = end == -1 ? afterPrefix : afterPrefix.substring(0, end);
+		if (!isPrivateTag(tag)) return true;
+		if (isUser(tag)) return true;
+		return captures(getTagReadAccess(), QualifiedTag.selector(tag));
+	}
+
+	/**
+	 * User external data is only shown to mods and users who can write the user (see {@link #filterUser}),
+	 * so only mods may filter Users by it.
+	 */
+	public boolean canFilterUsers(TagFilter filter) {
+		if (hasRole(MOD)) return true;
+		return filter.filters().stream().noneMatch(f -> f.column().startsWith("external->"));
+	}
+
+	/**
+	 * Silently remove User sorts on external data unless mod, since it is hidden (see {@link #filterUser}).
+	 */
+	public Pageable userPageable(Pageable pageable) {
+		if (pageable == null || pageable.getSort().isUnsorted()) return pageable;
+		if (hasRole(MOD)) return pageable;
+		var orders = pageable.getSort().toList();
+		var filtered = orders.stream()
+			.filter(order -> !order.getProperty().equals("external") && !order.getProperty().startsWith("external->"))
+			.toList();
+		if (filtered.size() == orders.size()) return pageable;
+		return PageRequest.of(
+			pageable.getPageNumber(),
+			pageable.getPageSize(),
+			Sort.by(filtered));
+	}
+
+	/**
+	 * Has the maximum role or lower.
+	 */
+	private boolean maxRole(String role) {
+		if (props.getMaxRole().equals(role)) return true;
+		return roleHierarchy.getReachableGrantedAuthorities(List.of(new SimpleGrantedAuthority(role)))
+			.stream()
+			.map(GrantedAuthority::getAuthority)
+			.noneMatch(r -> props.getMaxRole().equals(r));
+	}
+
+	/**
+	 * Has the minimum role or higher.
 	 */
 	public boolean minRole() {
 		// Don't call hasRole() from here or you get an infinite loop
@@ -572,6 +740,15 @@ public class Auth {
 		// Lowest valid role for configuring admin settings is EDITOR
 		if (!hasAnyRole(EDITOR)) return false;
 		return hasAnyRole(props.getMinConfigRole()) && hasAnyRole(security().getMinConfigRole());
+	}
+
+	/**
+	 * Has the minimum role to fetch external resources.
+	 */
+	public boolean minFetchRole() {
+		if (hasAnyRole(BANNED)) return false;
+		if (hasAnyRole(ADMIN)) return true;
+		return hasAnyRole(props.getMinFetchRole()) && hasAnyRole(security().getMinFetchRole());
 	}
 
 	/**
@@ -614,11 +791,11 @@ public class Auth {
 	 * Can this user be updated?
 	 * Check if the user can write this tag, and that their role is not smaller.
 	 */
-	public boolean canWriteUserTag(String tag) {
+	public boolean canWriteUserTag(String qualifiedTag) {
 		// Only writing to the local origin ever permitted
-		if (!local(qt(tag).origin)) return false;
-		if (!canWriteTag(tag)) return false;
-		var role = ofNullable(configs.getUser(tag)).map(UserDto::getRole).orElse(null);
+		if (!local(qt(qualifiedTag).origin)) return false;
+		if (!canWriteTag(qualifiedTag)) return false;
+		var role = ofNullable(configs.getUser(qualifiedTag)).map(User::getRole).orElse(null);
 		// Only Mods and above can unban
 		if (BANNED.equals(role)) return hasRole(MOD);
 		// Cannot edit user with higher role
@@ -642,11 +819,18 @@ public class Auth {
 		// No public tags in write access
 		if (user.getWriteAccess() != null && user.getWriteAccess().stream().anyMatch(Auth::isPublicTag)) return false;
 		// The writing user must already have write access to give read or write access to another user
-		if (!newTags(user.getTagReadAccess(), maybeExisting.map(UserDto::getTagReadAccess)).allMatch(this::tagWriteAccessCaptures)) return false;
-		if (!newTags(user.getTagWriteAccess(), maybeExisting.map(UserDto::getTagWriteAccess)).allMatch(this::tagWriteAccessCaptures)) return false;
-		if (!newTags(user.getReadAccess(), maybeExisting.map(UserDto::getReadAccess)).allMatch(this::writeAccessCaptures)) return false;
-		if (!newTags(user.getWriteAccess(), maybeExisting.map(UserDto::getWriteAccess)).allMatch(this::writeAccessCaptures)) return false;
+		if (!newTags(user.getTagReadAccess(), maybeExisting.map(User::getTagReadAccess)).allMatch(this::tagWriteAccessCaptures)) return false;
+		if (!newTags(user.getTagWriteAccess(), maybeExisting.map(User::getTagWriteAccess)).allMatch(this::tagWriteAccessCaptures)) return false;
+		if (!newTags(user.getReadAccess(), maybeExisting.map(User::getReadAccess)).allMatch(this::writeAccessCaptures)) return false;
+		if (!newTags(user.getWriteAccess(), maybeExisting.map(User::getWriteAccess)).allMatch(this::writeAccessCaptures)) return false;
 		return true;
+	}
+
+	public UserDto filterUser(UserDto user) {
+		if (hasRole(MOD)) return user;
+		if (canWriteUserTag(user.getQualifiedTag())) return user;
+		user.setExternal(null);
+		return user;
 	}
 
 	public List<String> filterTags(List<String> tags) {
@@ -665,12 +849,20 @@ public class Auth {
 			.toList();
 	}
 
+	public List<String> unwritableTags(List<String> tags) {
+		if (hasRole(MOD)) return null;
+		if (tags == null) return null;
+		return tags.stream()
+			.filter(tag -> !canAddTag(tag + getOrigin()))
+			.toList();
+	}
+
 	public Specification<Ref> refReadSpec() {
 		var spec = where(hasRole(MOD)
 			? isOrigin(getSubOrigins())
 			: selector("public" + getSubOrigins()).refSpec());
 		if (isLoggedIn()) {
-			spec = spec.or(getUserTag().refSpec());
+			spec = spec.or(getUserTag().downwardRefSpec());
 		}
 		return spec.or(hasAnyQualifiedTag(getReadAccess()));
 	}
@@ -679,7 +871,7 @@ public class Auth {
 		var spec = Specification.<T>where(isOrigin(getSubOrigins()));
 		if (!hasRole(MOD)) spec = spec.and(notPrivateTag());
 		if (isLoggedIn()) {
-			spec = spec.or(getUserTag().spec());
+			spec = spec.or(getUserTag().downwardSpec());
 		}
 		return spec.or(isAnyQualifiedTag(getTagReadAccess()));
 	}
@@ -710,7 +902,7 @@ public class Auth {
 		if (selectors.isEmpty()) return false;
 		if (target == null) return false;
 		for (var selector : selectors) {
-			if (selector.captures(target)) return true;
+			if (selector.capturesDownwards(target)) return true;
 		}
 		return false;
 	}
@@ -720,7 +912,7 @@ public class Auth {
 		if (target == null) return false;
 		if (target.isEmpty()) return false;
 		for (var t : target) {
-			if (selector.captures(t)) return true;
+			if (selector.capturesDownwards(t)) return true;
 		}
 		return false;
 	}
@@ -760,11 +952,11 @@ public class Auth {
 		return userTag;
 	}
 
-	protected Optional<UserDto> getUser() {
+	protected Optional<User> getUser() {
 		if (user == null) {
 			var auth = ofNullable(getAuthentication());
-			user = auth.map(a -> a.getDetails() instanceof UserDto
-				? (UserDto) a.getDetails()
+			user = auth.map(a -> a.getDetails() instanceof User
+				? (User) a.getDetails()
 				: null);
 			if (isLoggedIn() && user.isEmpty()) {
 				user = ofNullable(configs.getUser(getUserTag().toString()));
@@ -775,24 +967,24 @@ public class Auth {
 
 	public String getOrigin() {
 		if (origin == null) {
-			origin = props.getLocalOrigin();
-			if (props.isAllowLocalOriginHeader() && isNotBlank(getOriginHeader())) {
-				origin = getOriginHeader();
-			}
+			origin = RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attribs
+				? resolveOrigin(props, attribs.getRequest().getHeader(LOCAL_ORIGIN_HEADER))
+				: props.getOrigin();
 		}
 		return origin;
 	}
 
-	public static String getOriginHeader() {
-		if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attribs) {
-			logger.trace("{}: {}", LOCAL_ORIGIN_HEADER, attribs.getRequest().getHeader(LOCAL_ORIGIN_HEADER));
-			var originHeader = attribs.getRequest().getHeader(LOCAL_ORIGIN_HEADER);
-			if (originHeader == null) return null;
-			originHeader = originHeader.toLowerCase();
-			if (isBlank(originHeader) || "default".equals(originHeader)) return "";
-			if (originHeader.matches(HasOrigin.REGEX)) return originHeader;
-		}
-		return null;
+	/**
+	 * Origin of a request from the Local-Origin header. Only depends on the header, so it can be
+	 * used before authentication (JWT validation and rate limiting).
+	 */
+	public static String resolveOrigin(Props props, String originHeader) {
+		logger.trace("{}: {}", LOCAL_ORIGIN_HEADER, originHeader);
+		if (isBlank(originHeader)) return props.getOrigin();
+		originHeader = originHeader.toLowerCase();
+		if ("default".equals(originHeader)) originHeader = "";
+		if (originHeader.matches(HasOrigin.REGEX) && isSubOrigin(props.getLocalOrigin(), originHeader)) return originHeader;
+		return props.getOrigin();
 	}
 
 	protected String getSubOrigins() {
@@ -813,8 +1005,9 @@ public class Auth {
 			}
 			readAccess.addAll(getClaimQualifiedTags(security().getReadAccessClaim()));
 			if (isLoggedIn()) {
+				readAccess.add(getUserTag());
 				readAccess.addAll(selectors(getSubOrigins(), getUser()
-						.map(UserDto::getReadAccess)
+						.map(User::getReadAccess)
 						.orElse(List.of())));
 			}
 		}
@@ -836,7 +1029,7 @@ public class Auth {
 			writeAccess.addAll(getClaimQualifiedTags(security().getWriteAccessClaim()));
 			if (isLoggedIn()) {
 				writeAccess.addAll(selectors(getSubOrigins(), getUser()
-						.map(UserDto::getWriteAccess)
+						.map(User::getWriteAccess)
 						.orElse(List.of())));
 			}
 		}
@@ -858,7 +1051,7 @@ public class Auth {
 			tagReadAccess.addAll(getClaimQualifiedTags(security().getTagReadAccessClaim()));
 			if (isLoggedIn()) {
 				tagReadAccess.addAll(selectors(getSubOrigins(), getUser()
-						.map(UserDto::getTagReadAccess)
+						.map(User::getTagReadAccess)
 						.orElse(List.of())));
 			}
 		}
@@ -880,7 +1073,7 @@ public class Auth {
 			tagWriteAccess.addAll(getClaimQualifiedTags(security().getTagWriteAccessClaim()));
 			if (isLoggedIn()) {
 				tagWriteAccess.addAll(selectors(getSubOrigins(), getUser()
-						.map(UserDto::getTagWriteAccess)
+						.map(User::getTagWriteAccess)
 						.orElse(List.of())));
 			}
 		}
@@ -905,9 +1098,9 @@ public class Auth {
 	}
 
 	private boolean hasAnyAuthorityName(String prefix, String... roles) {
-		Set<String> roleSet = getAuthoritySet();
-		for (String role : roles) {
-			String defaultedRole = getRoleWithPrefix(prefix, role);
+		var roleSet = getAuthoritySet();
+		for (var role : roles) {
+			var defaultedRole = getRoleWithPrefix(prefix, role);
 			if (roleSet.contains(defaultedRole)) {
 				return true;
 			}
@@ -928,7 +1121,7 @@ public class Auth {
 			if (auth instanceof JwtAuthentication j) {
 				claims = j.getClaims();
 			} else {
-				claims = new DefaultClaims();
+				claims = Claims.EMPTY;
 			}
 		}
 		return claims;
@@ -939,10 +1132,11 @@ public class Auth {
 			if (getAuthentication() == null) {
 				roles = new HashSet<>();
 			} else {
-				var userAuthorities = new ArrayList<>(getAuthentication().getAuthorities());
-				roles = AuthorityUtils.authorityListToSet(roleHierarchy != null
-					? roleHierarchy.getReachableGrantedAuthorities(userAuthorities)
-					: userAuthorities);
+				var userAuthorities = getAuthentication().getAuthorities();
+				roles = authorityListToSet(roleHierarchy.getReachableGrantedAuthorities(userAuthorities))
+					.stream()
+					.filter(this::maxRole)
+					.collect(Collectors.toSet());
 			}
 		}
 		return roles;
@@ -966,6 +1160,9 @@ public class Auth {
 	public static String getHeader(String headerName) {
 		if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes a) {
 			return a.getRequest().getHeader(headerName);
+		}
+		if (RequestContextHolder.getRequestAttributes() instanceof WebSocketConfig.WebSocketRequestAttributes a) {
+			return a.getHeader(headerName);
 		}
 		return null;
 	}

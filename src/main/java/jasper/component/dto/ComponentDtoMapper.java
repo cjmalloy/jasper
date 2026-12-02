@@ -18,13 +18,16 @@ import org.mapstruct.MappingTarget;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Mapper(componentModel = "spring")
 public abstract class ComponentDtoMapper {
 
 	@Autowired
 	ObjectMapper objectMapper;
+
 	@Mapping(target = "metadata.userUrls", ignore = true)
 	public abstract RefDto domainToDto(Ref ref);
 
@@ -35,12 +38,6 @@ public abstract class ComponentDtoMapper {
 	public abstract PluginDto domainToDto(Plugin ref);
 
 	public abstract TemplateDto domainToDto(Template ref);
-
-	@AfterMapping
-	protected void filterTags(@MappingTarget RefDto ref) {
-		if (ref.getTags() == null) return;
-		Ref.removePrefixTags(ref.getTags());
-	}
 
 	public int countMetadata(List<String> responses) {
 		if (responses == null) return 0;
@@ -65,6 +62,20 @@ public abstract class ComponentDtoMapper {
 			}
 		}
 		ref.setTags(filtered);
-		Ref.removePrefixTags(ref.getTags());
+	}
+
+	@AfterMapping
+	protected void publicMetadata(@MappingTarget MetadataUpdateDto metadata) {
+		metadata.setPlugins(publicPlugins(metadata.getPlugins()));
+		metadata.setRemotePlugins(publicPlugins(metadata.getRemotePlugins()));
+	}
+
+	private Map<String, Integer> publicPlugins(Map<String, Integer> plugins) {
+		if (plugins == null) return null;
+		var filtered = new HashMap<String, Integer>();
+		plugins.forEach((tag, count) -> {
+			if (!tag.startsWith("_")) filtered.put(tag, count);
+		});
+		return filtered.isEmpty() ? null : filtered;
 	}
 }

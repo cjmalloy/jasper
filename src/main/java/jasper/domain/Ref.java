@@ -3,8 +3,14 @@ package jasper.domain;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.vladmihalcea.hibernate.type.json.JsonType;
-import com.vladmihalcea.hibernate.type.search.PostgreSQLTSVectorType;
+import io.hypersistence.utils.hibernate.type.search.PostgreSQLTSVectorType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.IdClass;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jasper.domain.proj.HasOrigin;
 import jasper.domain.proj.HasTags;
 import jasper.domain.proj.Tag;
@@ -12,35 +18,28 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.Formula;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.Type;
-import org.hibernate.annotations.TypeDef;
-import org.hibernate.annotations.TypeDefs;
+import org.hibernate.type.SqlTypes;
 import org.hibernate.validator.constraints.Length;
 import org.springframework.data.annotation.CreatedDate;
 
-import javax.persistence.Column;
-import javax.persistence.Entity;
-import javax.persistence.Id;
-import javax.persistence.IdClass;
-import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.NotNull;
-import javax.validation.constraints.Pattern;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
+import static jasper.component.Meta.expandTags;
 import static jasper.config.JacksonConfiguration.om;
 import static jasper.domain.proj.Tag.TAG_LEN;
+import static jasper.domain.proj.Tag.matchesTag;
+import static org.apache.commons.lang3.StringUtils.isBlank;
 
 @Entity
 @Getter
 @Setter
 @IdClass(RefId.class)
-@TypeDefs({
-	@TypeDef(name = "json", typeClass = JsonType.class),
-	@TypeDef(name = "tsvector", typeClass = PostgreSQLTSVectorType.class)
-})
 public class Ref implements HasTags {
 	public static final String REGEX = "^[^:/?#]+:(?://[^/?#]*)?[^?#]*(?:\\?[^#]*)?(?:#.*)?";
 	public static final String SCHEME_REGEX = "^[^:/?#]+:";
@@ -65,104 +64,78 @@ public class Ref implements HasTags {
 
 	private String comment;
 
-	@Type(type = "json")
-	@Column(columnDefinition = "jsonb")
-	private List<@Length(max = TAG_LEN) @Pattern(regexp = Tag.REGEX) String> tags;
+	@JdbcTypeCode(SqlTypes.JSON)
+	private List<@NotBlank @Length(max = TAG_LEN) @Pattern(regexp = Tag.REGEX) String> tags;
 
-	@Type(type = "json")
-	@Column(columnDefinition = "jsonb")
-	private List<@Length(max = URL_LEN) @Pattern(regexp = REGEX) String> sources;
+	@JdbcTypeCode(SqlTypes.JSON)
+	private List<@NotBlank @Length(max = URL_LEN) @Pattern(regexp = REGEX) String> sources;
 
-	@Type(type = "json")
-	@Column(columnDefinition = "jsonb")
-	private List<@Length(max = URL_LEN) @Pattern(regexp = REGEX) String> alternateUrls;
+	@JdbcTypeCode(SqlTypes.JSON)
+	private List<@NotBlank @Length(max = URL_LEN) @Pattern(regexp = REGEX) String> alternateUrls;
 
-	@Type(type = "json")
-	@Column(columnDefinition = "jsonb")
+	@JdbcTypeCode(SqlTypes.JSON)
 	private ObjectNode plugins;
 
-	@Type(type = "json")
-	@Column(columnDefinition = "jsonb")
+	@JdbcTypeCode(SqlTypes.JSON)
 	private Metadata metadata;
 
-	@Formula("COALESCE(metadata ->> 'modified', to_char(modified, 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'))")
-	@Setter(AccessLevel.NONE)
-	private String metadataModified;
-
-	@Formula("SUBSTRING(url from 0 for POSITION(':' in url))")
+	@Formula("SUBSTR(url, 1, INSTR(url, ':'))")
 	@Setter(AccessLevel.NONE)
 	private String scheme;
 
-	@Formula("metadata -> 'obsolete'")
-	@Setter(AccessLevel.NONE)
-	private Boolean obsolete;
-
-	@Formula("COALESCE(jsonb_array_length(tags), 0)")
-	@Setter(AccessLevel.NONE)
-	private String tagCount;
-
-	@Formula("COALESCE(jsonb_array_length(sources), 0)")
-	@Setter(AccessLevel.NONE)
-	private String sourceCount;
-
-	@Formula("COALESCE(jsonb_array_length(metadata -> 'responses'), 0)")
-	@Setter(AccessLevel.NONE)
-	private String responseCount;
-
-	@Formula("COALESCE(jsonb_array_length(metadata -> 'plugins' -> 'plugin/comment'), 0)")
-	@Setter(AccessLevel.NONE)
-	private String commentCount;
-
-	@Formula("COALESCE(jsonb_array_length(metadata -> 'plugins' -> 'plugin/vote/up'), 0) + COALESCE(jsonb_array_length(metadata -> 'plugins' -> 'plugin/vote/down'), 0)")
-	private String voteCount;
-
-	@Formula("COALESCE(jsonb_array_length(metadata -> 'plugins' -> 'plugin/vote/up'), 0) - COALESCE(jsonb_array_length(metadata -> 'plugins' -> 'plugin/vote/down'), 0)")
-	private String voteScore;
-
-	@Formula("floor((3 + COALESCE(jsonb_array_length(metadata -> 'plugins' -> 'plugin/vote/up'), 0) - COALESCE(jsonb_array_length(metadata -> 'plugins' -> 'plugin/vote/down'), 0)) * pow(CASE WHEN 3 + COALESCE(jsonb_array_length(metadata -> 'plugins' -> 'plugin/vote/up'), 0) > COALESCE(jsonb_array_length(metadata -> 'plugins' -> 'plugin/vote/down'), 0) THEN 0.5 ELSE 2 END, extract(epoch FROM age(published)) / (4 * 60 * 60)))")
-	private String voteScoreDecay;
-
-	@Column
+	@Column(nullable = false)
 	@NotNull
 	private Instant published = Instant.now();
 
 	@CreatedDate
-	@Column(updatable = false)
+	@Column(updatable = false, nullable = false)
 	private Instant created = Instant.now();
 
+	@Column(nullable = false)
 	private Instant modified = Instant.now();
 
-	@Type(type = "tsvector")
+	@Type(PostgreSQLTSVectorType.class)
 	@Column(updatable = false, insertable = false)
 	private String textsearchEn;
 
 	public boolean hasPluginResponse(String tag) {
 		if (metadata == null) return false;
 		if (metadata.getPlugins() == null) return false;
-		if (!metadata.getPlugins().containsKey(tag)) return false;
-		return !metadata.getPlugins().get(tag).isEmpty();
+		return metadata.getPlugins().keySet().stream()
+			.filter(t -> matchesTag(tag, t))
+			.anyMatch(t -> metadata.getPlugins().get(t) != null && metadata.getPlugins().get(t) > 0);
 	}
 
 	public void setOrigin(String value) {
 		origin = value == null ? "" : value;
 	}
 
-	public void addHierarchicalTags() {
-		addTags(getHierarchicalTags(this.tags));
-	}
-
-	public void removePrefixTags() {
-		removePrefixTags(tags);
+	@JsonIgnore
+	public List<String> getExpandedTags() {
+		if (metadata != null &&
+			metadata.getExpandedTags() != null &&
+			!metadata.getExpandedTags().isEmpty()) {
+			return metadata.getExpandedTags();
+		}
+		return expandTags(tags);
 	}
 
 	@JsonIgnore
 	public Ref removeTag(String tag) {
-		if (tags == null || tag == null) return this;
-		tags.remove(tag);
+		if (tags == null || isBlank(tag)) return this;
 		for (int i = tags.size() - 1; i >= 0; i--) {
-			if (tags.get(i).startsWith(tag + "/")) {
+			var remove = tags.get(i);
+			if (matchesTag(tag, remove)) {
 				tags.remove(i);
+				setPlugin(remove, null);
 			}
+		}
+		if (plugins != null) {
+			var remove = new ArrayList<String>();
+			plugins.fieldNames().forEachRemaining(p -> {
+				if (matchesTag(tag, p)) remove.add(p);
+			});
+			for (var p : remove) setPlugin(p, null);
 		}
 		return this;
 	}
@@ -175,17 +148,28 @@ public class Ref implements HasTags {
 	}
 
 	@JsonIgnore
+	public Ref clearPlugins() {
+		if (plugins != null) {
+			var remove = new ArrayList<String>();
+			plugins.fieldNames().forEachRemaining(p -> {
+				if (!hasTag(p)) remove.add(p);
+			});
+			for (var p : remove) setPlugin(p, null);
+		}
+		return this;
+	}
+
+	@JsonIgnore
 	public Ref addTag(String tag) {
-		if (tag == null) return this;
+		if (isBlank(tag)) return this;
 		if (tags == null) {
 			if (tag.startsWith("-")) return this;
 			tags = new ArrayList<>();
 			tags.add(tag);
 		} else {
 			if (tag.startsWith("-")) {
-				tags.remove(tag.substring(1));
-			}
-			else if (!tags.contains(tag)) {
+				removeTag(tag.substring(1));
+			} else if (!tags.contains(tag)) {
 				tags.add(tag);
 			}
 		}
@@ -200,14 +184,18 @@ public class Ref implements HasTags {
 	}
 
 	@JsonIgnore
+	public Ref addSource(String source) {
+		if (isBlank(source)) return this;
+		if (sources == null) sources = new ArrayList<>();
+		sources.add(source);
+		return this;
+	}
+
+	@JsonIgnore
 	public Ref addPlugins(List<String> toAdd, ObjectNode from) {
 		if (toAdd == null || from == null) return this;
-		if (plugins == null) {
-			plugins = from;
-		} else {
-			for (var t : toAdd) {
-				if (from.has(t)) plugins.set(t, from.get(t));
-			}
+		for (var t : toAdd) {
+			if (from.has(t)) setPlugin(t, from.get(t));
 		}
 		return this;
 	}
@@ -225,38 +213,10 @@ public class Ref implements HasTags {
 		return Objects.hash(url, origin);
 	}
 
-	public static List<String> getHierarchicalTags(List<String> tags) {
-		if (tags == null) return new ArrayList<>();
-		var result = new ArrayList<>(tags);
-		for (var i = result.size() - 1; i >= 0; i--) {
-			var t = result.get(i);
-			while (t.contains("/")) {
-				t = t.substring(0, t.lastIndexOf("/"));
-				if (!result.contains(t) && !result.contains(t)) {
-					result.add(t);
-				}
-			}
-		}
-		return result;
-	}
-
-	public static void removePrefixTags(List<String> tags) {
-		if (tags == null) return;
-		for (int i = tags.size() - 1; i >= 0; i--) {
-			var check = tags.get(i) + "/";
-			for (int j = 0; j < tags.size(); j++) {
-				if (tags.get(j).startsWith(check)) {
-					tags.remove(i);
-					break;
-				}
-			}
-		}
-	}
-
 	@JsonIgnore
 	public Ref setPlugin(String tag, Object jsonNode) {
-		if (jsonNode == null && plugins != null) {
-			plugins.remove(tag);
+		if (jsonNode == null || jsonNode instanceof JsonNode n && n.isNull()) {
+			if (plugins != null) plugins.remove(tag);
 			return this;
 		}
 		if (plugins == null) plugins = om().createObjectNode();
@@ -267,9 +227,7 @@ public class Ref implements HasTags {
 
 	@JsonIgnore
 	public boolean hasPlugin(String tag) {
-		if (plugins == null) return false;
-		if (!plugins.has(tag)) return false;
-		return plugins.get(tag) != null;
+		return plugins != null && plugins.hasNonNull(tag);
 	}
 
 	@JsonIgnore
@@ -287,7 +245,16 @@ public class Ref implements HasTags {
 	}
 
 	@JsonIgnore
-	public boolean hasTag(String tag) {
-		return getHierarchicalTags(this.tags).contains(tag);
+	public boolean hasTag(String ...tag) {
+		if (tags == null) return false;
+		return Arrays.stream(tag).allMatch(m -> tags.stream().anyMatch(t -> matchesTag(m, t)));
+	}
+
+	public static Ref from(String url, String origin, String ...tags) {
+		var result = new Ref();
+		result.setUrl(url);
+		result.setOrigin(origin);
+		for (var tag : tags) result.addTag(tag);
+		return result;
 	}
 }

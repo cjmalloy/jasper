@@ -9,6 +9,7 @@ import jasper.domain.User;
 import jasper.errors.InvalidTemplateException;
 import jasper.repository.TemplateRepository;
 import jasper.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.test.context.support.WithMockUser;
@@ -33,13 +34,25 @@ public class ValidateExtIT {
 	@Autowired
 	UserRepository userRepository;
 
+	@Autowired
+	ConfigCache configCache;
+
+	@BeforeEach
+	void init() {
+		templateRepository.deleteAll();
+		userRepository.deleteAll();
+		configCache.clearUserCache();
+		configCache.clearPluginCache();
+		configCache.clearTemplateCache();
+	}
+
 	@Test
 	void testValidateExt() {
 		var ext = new Ext();
 		ext.setTag("+user/tester");
 		ext.setName("First");
 
-		validate.ext(ext);
+		validate.ext("", ext);
 	}
 
 	@Test
@@ -59,7 +72,7 @@ public class ValidateExtIT {
 		ext.setTag("+user/tester");
 		ext.setName("First");
 
-		assertThatThrownBy(() -> validate.ext(ext))
+		assertThatThrownBy(() -> validate.ext("", ext))
 			.isInstanceOf(InvalidTemplateException.class);
 	}
 
@@ -79,13 +92,13 @@ public class ValidateExtIT {
 		var ext = new Ext();
 		ext.setTag("+user/tester");
 		ext.setName("First");
-		ext.setConfig(mapper.readTree("""
+		ext.setConfig((ObjectNode) mapper.readTree("""
 		{
 			"name": "Alice",
 			"age": 100
 		}"""));
 
-		validate.ext(ext);
+		validate.ext("", ext);
 	}
 
 	@Test
@@ -105,7 +118,7 @@ public class ValidateExtIT {
 		ext.setTag("+user/tester");
 		ext.setName("First");
 
-		validate.ext(ext);
+		validate.ext("", ext);
 	}
 
 	@Test
@@ -119,7 +132,7 @@ public class ValidateExtIT {
 		ext.setTag("_slug/custom");
 		ext.setName("First");
 
-		validate.ext(ext);
+		validate.ext("", ext);
 	}
 
 	@Test
@@ -144,7 +157,7 @@ public class ValidateExtIT {
 		ext.setTag("_slug/custom");
 		ext.setName("First");
 
-		assertThatThrownBy(() -> validate.ext(ext))
+		assertThatThrownBy(() -> validate.ext("", ext))
 			.isInstanceOf(InvalidTemplateException.class);
 	}
 
@@ -180,7 +193,7 @@ public class ValidateExtIT {
 		var ext = new Ext();
 		ext.setTag("+slug/more/custom");
 		ext.setName("First");
-		ext.setConfig(mapper.readTree("""
+		ext.setConfig((ObjectNode) mapper.readTree("""
 		{
 			"name": "Alice",
 			"age": 100,
@@ -189,7 +202,7 @@ public class ValidateExtIT {
 			"lng": 456
 		}"""));
 
-		validate.ext(ext);
+		validate.ext("", ext);
 	}
 
 	@Test
@@ -209,7 +222,7 @@ public class ValidateExtIT {
 				"age": { "type": "uint32" }
 			}
 		}"""));
-		template1.setDefaults(mapper.readTree("""
+		template1.setDefaults((ObjectNode) mapper.readTree("""
 		{
 			"name": "Alice",
 			"age": 100
@@ -225,7 +238,7 @@ public class ValidateExtIT {
 				"lng": { "type": "uint32" }
 			}
 		}"""));
-		template2.setDefaults(mapper.readTree("""
+		template2.setDefaults((ObjectNode) mapper.readTree("""
 		{
 			"location": "Paris",
 			"lat": 123,
@@ -236,7 +249,7 @@ public class ValidateExtIT {
 		ext.setTag("+slug/more/custom");
 		ext.setName("First");
 
-		validate.ext(ext);
+		validate.ext("", ext);
 	}
 
 	@Test
@@ -260,13 +273,13 @@ public class ValidateExtIT {
 		var ext = new Ext();
 		ext.setTag("_slug/custom");
 		ext.setName("First");
-		ext.setConfig(mapper.readTree("""
+		ext.setConfig((ObjectNode) mapper.readTree("""
 		{
 			"name": "Alice",
 			"age": 100
 		}"""));
 
-		validate.ext(ext);
+		validate.ext("", ext);
 	}
 
 	@Test
@@ -291,7 +304,7 @@ public class ValidateExtIT {
 		ext.setTag("_slug/custom");
 		ext.setName("First");
 
-		assertThatThrownBy(() -> validate.ext(ext))
+		assertThatThrownBy(() -> validate.ext("", ext))
 			.isInstanceOf(InvalidTemplateException.class);
 	}
 
@@ -316,12 +329,94 @@ public class ValidateExtIT {
 		var ext = new Ext();
 		ext.setTag("_slug/custom");
 		ext.setName("First");
-		ext.setConfig(mapper.readTree("""
+		ext.setConfig((ObjectNode) mapper.readTree("""
 		{
 			"name": "Alice",
 			"age": 100
 		}"""));
 
-		validate.ext(ext);
+		validate.ext("", ext);
+	}
+
+	@Test
+	void testValidateExactPrivateTagWithInvalidTemplate() throws IOException {
+		var user = new User();
+		user.setTag("+user/tester");
+		user.setReadAccess(List.of("_slug"));
+		user.setWriteAccess(List.of("_slug"));
+		userRepository.save(user);
+		var template = new Template();
+		template.setTag("slug");
+		var mapper = new ObjectMapper();
+		template.setSchema((ObjectNode) mapper.readTree("""
+		{
+			"properties": {
+				"name": { "type": "string" },
+				"age": { "type": "uint32" }
+			}
+		}"""));
+		templateRepository.save(template);
+		var ext = new Ext();
+		ext.setTag("_slug");
+		ext.setName("First");
+
+		assertThatThrownBy(() -> validate.ext("", ext))
+			.isInstanceOf(InvalidTemplateException.class);
+	}
+
+	@Test
+	void testValidateExactPrivateTagWithTemplate() throws IOException {
+		var user = new User();
+		user.setTag("+user/tester");
+		user.setReadAccess(List.of("_slug"));
+		user.setWriteAccess(List.of("_slug"));
+		userRepository.save(user);
+		var template = new Template();
+		template.setTag("slug");
+		var mapper = new ObjectMapper();
+		template.setSchema((ObjectNode) mapper.readTree("""
+		{
+			"properties": {
+				"name": { "type": "string" },
+				"age": { "type": "uint32" }
+			}
+		}"""));
+		templateRepository.save(template);
+		var ext = new Ext();
+		ext.setTag("_slug");
+		ext.setName("First");
+		ext.setConfig((ObjectNode) mapper.readTree("""
+		{
+			"name": "Alice",
+			"age": 100
+		}"""));
+
+		validate.ext("", ext);
+	}
+
+	@Test
+	void testValidateExactProtectedTagWithInvalidTemplate() throws IOException {
+		var user = new User();
+		user.setTag("+user/tester");
+		user.setReadAccess(List.of("+slug"));
+		user.setWriteAccess(List.of("+slug"));
+		userRepository.save(user);
+		var template = new Template();
+		template.setTag("slug");
+		var mapper = new ObjectMapper();
+		template.setSchema((ObjectNode) mapper.readTree("""
+		{
+			"properties": {
+				"name": { "type": "string" },
+				"age": { "type": "uint32" }
+			}
+		}"""));
+		templateRepository.save(template);
+		var ext = new Ext();
+		ext.setTag("+slug");
+		ext.setName("First");
+
+		assertThatThrownBy(() -> validate.ext("", ext))
+			.isInstanceOf(InvalidTemplateException.class);
 	}
 }

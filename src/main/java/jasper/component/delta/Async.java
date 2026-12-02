@@ -1,181 +1,197 @@
 package jasper.component.delta;
 
 import jasper.component.ConfigCache;
-import jasper.config.Props;
+import jasper.component.ScriptExecutorFactory;
 import jasper.domain.Ref;
 import jasper.domain.Ref_;
+import jasper.domain.proj.HasTags;
 import jasper.errors.NotFoundException;
 import jasper.repository.RefRepository;
 import jasper.repository.filter.RefFilter;
-import jasper.service.TaggingService;
+import jasper.repository.spec.QualifiedTag;
 import jasper.service.dto.RefDto;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.integration.annotation.ServiceActivator;
 import org.springframework.messaging.Message;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Component;
 
-import javax.annotation.PostConstruct;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static jasper.domain.proj.HasOrigin.origin;
+import static jasper.domain.proj.HasTags.hasMatchingTag;
+import static jasper.domain.proj.HasTags.hasPluginResponse;
+import static jasper.util.Logging.getMessage;
+import static org.apache.commons.collections4.CollectionUtils.isEmpty;
+import static java.util.stream.Collectors.joining;
+import static org.apache.commons.lang3.StringUtils.isBlank;
+import static org.apache.commons.lang3.StringUtils.isNotBlank;
 import static org.springframework.data.domain.Sort.by;
 
 /**
- * An async service runs by querying a tag, and is marked as completed with the protected version of
- * the same tag. If the tag is also a seal it will be removed on edit.
+ * An async service runs on Refs by querying a tag.
+ * The Ref is considered completed if either:
+ * 1. The tag is removed.
+ * 2. A signature tag is added.
+ * 3. A signature tag is added via plugin response.
+ * If either tag is also a seal it will be removed on edit.
  */
 @Component
 public class Async {
 	private static final Logger logger = LoggerFactory.getLogger(Async.class);
 
 	@Autowired
-	Props props;
+	TaskScheduler taskScheduler;
 
 	@Autowired
-	TaskScheduler taskScheduler;
+	ScriptExecutorFactory scriptExecutorFactory;
 
 	@Autowired
 	RefRepository refRepository;
 
 	@Autowired
-	TaggingService taggingService;
-
-	@Autowired
 	ConfigCache configs;
 
-	Map<String, AsyncWatcher> tags = new HashMap<>();
-	Map<String, AsyncWatcher> responses = new HashMap<>();
-
-	@PostConstruct
-	public void init() {
-		taskScheduler.schedule(() -> {
-			for (String origin : configs.root().getAsyncOrigins()) {
-				backfill(origin);
-			}
-		}, Instant.now().plusMillis(1000L));
-	}
+	Map<String, CompletableFuture<?>> refs = new ConcurrentHashMap<>();
+	Map<String, AsyncRunner> tags = new ConcurrentHashMap<>();
 
 	/**
 	 * Register a runner for a tag.
 	 */
-	public void addAsyncTag(String plugin, AsyncWatcher r) {
+	public void addAsyncTag(String plugin, AsyncRunner r) {
 		tags.put(plugin, r);
 	}
 
-	/**
-	 * Register a runner for a tag response.
-	 */
-	public void addAsyncResponse(String plugin, AsyncWatcher r) {
-		responses.put(plugin, r);
+	@EventListener(ApplicationReadyEvent.class)
+	public void init() {
+		if (tags.isEmpty()) return;
+		taskScheduler.schedule(() -> configs.root().getScriptSelectors()
+				.stream()
+				.map(QualifiedTag::tagOriginSelector)
+				.map(s -> s.origin)
+				.forEach(this::backfill),
+			Instant.now().plusMillis(1000L));
 	}
 
 	/**
-	 * The tracking query the plugin tag but not the protected version.
+	 * The tracking query for uncompleted Refs, or Refs which may be completed
+	 * by a response Plugin.
 	 */
 	String trackingQuery() {
-		var plugins = new ArrayList<>(Arrays.asList(tags.keySet().stream().map(p -> p + ":!+" + p).toArray(String[]::new)));
-		plugins.addAll(responses.keySet());
-		return String.join("|", plugins);
+		if (tags.isEmpty()) return null;
+		return "!+plugin/error:(" + configs.root().getScriptSelectors().stream()
+			.map(s -> isBlank(s) ? "@" : s) // Blank selector is the default origin
+			.collect(joining("|")) + ")";
 	}
 
 	@ServiceActivator(inputChannel = "refRxChannel")
 	public void handleRefUpdate(Message<RefDto> message) {
-		var root = configs.root();
-		if (root.getAsyncOrigins() == null) return;
 		var ud = message.getPayload();
-		if (ud.getTags() == null) return;
-		if (!root.getAsyncOrigins().contains(origin(ud.getOrigin()))) return;
-		tags.forEach((k, v) -> {
-			if (!ud.getTags().contains(k)) return;
-			if (v instanceof AsyncRunner r) {
-				taggingService.create(ud.getUrl(), ud.getOrigin(), r.signature());
-			}
-			logger.debug("Async Tag ({}): {} {}", k, ud.getUrl(), ud.getOrigin());
-			try {
-				v.run(fetch(ud));
-			} catch (NotFoundException e) {
-				logger.debug("Plugin not installed {} ", e.getMessage());
-			} catch (Exception e) {
-				logger.error("Error in async tag {} ", k, e);
-			}
-		});
-		responses.forEach((k, v) -> {
-			if (!ud.getTags().contains(k)) return;
-			if (v instanceof AsyncRunner r) {
-				var ref = refRepository.findOneByUrlAndOrigin(ud.getUrl(), ud.getOrigin())
-					.orElse(null);
-				if (ref != null && ref.hasPluginResponse(r.signature())) return;
-			}
-			logger.debug("Async Response Tag ({}): {} {}", k, ud.getUrl(), ud.getOrigin());
-			try {
-				v.run(fetch(ud));
-			} catch (NotFoundException e) {
-				logger.debug("Plugin not installed {} ", e.getMessage());
-			} catch (Exception e) {
-				logger.error("Error in async tag response {} ", k, e);
-			}
-		});
-	}
-
-	private Ref fetch(RefDto ud) {
-		return this.refRepository.findOneByUrlAndOrigin(ud.getUrl(), origin(ud.getOrigin()))
-			.orElseThrow(() -> new NotFoundException("Async"));
-	}
-
-	private void backfill(String origin) {
-		Map<String, Instant> lastModified = new HashMap<>();
-		while (true) {
-			var maybeRef = refRepository.findAll(RefFilter.builder()
-				.origin(origin)
-				.query(trackingQuery())
-				.modifiedAfter(lastModified.getOrDefault(origin, Instant.now().minus(1, ChronoUnit.DAYS)))
-				.build().spec(), PageRequest.of(0, 1, by(Ref_.MODIFIED)));
-			if (maybeRef.isEmpty()) return;
-			var ref = maybeRef.getContent().get(0);
-			lastModified.put(origin, ref.getModified());
-			tags.forEach((k, v) -> {
-				if (!ref.getTags().contains(k)) return;
-				if (v instanceof AsyncRunner r) {
-					taggingService.create(ref.getUrl(), ref.getOrigin(), r.signature());
-				}
-				try {
-					v.run(ref);
-				} catch (NotFoundException e) {
-					logger.debug("Plugin not installed {} ", e.getMessage());
-				} catch (Exception e) {
-					logger.error("Error in async tag {} ", k, e);
-				}
+		var origin = ud.getOrigin();
+		try {
+			if (tags.isEmpty()) throw new RuntimeException();
+			if (isEmpty(configs.root().getScriptSelectors())) throw new RuntimeException();
+			if (ud.getTags() == null) throw new RuntimeException();
+			if (hasMatchingTag(ud, "+plugin/error")) throw new RuntimeException();
+			tags.forEach((tag, v) -> {
+				logger.trace("{} Checking for Async Tag ({} {}): {} Tags: {} Whitelisted: {}", origin, tag, configs.root().script(tag, ud) ? "☑️" : "🚩️", ud.getUrl(), ud.getTags(), configs.root().getScriptSelectors());
+				if (!hasMatchingTag(ud, tag)) return;
+				if (!configs.root().script(tag, ud)) return;
+				if (isNotBlank(v.signature()) && hasPluginResponse(ud, v.signature())) return;
+				logger.debug("{} Async Tag ({}): {}", origin, tag, ud.getUrl());
+				refs.compute(getKey(ud), (u, existing) -> {
+					if (existing != null && !existing.isDone()) {
+						logger.debug("{} Async tag trying to run before finishing {} ", origin, tag);
+						return existing;
+					}
+					return scriptExecutorFactory.run(tag, origin, ud.getUrl(), () -> {
+						try {
+							v.run(fetch(ud));
+						} catch (NotFoundException e) {
+							logger.debug("{} Plugin not installed {} ", origin, getMessage(e));
+						} catch (Exception e) {
+							logger.error("{} Error in async tag {} ", origin, tag, e);
+						}
+					});
+				});
 			});
-			responses.forEach((k, v) -> {
-				if (!ref.getTags().contains(k)) return;
-				if (v instanceof AsyncRunner r) {
-					if (ref.hasPluginResponse(r.signature())) return;
-				}
-				try {
-					v.run(ref);
-				} catch (NotFoundException e) {
-					logger.debug("Plugin not installed {} ", e.getMessage());
-				} catch (Exception e) {
-					logger.error("Error in async tag response {} ", k, e);
-				}
+		} catch (Exception e) {
+			refs.computeIfPresent(getKey(ud), (k, existing) -> {
+				if (existing.isDone()) return null;
+				logger.info("{} Cancelled run {}: {}", origin, ud.getTitle(), ud.getUrl());
+				existing.cancel(true);
+				return null;
 			});
 		}
 	}
 
-	public interface AsyncWatcher {
-		void run(Ref ref) throws Exception;
+	private Ref fetch(RefDto ud) {
+		return refRepository.findOneByUrlAndOrigin(ud.getUrl(), origin(ud.getOrigin()))
+			.orElseThrow(() -> new NotFoundException("Async"));
 	}
 
-	public interface AsyncRunner extends AsyncWatcher {
-		String signature();
+	private void backfill(String origin) {
+		Instant lastModified = null;
+		while (true) {
+			var maybeRef = refRepository.findAll(RefFilter.builder()
+				.origin(origin)
+				.query(trackingQuery())
+				.modifiedAfter(lastModified != null ? lastModified : Instant.now().minus(1, ChronoUnit.DAYS))
+				.build().spec(), PageRequest.of(0, 1, by(Ref_.MODIFIED)));
+			if (maybeRef.isEmpty()) return;
+			var ref = maybeRef.getContent().getFirst();
+			lastModified = ref.getModified();
+			tags.forEach((tag, v) -> {
+				if (!v.backfill()) return;
+				if (!configs.root().script(tag, ref)) return;
+				if (!hasMatchingTag(ref, tag)) return;
+				if (isNotBlank(v.signature()) && ref.hasPluginResponse(v.signature())) return;
+				refs.compute(getKey(ref), (u, existing) -> {
+					if (existing != null && !existing.isDone()) {
+						logger.debug("{} Async tag trying to run before finishing {} ", origin, tag);
+						return existing;
+					}
+					return scriptExecutorFactory.run(tag, origin, ref.getUrl(), () -> {
+						try {
+							v.run(ref);
+						} catch (NotFoundException e) {
+							logger.debug("{} Plugin not installed {} ", ref.getOrigin(), getMessage(e));
+						} catch (Exception e) {
+							logger.error("{} Error in async tag {} ", ref.getOrigin(), tag, e);
+						}
+					});
+				});
+			});
+		}
+	}
+
+	private String getKey(HasTags ref) {
+		return ref.getOrigin() + ":" + ref.getUrl();
+	}
+
+	public interface AsyncRunner {
+		void run(Ref ref) throws Exception;
+		/**
+		 * Mark this Ref as completed with this signature on the Ref itself
+		 * or as a Plugin response.
+		 */
+		default String signature() {
+			return null;
+		}
+		/**
+		 * Check for uncompleted Refs on server restart.
+		 */
+		default boolean backfill() {
+			return true;
+		}
 	}
 }

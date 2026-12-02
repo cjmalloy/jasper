@@ -4,6 +4,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.annotation.Counted;
 import io.micrometer.core.annotation.Timed;
+import jakarta.persistence.EntityManager;
+import jasper.component.Storage.Zipped;
 import jasper.config.Props;
 import jasper.domain.Ext;
 import jasper.domain.Plugin;
@@ -11,6 +13,9 @@ import jasper.domain.Ref;
 import jasper.domain.Template;
 import jasper.domain.User;
 import jasper.domain.proj.Cursor;
+import jasper.domain.proj.RefView;
+import jasper.domain.proj.Tag;
+import jasper.repository.BackfillRepository;
 import jasper.repository.ExtRepository;
 import jasper.repository.PluginRepository;
 import jasper.repository.RefRepository;
@@ -22,7 +27,6 @@ import jasper.util.JsonArrayStreamDataSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.annotation.Profile;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
@@ -31,20 +35,21 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StreamUtils;
 
-import javax.persistence.EntityManager;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
-import static jasper.domain.proj.HasOrigin.formatOrigin;
-import static jasper.domain.proj.HasOrigin.isSubOrigin;
+import static jasper.component.FileCache.CACHE;
+import static jasper.component.Replicator.isDeletorTag;
+import static jasper.domain.proj.Tag.matchesTag;
 
-@Profile("storage")
 @Component
 public class Backup {
 	private final Logger logger = LoggerFactory.getLogger(Backup.class);
@@ -52,57 +57,81 @@ public class Backup {
 
 	@Autowired
 	Props props;
+
 	@Autowired
 	RefRepository refRepository;
+
+	@Autowired
+	BackfillRepository backfillRepository;
+
 	@Autowired
 	ExtRepository extRepository;
+
 	@Autowired
 	UserRepository userRepository;
+
 	@Autowired
 	PluginRepository pluginRepository;
+
 	@Autowired
 	TemplateRepository templateRepository;
+
 	@Autowired
 	ObjectMapper objectMapper;
+
 	@Autowired
 	EntityManager entityManager;
+
 	@Autowired
 	PlatformTransactionManager transactionManager;
+
 	@Autowired
-	Storage storage;
+	Optional<Storage> storage;
+
+	@Autowired
+	ConfigCache configs;
+
+	public record BackupStream(InputStream inputStream, long size) {}
 
 	@Async
 	@Transactional(readOnly = true)
 	@Counted(value = "jasper.backup")
 	public void createBackup(String origin, String id, BackupOptionsDto options) throws IOException {
+		if (storage.isEmpty()) {
+			logger.error("{} Backup create failed: No storage present.", origin);
+			return;
+		}
 		var start = Instant.now();
-		logger.info("Creating Backup");
-		try (var zipped = storage.zipAt(origin, BACKUPS, id + ".zip")) {
+		logger.info("{} Creating Backup", origin);
+		try (var zipped = storage.get().zipAt(origin, BACKUPS, id + ".zip")) {
 			if (options.isRef()) {
-				backupRepo(refRepository, origin, options.getNewerThan(), zipped.out("/ref.json"), false);
+				backupRepo(refRepository, origin, options.getNewerThan(), options.isTombstones(), zipped.out("ref.json"), false);
 			}
 			if (options.isExt()) {
-				backupRepo(extRepository, origin, options.getNewerThan(), zipped.out("/ext.json"));
+				backupRepo(extRepository, origin, options.getNewerThan(), options.isTombstones(), zipped.out("ext.json"));
 			}
 			if (options.isUser()) {
-				backupRepo(userRepository, origin, options.getNewerThan(), zipped.out("/user.json"));
+				backupRepo(userRepository, origin, options.getNewerThan(), options.isTombstones(), zipped.out("user.json"));
 			}
 			if (options.isPlugin()) {
-				backupRepo(pluginRepository, origin, options.getNewerThan(), zipped.out("/plugin.json"));
+				backupRepo(pluginRepository, origin, options.getNewerThan(), options.isTombstones(), zipped.out("plugin.json"));
 			}
 			if (options.isTemplate()) {
-				backupRepo(templateRepository, origin, options.getNewerThan(), zipped.out("/template.json"));
+				backupRepo(templateRepository, origin, options.getNewerThan(), options.isTombstones(), zipped.out("template.json"));
 			}
+			if (options.isCache()) {
+				backupCache(origin, options.getNewerThan(), zipped);
+			}
+			zipped.commit();
 		}
-		logger.info("Finished Backup");
-		logger.info("Backup Duration {}", Duration.between(start, Instant.now()));
+		logger.info("{} Finished Backup in {}", origin, Duration.between(start, Instant.now()));
 	}
 
-	private void backupRepo(StreamMixin<?> repo, String origin, Instant newerThan, OutputStream out) throws IOException {
-		backupRepo(repo, origin, newerThan, out, true);
+	void backupRepo(StreamMixin<?> repo, String origin, Instant newerThan, boolean tombstones, OutputStream out) throws IOException {
+		backupRepo(repo, origin, newerThan, tombstones, out, true);
 	}
 
-	private void backupRepo(StreamMixin<?> repo, String origin, Instant newerThan, OutputStream out, boolean evict) throws IOException {
+	void backupRepo(StreamMixin<?> repo, String origin, Instant newerThan, boolean tombstones, OutputStream out, boolean evict) throws IOException {
 		try (out) {
 			var firstElementProcessed = new AtomicBoolean(false);
 			var buf = new StringBuilder();
@@ -115,6 +144,10 @@ public class Backup {
 				stream = repo.streamAllByOriginOrderByModifiedDesc(origin);
 			}
 			stream.forEach(entity -> {
+				if (!tombstones && isTombstone(entity)) {
+					if (evict) entityManager.detach(entity);
+					return;
+				}
 				try {
 					if (firstElementProcessed.getAndSet(true)) {
 						buf.append(",\n");
@@ -139,65 +172,130 @@ public class Backup {
 		}
 	}
 
+	static boolean isTombstone(Object entity) {
+		if (entity instanceof Tag tag) return tag.getTag() != null && isDeletorTag(tag.getTag());
+		if (entity instanceof Ref ref) return ref.hasTag("plugin/delete");
+		if (entity instanceof RefView ref) return ref.getTags() != null && ref.getTags().stream().anyMatch(t -> matchesTag("plugin/delete", t));
+		return false;
+	}
+
+	void backupCache(String origin, Instant newerThan, Zipped backup) {
+		try {
+			storage.get().backup(origin, CACHE, backup, newerThan);
+		} catch (IOException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
 	@Timed(value = "jasper.backup", histogram = true)
-	public byte[] get(String origin, String id) {
-		return storage.get(origin, BACKUPS, id + ".zip");
+	public BackupStream get(String origin, String id) {
+		if (storage.isEmpty()) {
+			logger.error("Backup get failed: No storage present.");
+			return null;
+		}
+		return new BackupStream(
+			storage.get().stream(origin, BACKUPS, id + ".zip"),
+			storage.get().size(origin, BACKUPS, id + ".zip")
+		);
 	}
 
 	public boolean exists(String origin, String id) {
-		return storage.exists(origin, BACKUPS, id + ".zip");
+		if (storage.isEmpty()) {
+			logger.error("Backup exist check failed: No storage present.");
+			return false;
+		}
+		return storage.get().exists(origin, BACKUPS, id + ".zip");
 	}
 
-	public List<String> listBackups(String origin) {
-		return storage.listStorage(origin, BACKUPS).stream()
-			.filter(n -> n.endsWith(".zip")).toList();
+	public List<Storage.StorageRef> listBackups(String origin) {
+		if (storage.isEmpty()) {
+			logger.error("Backup list failed: No storage present.");
+			return null;
+		}
+		return storage.get().listStorage(origin, BACKUPS).stream()
+			.filter(n -> n.id().endsWith(".zip")).toList();
 	}
 
 	@Async
 	@Counted(value = "jasper.backup")
 	public void restore(String origin, String id, BackupOptionsDto options) {
+		if (storage.isEmpty()) {
+			logger.error("{} Backup restore failed: No storage present.", origin);
+			return;
+		}
 		var start = Instant.now();
-		logger.info("Restoring Backup");
-		try (var zipped = storage.streamZip(origin, BACKUPS, id + ".zip")) {
+		logger.info("{} Restoring Backup", origin);
+		var tombstones = options != null && options.isTombstones();
+		try (var zipped = storage.get().streamZip(origin, BACKUPS, id + ".zip")) {
 			if (options == null || options.isRef()) {
-				restoreRepo(refRepository, origin, zipped.in("/ref.json"), Ref.class);
+				restoreRepo(refRepository, origin, zipped.list("ref.*\\.json"), Ref.class, tombstones);
 			}
 			if (options == null || options.isExt()) {
-				restoreRepo(extRepository, origin, zipped.in("/ext.json"), Ext.class);
+				restoreRepo(extRepository, origin, zipped.list("ext.*\\.json"), Ext.class, tombstones);
 			}
 			if (options == null || options.isUser()) {
-				restoreRepo(userRepository, origin, zipped.in("/user.json"), User.class);
+				restoreRepo(userRepository, origin, zipped.list("user.*\\.json"), User.class, tombstones);
 			}
 			if (options == null || options.isPlugin()) {
-				restoreRepo(pluginRepository, origin, zipped.in("/plugin.json"), Plugin.class);
+				restoreRepo(pluginRepository, origin, zipped.list("plugin.*\\.json"), Plugin.class, tombstones);
 			}
 			if (options == null || options.isTemplate()) {
-				restoreRepo(templateRepository, origin, zipped.in("/template.json"), Template.class);
+				restoreRepo(templateRepository, origin, zipped.list("template.*\\.json"), Template.class, tombstones);
+			}
+			if (options == null || options.isCache()) {
+				restoreCache(origin, zipped);
 			}
 		} catch (IOException e) {
 			throw new RuntimeException(e);
+		} finally {
+			clearCaches(origin, options);
 		}
-		logger.info("Finished Restore");
-		logger.info("Restore Duration {}", Duration.between(start, Instant.now()));
+		logger.info("{} Finished Restore in {}", origin, Duration.between(start, Instant.now()));
 	}
 
-	private <T extends Cursor> void restoreRepo(JpaRepository<T, ?> repo, String origin, InputStream file, Class<T> type) {
+	private void clearCaches(String origin, BackupOptionsDto options) {
+		if (options == null || options.isRef()) configs.clearConfigCache();
+		if (options == null || options.isUser()) configs.clearUserCache(origin);
+		if (options == null || options.isPlugin()) configs.clearPluginCache(origin);
+		if (options == null || options.isTemplate()) configs.clearTemplateCache(origin);
+		logger.info("{} Cleared caches after restore", origin);
+	}
+
+	<T extends Cursor> void restoreRepo(JpaRepository<T, ?> repo, String origin, Iterator<InputStream> files, Class<T> type) {
+		restoreRepo(repo, origin, files, type, false);
+	}
+
+	<T extends Cursor> void restoreRepo(JpaRepository<T, ?> repo, String origin, Iterator<InputStream> files, Class<T> type, boolean tombstones) {
+		files.forEachRemaining(file -> {
+			restoreRepo(repo, origin, file, type, tombstones);
+		});
+    }
+
+	<T extends Cursor> void restoreRepo(JpaRepository<T, ?> repo, String origin, InputStream file, Class<T> type) {
+		restoreRepo(repo, origin, file, type, false);
+	}
+
+	<T extends Cursor> void restoreRepo(JpaRepository<T, ?> repo, String origin, InputStream file, Class<T> type, boolean tombstones) {
 		if (file == null) return; // Silently ignore missing files
-		AtomicBoolean done = new AtomicBoolean(false);
+		var done = new AtomicBoolean(false);
 		var it = new JsonArrayStreamDataSupplier<>(file, type, objectMapper);
 		int count = 0;
 		try {
 			while (!done.get()) {
+				if (count > 0) logger.info("{} {} {} restored...", origin, type.getSimpleName(), count * props.getRestoreBatchSize());
+				var lastBatchCount = count * props.getRestoreBatchSize();
 				TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
 				transactionTemplate.execute(status -> {
-					for (var i = 0; i < this.props.getRestoreBatchSize(); i++) {
+					for (var i = 0; i < props.getRestoreBatchSize(); i++) {
 						if (!it.hasNext()) {
 							done.set(true);
-							break;
+							logger.info("{} {} {} restored...", origin, type.getSimpleName(), lastBatchCount + i);
+							return null;
 						}
 						var t = it.next();
+						if (!tombstones && isTombstone(t)) continue;
 						try {
-							if (!isSubOrigin(origin, t.getOrigin())) t.setOrigin(origin);
+							t.setOrigin(origin);
 							repo.save(t);
 						} catch (Exception e) {
 							try {
@@ -210,16 +308,27 @@ public class Backup {
 					return null;
 				});
 				count++;
-				logger.info("{} {} {} restored...", origin, type.getSimpleName(), count * this.props.getRestoreBatchSize());
 			}
 		} catch (Exception e) {
 			logger.error("Failed to restore", e);
 		}
     }
 
+	private void restoreCache(String origin, Zipped backup) {
+		try {
+			storage.get().restore(origin, CACHE, backup);
+		} catch (IOException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
 	@Timed(value = "jasper.backup", histogram = true)
 	public void store(String origin, String id, InputStream zipFile) throws IOException {
-		storage.storeAt(origin, BACKUPS, id+ ".zip", zipFile);
+		if (storage.isEmpty()) {
+			logger.error("Backup store failed: No storage present.");
+			return;
+		}
+		storage.get().storeAt(origin, BACKUPS, id+ ".zip", zipFile);
 	}
 
 	/**
@@ -228,22 +337,25 @@ public class Backup {
 	 */
 	@Async
 	@Counted(value = "jasper.backup")
-	public void backfill(String origin) {
+	public void regen(String origin) {
 		var start = Instant.now();
-		logger.info("{} Starting Backfill", formatOrigin(origin));
+		logger.info("{} Starting Backfill", origin);
 		refRepository.dropMetadata(origin);
-		logger.info("{} Cleared old metadata", formatOrigin(origin));
+		logger.info("{} Cleared old metadata", origin);
 		int count = 0;
-		while (props.getBackfillBatchSize() == refRepository.backfillMetadata(origin, props.getBackfillBatchSize())) {
+		while (props.getBackfillBatchSize() == backfillRepository.backfillMetadata(origin, props.getBackfillBatchSize())) {
 			count += props.getBackfillBatchSize();
-			logger.info("{} Generating metadata... {} done", formatOrigin(origin), count);
+			logger.info("{} Generating metadata... {} done", origin, count);
 		}
-		logger.info("{} Finished Backfill", formatOrigin(origin));
-		logger.info("{} Backfill Duration {}", formatOrigin(origin), Duration.between(start, Instant.now()));
+		logger.info("{} Finished Backfill in {}", origin, Duration.between(start, Instant.now()));
 	}
 
 	@Timed(value = "jasper.backup", histogram = true)
 	public void delete(String origin, String id) throws IOException {
-		storage.delete(origin, BACKUPS, id + ".zip");
+		if (storage.isEmpty()) {
+			logger.error("Backup delete failed: No storage present.");
+			return;
+		}
+		storage.get().delete(origin, BACKUPS, id + ".zip");
 	}
 }

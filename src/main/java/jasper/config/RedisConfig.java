@@ -10,29 +10,24 @@ import jasper.service.dto.UserDto;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration;
+import org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Profile;
-import org.springframework.core.task.TaskExecutor;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.springframework.integration.channel.DirectChannel;
-import org.springframework.integration.channel.ExecutorChannel;
 import org.springframework.integration.dsl.IntegrationFlow;
-import org.springframework.integration.dsl.IntegrationFlows;
 import org.springframework.integration.handler.AbstractMessageHandler;
-import org.springframework.integration.util.CallerBlocksPolicy;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.support.MessageBuilder;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 
 import static jasper.component.Messages.originHeaders;
 import static jasper.component.Messages.refHeaders;
@@ -44,14 +39,10 @@ import static java.util.Arrays.copyOfRange;
 import static org.springframework.data.redis.listener.PatternTopic.of;
 
 @Profile("redis")
-@Import(RedisAutoConfiguration.class)
+@Import(DataRedisAutoConfiguration.class)
 @Configuration
 public class RedisConfig {
 	private static final Logger logger = LoggerFactory.getLogger(RedisConfig.class);
-
-	@Qualifier("integration")
-	@Autowired
-	TaskExecutor taskExecutor;
 
 	@Autowired
 	ObjectMapper objectMapper;
@@ -147,33 +138,19 @@ public class RedisConfig {
 		return new DirectChannel();
 	}
 
-	@Bean("integration")
-	public TaskExecutor taskExecutor() {
-		var executor = new ThreadPoolTaskExecutor();
-		executor.setThreadNamePrefix("int-");
-		executor.setCorePoolSize(4);
-		executor.setMaxPoolSize(10);
-		executor.setQueueCapacity(4);
-		executor.setWaitForTasksToCompleteOnShutdown(true);
-		executor.setAwaitTerminationSeconds(60);
-		executor.setRejectedExecutionHandler(new CallerBlocksPolicy(60_000));
-		executor.initialize();
-		return executor;
-	}
-
 	@Bean
 	public IntegrationFlow redisPublishCursorFlow() {
-		return IntegrationFlows
+		return IntegrationFlow
 			.from(cursorTxChannel)
-			.handle(new CustomPublishingMessageHandler<String>() {
+			.handle(new CustomPublishingMessageHandler<Instant>() {
 				@Override
-				protected String getTopic(Message<String> message) {
+				protected String getTopic(Message<Instant> message) {
 					return "cursor/" + formatOrigin(message.getHeaders().get("origin"));
 				}
 
 				@Override
-				protected byte[] getMessage(Message<String> message) {
-					return message.getPayload().getBytes();
+				protected byte[] getMessage(Message<Instant> message) {
+					return message.getPayload().toString().getBytes();
 				}
 			})
 			.get();
@@ -181,8 +158,8 @@ public class RedisConfig {
 
 	@Bean
 	public IntegrationFlow redisSubscribeCursorFlow() {
-		return IntegrationFlows.from(cursorRedisChannel())
-			.channel(new ExecutorChannel(taskExecutor))
+		return IntegrationFlow
+			.from(cursorRedisChannel())
 			.channel(cursorRxChannel)
 			.get();
 	}
@@ -192,7 +169,7 @@ public class RedisConfig {
 		var container = new RedisMessageListenerContainer();
 		container.setConnectionFactory(redisConnectionFactory);
 		container.addMessageListener((message, pattern) -> {
-			var cursor = new String(message.getBody());
+			var cursor = Instant.parse(new String(message.getBody()));
 			var parts = new String(message.getChannel(), StandardCharsets.UTF_8).split("/");
 			var origin = parts[1];
 			cursorRedisChannel().send(MessageBuilder.createMessage(cursor, originHeaders(origin)));
@@ -202,7 +179,7 @@ public class RedisConfig {
 
 	@Bean
 	public IntegrationFlow redisPublishRefFlow() {
-		return IntegrationFlows
+		return IntegrationFlow
 			.from(refTxChannel)
 			.handle(new CustomPublishingMessageHandler<RefDto>() {
 				@Override
@@ -225,8 +202,8 @@ public class RedisConfig {
 
 	@Bean
 	public IntegrationFlow redisSubscribeRefFlow() {
-		return IntegrationFlows.from(refRedisChannel())
-			.channel(new ExecutorChannel(taskExecutor))
+		return IntegrationFlow
+			.from(refRedisChannel())
 			.channel(refRxChannel)
 			.get();
 	}
@@ -250,7 +227,7 @@ public class RedisConfig {
 
 	@Bean
 	public IntegrationFlow redisPublishTagFlow() {
-		return IntegrationFlows
+		return IntegrationFlow
 			.from(tagTxChannel)
 			.handle(new CustomPublishingMessageHandler<String>() {
 				@Override
@@ -268,8 +245,8 @@ public class RedisConfig {
 
 	@Bean
 	public IntegrationFlow redisSubscribeTagFlow() {
-		return IntegrationFlows.from(tagRedisChannel())
-			.channel(new ExecutorChannel(taskExecutor))
+		return IntegrationFlow
+			.from(tagRedisChannel())
 			.channel(tagRxChannel)
 			.get();
 	}
@@ -279,17 +256,18 @@ public class RedisConfig {
 		var container = new RedisMessageListenerContainer();
 		container.setConnectionFactory(redisConnectionFactory);
 		container.addMessageListener((message, pattern) -> {
+			var fullTag = new String(message.getBody(), StandardCharsets.UTF_8);
 			var parts = new String(message.getChannel(), StandardCharsets.UTF_8).split("/");
 			var origin = parts[1];
 			var tag = String.join("/", copyOfRange(parts, 2, parts.length));
-			tagRedisChannel().send(MessageBuilder.createMessage(tag, tagHeaders(origin, tag)));
+			tagRedisChannel().send(MessageBuilder.createMessage(fullTag, tagHeaders(origin, tag)));
 		}, of("tag/*"));
 		return container;
 	}
 
 	@Bean
 	public IntegrationFlow redisPublishResponseFlow() {
-		return IntegrationFlows
+		return IntegrationFlow
 			.from(responseTxChannel)
 			.handle(new CustomPublishingMessageHandler<String>() {
 				@Override
@@ -307,8 +285,8 @@ public class RedisConfig {
 
 	@Bean
 	public IntegrationFlow redisSubscribeResponseFlow() {
-		return IntegrationFlows.from(responseRedisChannel())
-			.channel(new ExecutorChannel(taskExecutor))
+		return IntegrationFlow
+			.from(responseRedisChannel())
 			.channel(responseRxChannel)
 			.get();
 	}
@@ -321,7 +299,7 @@ public class RedisConfig {
 			var response = new String(message.getBody(), StandardCharsets.UTF_8);
 			var parts = new String(message.getChannel(), StandardCharsets.UTF_8).split("/");
 			var origin = parts[1];
-			var source = parts[2];
+			var source = String.join("/", copyOfRange(parts, 2, parts.length));
 			responseRedisChannel().send(MessageBuilder.createMessage(response, responseHeaders(origin, source)));
 		}, of("response/*"));
 		return container;
@@ -329,7 +307,7 @@ public class RedisConfig {
 
 	@Bean
 	public IntegrationFlow redisPublishUserFlow() {
-		return IntegrationFlows
+		return IntegrationFlow
 			.from(userTxChannel)
 			.handle(new CustomPublishingMessageHandler<UserDto>() {
 				@Override
@@ -352,8 +330,8 @@ public class RedisConfig {
 
 	@Bean
 	public IntegrationFlow redisSubscribeUserFlow() {
-		return IntegrationFlows.from(userRedisChannel())
-			.channel(new ExecutorChannel(taskExecutor))
+		return IntegrationFlow
+			.from(userRedisChannel())
 			.channel(userRxChannel)
 			.get();
 	}
@@ -378,7 +356,7 @@ public class RedisConfig {
 
 	@Bean
 	public IntegrationFlow redisPublishExtFlow() {
-		return IntegrationFlows
+		return IntegrationFlow
 			.from(extTxChannel)
 			.handle(new CustomPublishingMessageHandler<ExtDto>() {
 				@Override
@@ -401,8 +379,8 @@ public class RedisConfig {
 
 	@Bean
 	public IntegrationFlow redisSubscribeExtFlow() {
-		return IntegrationFlows.from(extRedisChannel())
-			.channel(new ExecutorChannel(taskExecutor))
+		return IntegrationFlow
+			.from(extRedisChannel())
 			.channel(extRxChannel)
 			.get();
 	}
@@ -427,7 +405,7 @@ public class RedisConfig {
 
 	@Bean
 	public IntegrationFlow redisPublishPluginFlow() {
-		return IntegrationFlows
+		return IntegrationFlow
 			.from(pluginTxChannel)
 			.handle(new CustomPublishingMessageHandler<PluginDto>() {
 				@Override
@@ -450,8 +428,8 @@ public class RedisConfig {
 
 	@Bean
 	public IntegrationFlow redisSubscribePluginFlow() {
-		return IntegrationFlows.from(pluginRedisChannel())
-			.channel(new ExecutorChannel(taskExecutor))
+		return IntegrationFlow
+			.from(pluginRedisChannel())
 			.channel(pluginRxChannel)
 			.get();
 	}
@@ -476,7 +454,7 @@ public class RedisConfig {
 
 	@Bean
 	public IntegrationFlow redisPublishTemplateFlow() {
-		return IntegrationFlows
+		return IntegrationFlow
 			.from(templateTxChannel)
 			.handle(new CustomPublishingMessageHandler<TemplateDto>() {
 				@Override
@@ -499,8 +477,8 @@ public class RedisConfig {
 
 	@Bean
 	public IntegrationFlow redisSubscribeTemplateFlow() {
-		return IntegrationFlows.from(templateRedisChannel())
-			.channel(new ExecutorChannel(taskExecutor))
+		return IntegrationFlow
+			.from(templateRedisChannel())
 			.channel(templateRxChannel)
 			.get();
 	}
@@ -528,10 +506,10 @@ public class RedisConfig {
 		private final RedisTemplate<?, ?> template;
 
 		public CustomPublishingMessageHandler() {
-			this.template = new RedisTemplate<>();
-			this.template.setConnectionFactory(redisConnectionFactory);
-			this.template.setEnableDefaultSerializer(false);
-			this.template.afterPropertiesSet();
+			template = new RedisTemplate<>();
+			template.setConnectionFactory(redisConnectionFactory);
+			template.setEnableDefaultSerializer(false);
+			template.afterPropertiesSet();
 		}
 
 		@Override
@@ -542,7 +520,7 @@ public class RedisConfig {
 		@Override
 		@SuppressWarnings("unchecked")
 		protected void handleMessageInternal(Message<?> message) {
-			this.template.convertAndSend(getTopic((Message<T>) message), getMessage((Message<T>) message));
+			template.convertAndSend(getTopic((Message<T>) message), getMessage((Message<T>) message));
 		}
 
 		protected abstract String getTopic(Message<T> message);

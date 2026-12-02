@@ -1,30 +1,36 @@
 package jasper.component;
 
 import io.micrometer.core.annotation.Timed;
+import jakarta.persistence.EntityExistsException;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceException;
+import jakarta.persistence.RollbackException;
 import jasper.config.Props;
 import jasper.domain.Ext;
 import jasper.errors.AlreadyExistsException;
 import jasper.errors.DuplicateModifiedDateException;
+import jasper.errors.InvalidPushException;
 import jasper.errors.ModifiedException;
+import jasper.errors.NotFoundException;
 import jasper.repository.ExtRepository;
-import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import javax.persistence.EntityExistsException;
-import javax.persistence.EntityManager;
-import javax.persistence.PersistenceException;
 import java.time.Clock;
 import java.time.Instant;
 
 import static jasper.component.Replicator.deletedTag;
 import static jasper.component.Replicator.deletorTag;
 import static jasper.component.Replicator.isDeletorTag;
+import static jasper.util.DbConstraint.isPkViolation;
+import static jasper.util.DbConstraint.isUniqueModifiedOriginViolation;
 
 @Component
 public class IngestExt {
@@ -52,36 +58,40 @@ public class IngestExt {
 	Clock ensureUniqueModifiedClock = Clock.systemUTC();
 
 	@Timed(value = "jasper.ext", histogram = true)
-	public void create(Ext ext, boolean force) {
+	public void create(Ext ext) {
 		if (isDeletorTag(ext.getTag())) {
-			if (extRepository.existsByQualifiedTag(deletedTag(ext.getTag()) + ext.getOrigin())) throw new AlreadyExistsException();
+			if (extRepository.existsByQualifiedTag(deletedTag(ext.getQualifiedTag()))) throw new AlreadyExistsException();
+			if (existingTombstone(ext)) return;
 		} else {
-			delete(deletorTag(ext.getTag()) + ext.getOrigin());
+			delete(deletorTag(ext.getQualifiedTag()));
 		}
-		validate.ext(ext, force);
-		ensureCreateUniqueModified(ext);
+		validate.ext(ext.getOrigin(), ext);
+		try {
+			ensureCreateUniqueModified(ext);
+		} catch (AlreadyExistsException e) {
+			// Tombstone created concurrently
+			if (isDeletorTag(ext.getTag()) && existingTombstone(ext)) return;
+			throw e;
+		}
 		messages.updateExt(ext);
 	}
 
 	@Timed(value = "jasper.ext", histogram = true)
-	public void update(Ext ext, boolean force) {
-		validate.ext(ext, force);
+	public void update(Ext ext) {
+		if (!extRepository.existsByQualifiedTag(ext.getQualifiedTag())) throw new NotFoundException("Ext");
+		validate.ext(ext.getOrigin(), ext);
 		ensureUpdateUniqueModified(ext);
 		messages.updateExt(ext);
 	}
 
 	@Timed(value = "jasper.ext", histogram = true)
-	public void push(Ext ext) {
-		validate.ext(ext, true);
-		try {
-			extRepository.save(ext);
-		} catch (DataIntegrityViolationException e) {
-			throw new DuplicateModifiedDateException();
-		}
+	public void push(String rootOrigin, Ext ext, boolean validation, boolean stripInvalidTemplates) {
+		if (validation) validate.ext(rootOrigin, ext, stripInvalidTemplates);
+		pushUniqueModified(ext);
 		if (isDeletorTag(ext.getTag())) {
-			delete(deletedTag(ext.getTag()) + ext.getOrigin());
+			delete(deletedTag(ext.getQualifiedTag()));
 		} else {
-			delete(deletorTag(ext.getTag()) + ext.getOrigin());
+			delete(deletorTag(ext.getQualifiedTag()));
 		}
 		messages.updateExt(ext);
 	}
@@ -89,6 +99,12 @@ public class IngestExt {
 	@Timed(value = "jasper.ext", histogram = true)
 	public void delete(String qualifiedTag) {
 		extRepository.deleteByQualifiedTag(qualifiedTag);
+	}
+
+	private boolean existingTombstone(Ext ext) {
+		var existing = extRepository.findOneByQualifiedTag(ext.getQualifiedTag());
+		existing.ifPresent(e -> ext.setModified(e.getModified()));
+		return existing.isPresent();
 	}
 
 	void ensureCreateUniqueModified(Ext ext) {
@@ -104,14 +120,12 @@ public class IngestExt {
 					return null;
 				});
 				break;
-			} catch (DataIntegrityViolationException | PersistenceException e) {
+			} catch (DataIntegrityViolationException | PersistenceException | JpaSystemException e) {
 				if (e instanceof EntityExistsException) throw new AlreadyExistsException();
-				if (e.getCause() instanceof ConstraintViolationException c) {
-					if ("ext_pkey".equals(c.getConstraintName())) throw new AlreadyExistsException();
-					if ("ext_modified_origin_key".equals(c.getConstraintName())) {
-						if (count > props.getIngestMaxRetry()) throw new DuplicateModifiedDateException();
-						continue;
-					}
+				if (isPkViolation(e, "ext")) throw new AlreadyExistsException();
+				if (isUniqueModifiedOriginViolation(e, "ext")) {
+					if (count > props.getIngestMaxRetry()) throw new DuplicateModifiedDateException();
+					continue;
 				}
 				throw e;
 			}
@@ -140,15 +154,29 @@ public class IngestExt {
 					return null;
 				});
 				break;
-			} catch (DataIntegrityViolationException | PersistenceException e) {
-				if (e.getCause() instanceof ConstraintViolationException c) {
-					if ("ext_modified_origin_key".equals(c.getConstraintName())) {
-						if (count > props.getIngestMaxRetry()) throw new DuplicateModifiedDateException();
-						continue;
-					}
+			} catch (DataIntegrityViolationException | PersistenceException | JpaSystemException e) {
+				if (isUniqueModifiedOriginViolation(e, "ext")) {
+					if (count > props.getIngestMaxRetry()) throw new DuplicateModifiedDateException();
+					continue;
 				}
 				throw e;
 			}
+		}
+	}
+
+	private void pushUniqueModified(Ext ext) {
+		try {
+			extRepository.save(ext);
+		} catch (DataIntegrityViolationException | PersistenceException | JpaSystemException e) {
+			if (e instanceof EntityExistsException) throw new AlreadyExistsException();
+			if (isPkViolation(e, "ext")) throw new AlreadyExistsException();
+			if (isUniqueModifiedOriginViolation(e, "ext")) throw new DuplicateModifiedDateException();
+			throw e;
+		} catch (TransactionSystemException e) {
+			if (e.getCause() instanceof RollbackException r) {
+				if (r.getCause() instanceof jakarta.validation.ConstraintViolationException) throw new InvalidPushException();
+			}
+			throw e;
 		}
 	}
 

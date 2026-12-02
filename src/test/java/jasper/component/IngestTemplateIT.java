@@ -12,14 +12,25 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.springframework.test.util.AopTestUtils.getTargetObject;
+import static org.springframework.test.util.ReflectionTestUtils.getField;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
 @IntegrationTest
@@ -32,6 +43,9 @@ public class IngestTemplateIT {
 
 	@Autowired
 	TemplateRepository templateRepository;
+
+	@Autowired
+	PlatformTransactionManager transactionManager;
 
 	@BeforeEach
 	void init() {
@@ -61,6 +75,107 @@ public class IngestTemplateIT {
 			.isInstanceOf(AlreadyExistsException.class);
 
 		assertThat(templateRepository.existsByQualifiedTag("test"))
+			.isTrue();
+	}
+
+	@Test
+	void testCreateDuplicateTombstoneIdempotent() {
+		var existing = new Template();
+		existing.setTag("test/deleted");
+		templateRepository.save(existing);
+		var modified = templateRepository.findOneByQualifiedTag("test/deleted").get().getModified();
+		var template = new Template();
+		template.setTag("test/deleted");
+
+		ingest.create(template);
+
+		assertThat(template.getModified())
+			.isEqualTo(modified);
+		assertThat(templateRepository.findOneByQualifiedTag("test/deleted").get().getModified())
+			.isEqualTo(modified);
+	}
+
+	@Test
+	void testCreateConcurrentTombstoneIdempotent() {
+		var existing = new Template();
+		existing.setTag("test/deleted");
+		templateRepository.save(existing);
+		var modified = templateRepository.findOneByQualifiedTag("test/deleted").get().getModified();
+		IngestTemplate target = getTargetObject(ingest);
+		var repo = mock(TemplateRepository.class, delegatesTo(templateRepository));
+		// Simulate another request creating the tombstone after the existence check
+		doReturn(Optional.empty()).doAnswer(delegatesTo(templateRepository)).when(repo).findOneByQualifiedTag("test/deleted");
+		setField(target, "templateRepository", repo);
+		try {
+			var template = new Template();
+			template.setTag("test/deleted");
+
+			ingest.create(template);
+
+			assertThat(template.getModified())
+				.isEqualTo(modified);
+		} finally {
+			setField(target, "templateRepository", templateRepository);
+		}
+		assertThat(templateRepository.findOneByQualifiedTag("test/deleted").get().getModified())
+			.isEqualTo(modified);
+	}
+
+	@Test
+	void testCreateRootTombstoneOnSubOriginIgnoresDefaultOriginRoot() {
+		var root = new Template();
+		root.setTag("");
+		templateRepository.save(root);
+		var template = new Template();
+		template.setTag("deleted");
+		template.setOrigin("@sub");
+
+		ingest.create(template);
+		ingest.create(template);
+
+		assertThat(templateRepository.existsByQualifiedTag("deleted@sub"))
+			.isTrue();
+		assertThat(templateRepository.existsByQualifiedTag(""))
+			.isTrue();
+	}
+
+	@Test
+	void testCreateRootOnSubOriginRemovesTombstone() {
+		var tombstone = new Template();
+		tombstone.setTag("deleted");
+		tombstone.setOrigin("@sub");
+		templateRepository.save(tombstone);
+		var template = new Template();
+		template.setTag("");
+		template.setOrigin("@sub");
+
+		ingest.create(template);
+
+		assertThat(templateRepository.existsByQualifiedTag("deleted@sub"))
+			.isFalse();
+		assertThat(templateRepository.existsByQualifiedTag("@sub"))
+			.isTrue();
+	}
+
+	@Test
+	void testPushRootTombstoneOnSubOriginKeepsDefaultOriginRoot() {
+		var root = new Template();
+		root.setTag("");
+		templateRepository.save(root);
+		var subRoot = new Template();
+		subRoot.setTag("");
+		subRoot.setOrigin("@sub");
+		subRoot.setModified(Instant.now().minusSeconds(60));
+		templateRepository.save(subRoot);
+		var template = new Template();
+		template.setTag("deleted");
+		template.setOrigin("@sub");
+
+		ingest.push(template);
+
+		assertThat(templateRepository.existsByQualifiedTag("@sub"))
+			.isFalse();
+		assertThat(templateRepository.existsByQualifiedTag(""))
 			.isTrue();
 	}
 
@@ -227,6 +342,64 @@ public class IngestTemplateIT {
 
 		assertThat(firstException.get())
 			.isNotEqualTo(secondException.get());
+	}
+
+	@Test
+	void testDeleteNoticeSentAfterCommit() {
+		var existing = new Template();
+		existing.setTag("test");
+		templateRepository.save(existing);
+		IngestTemplate target = getTargetObject(ingest);
+		var messages = getField(target, "messages");
+		var mockMessages = mock(Messages.class);
+		setField(target, "messages", mockMessages);
+		try {
+			new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+				ingest.delete("test");
+				verify(mockMessages, never()).deleteTemplate(any());
+			});
+			verify(mockMessages).deleteTemplate("test");
+		} finally {
+			setField(target, "messages", messages);
+		}
+		assertThat(templateRepository.existsByQualifiedTag("test"))
+			.isFalse();
+	}
+
+	@Test
+	void testDeleteNoticeNotSentOnRollback() {
+		var existing = new Template();
+		existing.setTag("test");
+		templateRepository.save(existing);
+		IngestTemplate target = getTargetObject(ingest);
+		var messages = getField(target, "messages");
+		var mockMessages = mock(Messages.class);
+		setField(target, "messages", mockMessages);
+		try {
+			new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+				ingest.delete("test");
+				status.setRollbackOnly();
+			});
+			verify(mockMessages, never()).deleteTemplate(any());
+		} finally {
+			setField(target, "messages", messages);
+		}
+		assertThat(templateRepository.existsByQualifiedTag("test"))
+			.isTrue();
+	}
+
+	@Test
+	void testDeleteNoticeSentWithoutTransaction() {
+		IngestTemplate target = getTargetObject(ingest);
+		var messages = getField(target, "messages");
+		var mockMessages = mock(Messages.class);
+		setField(target, "messages", mockMessages);
+		try {
+			ingest.delete("test");
+			verify(mockMessages).deleteTemplate("test");
+		} finally {
+			setField(target, "messages", messages);
+		}
 	}
 
 }

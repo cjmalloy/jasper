@@ -1,6 +1,7 @@
 package jasper.repository.filter;
 
 import jasper.domain.Ref;
+import jasper.repository.spec.SortSpec.Filter;
 import lombok.Builder;
 import lombok.Getter;
 import org.slf4j.Logger;
@@ -10,49 +11,76 @@ import org.springframework.data.jpa.domain.Specification;
 import java.time.Instant;
 import java.util.List;
 
+import static jasper.repository.spec.OriginSpec.isNesting;
 import static jasper.repository.spec.OriginSpec.isOrigin;
+import static jasper.repository.spec.OriginSpec.none;
 import static jasper.repository.spec.RefSpec.*;
 import static jasper.repository.spec.ReplicationSpec.isModifiedAfter;
-import static jasper.repository.spec.ReplicationSpec.isModifiedBefore;
 import static org.apache.commons.lang3.StringUtils.isNotBlank;
+import static org.springframework.data.jpa.domain.Specification.not;
 
 @Builder
 @Getter
 public class RefFilter implements Query {
 	public static final String QUERY = Query.REGEX;
+	public static final String FILTER = Filter.REF_REGEX;
+	public static final int FILTER_LEN = Filter.LEN;
 	private static final Logger logger = LoggerFactory.getLogger(RefFilter.class);
 
 	private String origin;
+	private Integer nesting;
 	private String url;
-	private boolean obsolete;
+	private Boolean obsolete;
+	private Boolean ignored;
 	private String scheme;
 	private String query;
 	private String search;
 	private String endsTitle;
 	private boolean rankedOrder;
+	@Builder.Default
+	private boolean fuzzy = true;
 	private String sources;
 	private String responses;
-	private boolean untagged;
-	private boolean uncited;
-	private boolean unsourced;
-	private List<String> pluginResponse;
-	private List<String> noPluginResponse;
-	private Instant modifiedBefore;
+	private String user;
+	private String userOrigin;
+	private List<String> userResponse;
+	private List<String> noUserResponse;
 	private Instant modifiedAfter;
-	private Instant publishedBefore;
-	private Instant publishedAfter;
-	private Instant createdBefore;
-	private Instant createdAfter;
-	private Instant responseBefore;
-	private Instant responseAfter;
+	private List<String> filter;
+
+	public Specification<Ref> spec(String user, String userOrigin) {
+		this.user = user;
+		this.userOrigin = userOrigin;
+		return spec();
+	}
+
+	public Specification<Ref> spec(String user, String userOrigin, boolean fuzzy) {
+		this.fuzzy = fuzzy;
+		return spec(user, userOrigin);
+	}
 
 	public Specification<Ref> spec() {
-		var result = Specification.<Ref>where(null);
+		if ("!@*".equals(query)) return none();
+		var result = Specification.<Ref>unrestricted();
 		if (origin != null && !origin.equals("@*")) {
 			result = result.and(isOrigin(origin));
-			result = result.and(isNotObsolete());
-		} else if (!obsolete) {
-			result = result.and(isNotObsolete());
+		}
+		if (obsolete != null) {
+			if (!obsolete) {
+				result = result.and(isNotObsolete());
+			} else {
+				result = result.and(not(isNotObsolete()));
+			}
+		}
+		if (ignored != null) {
+			if (!ignored) {
+				result = result.and(isNotIgnored());
+			} else {
+				result = result.and(not(isNotIgnored()));
+			}
+		}
+		if (nesting != null) {
+			result = result.and(isNesting(nesting));
 		}
 		if (isNotBlank(url)) {
 			result = result.and(isUrl(url));
@@ -64,67 +92,43 @@ public class RefFilter implements Query {
 			result = result.and(new TagQuery(query).refSpec());
 		}
 		if (isNotBlank(search)) {
-			result = result.and(isUrl(search).or(fulltextEn(search, rankedOrder)));
+			result = result.and(isUrl(search).or(fulltextEn(search, rankedOrder, fuzzy)));
 		}
 		if (isNotBlank(endsTitle)) {
 			result = result.and(endsWithTitle(endsTitle));
 		}
 		if (isNotBlank(sources)) {
-			// TODO: query across origins
 			result = result.and(hasResponse(sources)
 				.or(hasInternalResponse(sources)));
 		}
 		if (isNotBlank(responses)) {
-			// TODO: query across origins
 			result = result.and(hasSource(responses));
 		}
-		if (untagged) {
-			result = result.and(hasNoTags());
-		}
-		if (uncited) {
-			// TODO: query across origins
-			result = result.and(hasNoResponses());
-		}
-		if (unsourced) {
-			// TODO: query across origins
-			result = result.and(hasNoSources());
-		}
-		if (pluginResponse != null) {
-			// TODO: query across origins
-			for (var r : pluginResponse) {
-				result = result.and(hasPluginResponses(r));
+		if (isNotBlank(user)) {
+			if (userResponse != null) {
+				for (var r : userResponse) {
+					result = result.and(hasPluginResponses(user, userOrigin, r));
+				}
 			}
-		}
-		if (noPluginResponse != null) {
-			// TODO: query across origins
-			for (var nr : noPluginResponse) {
-				result = result.and(hasNoPluginResponses(nr));
+			if (noUserResponse != null) {
+				for (var nr : noUserResponse) {
+					result = result.and(hasNoPluginResponses(user, userOrigin, nr));
+				}
 			}
-		}
-		if (modifiedBefore != null) {
-			result = result.and(isModifiedBefore(modifiedBefore));
 		}
 		if (modifiedAfter != null) {
 			result = result.and(isModifiedAfter(modifiedAfter));
 		}
-		if (publishedBefore != null) {
-			result = result.and(isPublishedBefore(publishedBefore));
-		}
-		if (publishedAfter != null) {
-			result = result.and(isPublishedAfter(publishedAfter));
-		}
-		if (createdBefore != null) {
-			result = result.and(isCreatedBefore(createdBefore));
-		}
-		if (createdAfter != null) {
-			result = result.and(isCreatedAfter(createdAfter));
-		}
-		if (responseBefore != null) {
-			result = result.and(isResponseBefore(responseBefore));
-		}
-		if (responseAfter != null) {
-			result = result.and(isResponseAfter(responseAfter));
+		for (var f : filters()) {
+			result = result.and(filter(f));
 		}
 		return result;
+	}
+
+	/**
+	 * The parsed filters.
+	 */
+	public List<Filter> filters() {
+		return Filter.parse(filter);
 	}
 }

@@ -1,9 +1,10 @@
 package jasper.service;
 
-import com.rometools.rome.io.FeedException;
 import io.micrometer.core.annotation.Timed;
-import jasper.component.Replicator;
-import jasper.errors.NotFoundException;
+import jasper.component.ConfigCache;
+import jasper.component.Storage;
+import jasper.config.Props;
+import jasper.domain.proj.HasOrigin;
 import jasper.repository.ExtRepository;
 import jasper.repository.PluginRepository;
 import jasper.repository.RefRepository;
@@ -17,9 +18,11 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
 
 import static jasper.security.AuthoritiesConstants.ADMIN;
 
@@ -28,36 +31,48 @@ public class OriginService {
 	private static final Logger logger = LoggerFactory.getLogger(OriginService.class);
 
 	@Autowired
+	Props props;
+
+	@Autowired
+	ConfigCache configs;
+
+	@Autowired
 	RefRepository refRepository;
+
 	@Autowired
 	ExtRepository extRepository;
+
 	@Autowired
 	UserRepository userRepository;
+
 	@Autowired
 	PluginRepository pluginRepository;
+
 	@Autowired
 	TemplateRepository templateRepository;
 
 	@Autowired
-	Replicator replicator;
-
-	@Autowired
 	Auth auth;
 
-	@PreAuthorize( "@auth.hasRole('MOD') and @auth.local(#origin)")
-	@Timed(value = "jasper.service", extraTags = {"service", "origin"}, histogram = true)
-	public void push(String url, String origin) throws FeedException, IOException {
-		var source = refRepository.findOneByUrlAndOrigin(url, origin)
-			.orElseThrow(() -> new NotFoundException("Ref " + origin + " " + url));
-		replicator.push(source);
-	}
+	@Autowired
+	Optional<Storage> storage;
 
-	@PreAuthorize("@auth.hasRole('MOD') and @auth.local(#origin)")
-	@Timed(value = "jasper.service", extraTags = {"service", "origin"}, histogram = true)
-	public void pull(String url, String origin) throws FeedException, IOException {
-		var source = refRepository.findOneByUrlAndOrigin(url, origin)
-			.orElseThrow(() -> new NotFoundException("Ref " + origin + " " + url));
-		replicator.pull(source);
+	@PreAuthorize("@auth.hasRole('MOD')")
+	@Timed(value = "jasper.service", extraTags = {"service", "backup"}, histogram = true)
+	public List<String> listOrigins() {
+		var set = new HashSet<String>();
+		set.addAll(refRepository.origins());
+		set.addAll(extRepository.origins());
+		set.addAll(pluginRepository.origins());
+		set.addAll(templateRepository.origins());
+		set.addAll(userRepository.origins());
+		set.addAll(userRepository.origins());
+		if (storage.isPresent()) {
+			set.addAll(storage.get().listTenants().stream()
+				.map(HasOrigin::origin).toList());
+		}
+		return set.stream()
+			.filter(auth::subOrigin).toList();
 	}
 
 	@Transactional
@@ -65,7 +80,7 @@ public class OriginService {
 	@Timed(value = "jasper.service", extraTags = {"service", "origin"}, histogram = true)
 	public void delete(String origin, Instant olderThan) {
 		var start = Instant.now();
-		logger.info("Deleting origin {} older than {}", origin, olderThan);
+		logger.info("{} Deleting origin {} older than {}", auth.getOrigin(), origin, olderThan);
 		refRepository.deleteByOriginAndModifiedLessThanEqual(origin, olderThan);
 		extRepository.deleteByOriginAndModifiedLessThanEqual(origin, olderThan);
 		userRepository.deleteByOriginAndModifiedLessThanEqual(origin, olderThan);
@@ -73,7 +88,12 @@ public class OriginService {
 			pluginRepository.deleteByOriginAndModifiedLessThanEqual(origin, olderThan);
 			templateRepository.deleteByOriginAndModifiedLessThanEqual(origin, olderThan);
 		}
-		logger.info("Finished deleting origin {} older than {}", origin, olderThan);
-		logger.info("Deleting Duration {}", Duration.between(start, Instant.now()));
+		logger.info("{} Finished deleting origin {} older than {} in {}", auth.getOrigin(), origin, olderThan, Duration.between(start, Instant.now()));
+		configs.clearUserCache(origin);
+		configs.clearPluginCache(origin);
+		configs.clearTemplateCache(origin);
+		if (props.getOrigin().equals(origin)) {
+			configs.clearConfigCache();
+		}
 	}
 }

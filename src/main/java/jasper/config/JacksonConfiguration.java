@@ -3,14 +3,17 @@ package jasper.config;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.json.JsonReadFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.hibernate5.Hibernate5Module;
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import com.fasterxml.jackson.datatype.hibernate7.Hibernate7Module;
 import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.jsontypedef.jtd.Validator;
-import org.springframework.boot.autoconfigure.jackson.Jackson2ObjectMapperBuilderCustomizer;
+import jasper.errors.ValidationErrors;
+import org.springframework.boot.jackson2.autoconfigure.Jackson2ObjectMapperBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.zalando.problem.jackson.ProblemModule;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.zalando.problem.violations.ConstraintViolationProblemModule;
 
 @Configuration
@@ -30,6 +33,20 @@ public class JacksonConfiguration {
             return "{error}" + any.getClass().getName();
         }
     }
+
+	@Bean
+	@Primary
+	ObjectMapper objectMapper(Jackson2ObjectMapperBuilder builder) {
+		return builder.createXmlMapper(false).build();
+	}
+
+	@Bean("yamlMapper")
+	public ObjectMapper yamlMapper(Jackson2ObjectMapperBuilder builder) {
+		return builder
+			.createXmlMapper(false)
+			.factory(new YAMLFactory())
+			.build();
+	}
 
 	@Bean
 	public Jackson2ObjectMapperBuilderCustomizer jsonCustomizer() {
@@ -57,16 +74,8 @@ public class JacksonConfiguration {
      * Support for Hibernate types in Jackson.
      */
     @Bean
-    public Hibernate5Module hibernate5Module() {
-        return new Hibernate5Module();
-    }
-
-    /*
-     * Module for serialization/deserialization of RFC7807 Problem.
-     */
-    @Bean
-    public ProblemModule problemModule() {
-        return new ProblemModule();
+    public Hibernate7Module hibernate7Module() {
+        return new Hibernate7Module();
     }
 
     /*
@@ -81,7 +90,8 @@ public class JacksonConfiguration {
 	public Validator validator() {
 		var validator = new Validator();
 		validator.setMaxDepth(32);
-		validator.setMaxErrors(5);
+		// One more than returned so responses can report truncation
+		validator.setMaxErrors(ValidationErrors.MAX_ERRORS + 1);
 		return validator;
 	}
 }

@@ -4,7 +4,6 @@ import io.micrometer.core.annotation.Timed;
 import jasper.component.ConfigCache;
 import jasper.domain.Ref;
 import jasper.domain.Ref_;
-import jasper.config.Config.ServerConfig;
 import jasper.repository.RefRepository;
 import jasper.repository.filter.RefFilter;
 import jasper.security.Auth;
@@ -49,7 +48,7 @@ public class SmtpService {
 	@Autowired
 	ConfigCache configs;
 
-	@PreAuthorize("@auth.hasRole('USER')")
+	@PreAuthorize("@auth.hasRole('USER') and @auth.local(#origin)")
 	@Timed(value = "jasper.service", extraTags = {"service", "smtp"}, histogram = true)
 	public void create(SmtpWebhookDto email, String origin) {
 		var ref = smtpToDomain(email);
@@ -58,13 +57,13 @@ public class SmtpService {
 				RefFilter.builder()
 						.query("plugin/email:!internal")
 						.endsTitle(ref.getTitle())
-						.publishedBefore(ref.getPublished()).build().spec(),
+						.filter(List.of("published/before/" + ref.getPublished())).build().spec(),
 				PageRequest.of(0, 1, by(desc(Ref_.PUBLISHED))));
 		if (!source.isEmpty()) {
 			ref.setSources(List.of(source.getContent().get(0).getUrl()));
-			ref.addTags(List.of("internal"));
+			ref.addTag("internal");
 		}
-		refService.create(ref, false);
+		refService.create(ref);
 	}
 
 	private Ref smtpToDomain(SmtpWebhookDto msg) {

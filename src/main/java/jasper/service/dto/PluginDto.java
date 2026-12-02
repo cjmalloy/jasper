@@ -10,18 +10,18 @@ import lombok.Setter;
 import java.io.Serializable;
 import java.time.Instant;
 
+import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY;
+
 @Getter
 @Setter
-@JsonInclude(JsonInclude.Include.NON_EMPTY)
+@JsonInclude(NON_EMPTY)
 public class PluginDto implements Tag, Serializable {
 	private String tag;
 	private String origin;
 	private String name;
-	private JsonNode config;
+	private ObjectNode config;
 	private JsonNode defaults;
 	@JsonInclude()
 	private ObjectNode schema;
-	private boolean generateMetadata = false;
-	private boolean userUrl = false;
 	private Instant modified;
 }

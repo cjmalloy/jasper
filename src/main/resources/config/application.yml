@@ -21,9 +21,21 @@ springdoc:
   api-docs:
     enabled: false
 ---
+logging:
+  level:
+    com.rometools: ERROR
+    org.hibernate.orm.jdbc.batch: OFF
+    org.hibernate.orm.jdbc.error: OFF
+    org.hibernate.engine.jdbc.spi: OFF
 feign:
   circuitbreaker:
     enabled: true
+    group:
+      default:
+        failureRateThreshold: 50  # Open circuit after 50% failures
+        waitDurationInOpenState: 20000  # Wait 20s before trying again
+        ringBufferSizeInHalfOpenState: 10  # Sample size when half-open
+        ringBufferSizeInClosedState: 100  # Sample size when closed
   # client:
   #   config:
   #     default:
@@ -40,7 +52,6 @@ management:
             'env',
             'health',
             'info',
-            'jhimetrics',
             'loggers',
             'prometheus',
             'threaddump',
@@ -57,8 +68,6 @@ management:
           include: livenessState
         readiness:
           include: readinessState,db
-    jhimetrics:
-      enabled: true
   info:
     git:
       mode: full
@@ -67,12 +76,12 @@ management:
   health:
     mail:
       enabled: false # When using the MailService, configure an SMTP server and set this to true
-  metrics:
-    export:
-      # Prometheus is the default metrics backend
-      prometheus:
+  prometheus:
+    metrics:
+      export:
         enabled: true
         step: 60
+  metrics:
     enable:
       http: true
       jvm: true
@@ -86,15 +95,16 @@ management:
         all: 0, 0.5, 0.75, 0.95, 0.99, 1.0
     tags:
       application: ${spring.application.name}
-    web:
-      server:
-        request:
-          autotime:
-            enabled: true
 
 spring:
   application:
     name: jasper
+  cloud:
+    kubernetes:
+      discovery:
+        enabled: false
+        catalog-services-watch:
+          enabled: false
   profiles:
     # The commented value for `active` can be replaced with valid Spring profiles to load.
     # Otherwise, it will be filled in by maven when building the JAR file
@@ -106,8 +116,15 @@ spring:
         - api-docs
         # Uncomment to activate TLS for the dev profile
         #- tls
+  http:
+    converters:
+      preferred-json-mapper: jackson2
   jmx:
     enabled: false
+  datasource:
+    hikari:
+      # Fail fast with 503 when overloaded instead of holding a request thread for the default 30s
+      connection-timeout: 5000
   data:
     jpa:
       repositories:
@@ -115,6 +132,7 @@ spring:
   jpa:
     open-in-view: false
     properties:
+      jakarta.persistence.validation.mode: auto
       hibernate.jdbc.time_zone: UTC
       hibernate.id.new_generator_mappings: true
       hibernate.connection.provider_disables_autocommit: true
@@ -132,9 +150,9 @@ spring:
     hibernate:
       ddl-auto: validate
       naming:
-        physical-strategy: org.springframework.boot.orm.jpa.hibernate.SpringPhysicalNamingStrategy
-        implicit-strategy: org.springframework.boot.orm.jpa.hibernate.SpringImplicitNamingStrategy
+        implicit-strategy: org.springframework.boot.hibernate.SpringImplicitNamingStrategy
   liquibase:
+    analytics-enabled: false
     change-log: classpath:config/liquibase/master.xml
   messages:
     basename: i18n/messages
@@ -150,19 +168,16 @@ spring:
     allow-bean-definition-overriding: true
     allow-circular-references: true
   mvc:
-    pathmatch:
-      matching-strategy: ant_path_matcher
+    async:
+      request-timeout: 60s
   task:
-    execution:
-      thread-name-prefix: jasper-task-
-      pool:
-        core-size: 2
-        max-size: 50
-        queue-capacity: 10000
     scheduling:
       thread-name-prefix: jasper-scheduling-
       pool:
-        size: 2
+        size: 50
+  threads:
+    virtual:
+      enabled: true
   output:
     ansi:
       console-available: true
@@ -191,28 +206,26 @@ info:
 # ===================================================================
 jasper:
   push-cooldown-sec: 1
-  pull-delay-min: 20
-  pull-interval-min: 1
-  scrape-delay-min: 20
-  scrape-interval-min: 1
   local-origin: ''
   storage: /var/lib/jasper
+  node: /usr/local/bin/node
+  python: /usr/bin/python
+  shell: /usr/bin/bash
+  cache-api: ''
   # By default CORS is disabled. Uncomment to enable.
   # cors:
   #   allowed-origins: "http://localhost:8100,http://localhost:9000"
   #   allowed-methods: "*"
   #   allowed-headers: "*"
-  #   exposed-headers: "Authorization,Link,X-Total-Count"
+  #   exposed-headers: "Authorization,Link,X-Total-Count,Content-Disposition,X-RateLimit-Limit,X-RateLimit-Retry-After"
   #   allow-credentials: true
   #   max-age: 1800
-  mail:
-    from: jasper@localhost
   api-docs:
     default-include-pattern: ${server.servlet.context-path:}/api/**
     management-include-pattern: ${server.servlet.context-path:}/management/**
-    title: Jasper KMS API
-    description: Jasper Knowledge Management Server API documentation
-    version: 1.2.0
+    title: Jasper Protocol
+    description: REST API for the Jasper Protocol
+    version: 1.5.3
     terms-of-service-url:
     contact-name:
     contact-url:
@@ -220,8 +233,6 @@ jasper:
     license:
       name: MIT
       url: https://github.com/cjmalloy/jasper/blob/master/LICENSE
-    servers:
-      - description: SwaggerHub API Auto Mocking
-        url: https://virtserver.swaggerhub.com/cjmalloy/Jasper/1.2.0
+    servers: []
   security:
-    content-security-policy: "default-src 'self'; frame-src 'self' data:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://storage.googleapis.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:"
+    content-security-policy: "sandbox allow-downloads allow-forms allow-modals allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-scripts; default-src 'self'; frame-src 'self' data:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:"

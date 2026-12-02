@@ -1,8 +1,16 @@
 package jasper.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.fge.jsonpatch.JsonPatchException;
+import com.github.fge.jsonpatch.Patch;
 import io.micrometer.core.annotation.Timed;
+import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.Validator;
 import jasper.component.IngestPlugin;
 import jasper.domain.Plugin;
+import jasper.errors.InvalidPatchException;
 import jasper.errors.NotFoundException;
 import jasper.repository.PluginRepository;
 import jasper.repository.filter.TagFilter;
@@ -10,6 +18,7 @@ import jasper.security.Auth;
 import jasper.service.dto.DtoMapper;
 import jasper.service.dto.PluginDto;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -18,6 +27,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+
+import static jasper.domain.proj.Tag.localTag;
+import static jasper.domain.proj.Tag.tagOrigin;
+import static jasper.repository.spec.SortSpec.sortTags;
+import static org.springframework.data.domain.PageRequest.of;
 
 @Service
 public class PluginService {
@@ -34,6 +48,12 @@ public class PluginService {
 	@Autowired
 	DtoMapper mapper;
 
+	@Autowired
+	ObjectMapper objectMapper;
+
+	@Autowired
+	Validator beanValidator;
+
 	@PreAuthorize("@auth.canEditConfig(#plugin)")
 	@Timed(value = "jasper.service", extraTags = {"service", "plugin"}, histogram = true)
 	public Instant create(Plugin plugin) {
@@ -49,6 +69,7 @@ public class PluginService {
 
 	@Transactional(readOnly = true)
 	@PreAuthorize("@auth.canReadTag(#qualifiedTag)")
+	@Cacheable(value = "plugin-dto-cache", key = "#qualifiedTag")
 	@Timed(value = "jasper.service", extraTags = {"service", "plugin"}, histogram = true)
 	public PluginDto get(String qualifiedTag) {
 		return pluginRepository.findOneByQualifiedTag(qualifiedTag)
@@ -57,21 +78,24 @@ public class PluginService {
 	}
 
 	@Transactional(readOnly = true)
-	@PreAuthorize( "@auth.canReadOrigin(#origin)")
+	@PreAuthorize("@auth.canReadOrigin(#origin)")
 	@Timed(value = "jasper.service", extraTags = {"service", "plugin"}, histogram = true)
 	public Instant cursor(String origin) {
 		return pluginRepository.getCursor(origin);
 	}
 
 	@Transactional(readOnly = true)
-	@PreAuthorize("@auth.canReadQuery(#filter)")
+	@PreAuthorize("@auth.minRole()")
+	@Cacheable(value = "plugin-dto-page-cache", key = "#filter.cacheKey(#pageable)", condition = "@auth.hasRole('MOD')")
 	@Timed(value = "jasper.service", extraTags = {"service", "plugin"}, histogram = true)
 	public Page<PluginDto> page(TagFilter filter, Pageable pageable) {
 		return pluginRepository
 			.findAll(
-				auth.<Plugin>tagReadSpec()
-					.and(filter.spec()),
-				pageable)
+				sortTags(
+					auth.<Plugin>tagReadSpec()
+						.and(filter.spec("config", "defaults", "schema")),
+					pageable, "config", "defaults", "schema"),
+				of(pageable.getPageNumber(), pageable.getPageSize()))
 			.map(mapper::domainToDto);
 	}
 
@@ -82,8 +106,36 @@ public class PluginService {
 		return plugin.getModified();
 	}
 
-	@Transactional
 	@PreAuthorize("@auth.canEditConfig(#qualifiedTag)")
+	@Timed(value = "jasper.service", extraTags = {"service", "plugin"}, histogram = true)
+	public Instant patch(String qualifiedTag, Instant cursor, Patch patch) {
+		var created = false;
+		var plugin = pluginRepository.findOneByQualifiedTag(qualifiedTag).orElse(null);
+		if (plugin == null) {
+			created = true;
+			plugin = new Plugin();
+			plugin.setTag(localTag(qualifiedTag));
+			plugin.setOrigin(tagOrigin(qualifiedTag));
+		}
+		try {
+			var patched = patch.apply(objectMapper.convertValue(plugin, JsonNode.class));
+			var updated = objectMapper.treeToValue(patched, Plugin.class);
+			// PATCH bodies skip the controller @Valid, so validate the patched result
+			var violations = beanValidator.validate(updated);
+			if (!violations.isEmpty()) throw new ConstraintViolationException(violations);
+			if (created) {
+				return create(updated);
+			} else {
+				updated.setModified(cursor);
+				return update(updated);
+			}
+		} catch (JsonPatchException | JsonProcessingException e) {
+			throw new InvalidPatchException("Plugin " + qualifiedTag, e);
+		}
+	}
+
+	@Transactional
+	@PreAuthorize("@auth.canEditConfig(#qualifiedTag) or @auth.subOrigin(#qualifiedTag) and @auth.hasRole('MOD')")
 	@Timed(value = "jasper.service", extraTags = {"service", "plugin"}, histogram = true)
 	public void delete(String qualifiedTag) {
 		try {

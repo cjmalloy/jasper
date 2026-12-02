@@ -1,7 +1,14 @@
 package jasper.domain;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.vladmihalcea.hibernate.type.json.JsonType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.IdClass;
+import jakarta.persistence.Table;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import jasper.domain.proj.HasOrigin;
 import jasper.domain.proj.Tag;
 import lombok.AccessLevel;
@@ -9,47 +16,40 @@ import lombok.Getter;
 import lombok.Setter;
 import org.apache.commons.compress.utils.Sets;
 import org.hibernate.annotations.Formula;
-import org.hibernate.annotations.Type;
-import org.hibernate.annotations.TypeDef;
-import org.hibernate.annotations.TypeDefs;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import org.hibernate.validator.constraints.Length;
 import org.springframework.data.annotation.LastModifiedDate;
 
-import javax.persistence.Column;
-import javax.persistence.Entity;
-import javax.persistence.Id;
-import javax.persistence.IdClass;
-import javax.persistence.Table;
-import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.Pattern;
-import javax.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 import static jasper.security.AuthoritiesConstants.ADMIN;
+import static jasper.security.AuthoritiesConstants.ANONYMOUS;
 import static jasper.security.AuthoritiesConstants.BANNED;
 import static jasper.security.AuthoritiesConstants.EDITOR;
 import static jasper.security.AuthoritiesConstants.MOD;
 import static jasper.security.AuthoritiesConstants.USER;
 import static jasper.security.AuthoritiesConstants.VIEWER;
+import static java.util.Optional.*;
+import static java.util.stream.Stream.concat;
+import static org.apache.commons.collections4.ListUtils.emptyIfNull;
 
 @Entity
 @Getter
 @Setter
 @IdClass(TagId.class)
 @Table(name = "users")
-@TypeDefs({
-	@TypeDef(name = "json", typeClass = JsonType.class)
-})
 public class User implements Tag {
 	public static final String REGEX = "[_+]user(?:/[a-z0-9]+(?:[./][a-z0-9]+)*)?";
 	public static final String ROLE_REGEX = "\\w*";
 	public static final String QTAG_REGEX = REGEX + HasOrigin.REGEX;
 	public static final int NAME_LEN = 512;
 	public static final int ROLE_LEN = 32;
-	public static final int PUB_KEY_LEN = 4096;
+	public static final int AUTHORIZED_KEYS_LEN = 65000;
 
 	/**
 	 * Valid roles for the User entities.
@@ -80,33 +80,31 @@ public class User implements Tag {
 	@Length(max = NAME_LEN)
 	private String name;
 
-	@Type(type = "json")
-	@Column(columnDefinition = "jsonb")
-	private List<@Length(max = TAG_LEN) @Pattern(regexp = Tag.REGEX) String> readAccess;
+	@JdbcTypeCode(SqlTypes.JSON)
+	private List<@NotBlank @Length(max = TAG_LEN) @Pattern(regexp = Tag.REGEX) String> readAccess;
 
-	@Type(type = "json")
-	@Column(columnDefinition = "jsonb")
-	private List<@Length(max = TAG_LEN) @Pattern(regexp = Tag.REGEX) String> writeAccess;
+	@JdbcTypeCode(SqlTypes.JSON)
+	private List<@NotBlank @Length(max = TAG_LEN) @Pattern(regexp = Tag.REGEX) String> writeAccess;
 
-	@Type(type = "json")
-	@Column(columnDefinition = "jsonb")
-	private List<@Length(max = TAG_LEN) @Pattern(regexp = Tag.REGEX) String> tagReadAccess;
+	@JdbcTypeCode(SqlTypes.JSON)
+	private List<@NotBlank @Length(max = TAG_LEN) @Pattern(regexp = Tag.REGEX) String> tagReadAccess;
 
-	@Type(type = "json")
-	@Column(columnDefinition = "jsonb")
-	private List<@Length(max = TAG_LEN) @Pattern(regexp = Tag.REGEX) String> tagWriteAccess;
+	@JdbcTypeCode(SqlTypes.JSON)
+	private List<@NotBlank @Length(max = TAG_LEN) @Pattern(regexp = Tag.REGEX) String> tagWriteAccess;
 
 	@LastModifiedDate
+	@Column(nullable = false)
 	private Instant modified = Instant.now();
-
-	@Formula("ARRAY_LENGTH(regexp_split_to_array(tag, '/'), 1)")
-	@Setter(AccessLevel.NONE)
-	private int levels;
 
 	private byte[] key;
 
-	@Size(max = PUB_KEY_LEN)
 	private byte[] pubKey;
+
+	@Size(max = AUTHORIZED_KEYS_LEN)
+	private String authorizedKeys;
+
+	@JdbcTypeCode(SqlTypes.JSON)
+	private External external;
 
 	@JsonIgnore
 	public String getQualifiedTag() {
@@ -161,5 +159,52 @@ public class User implements Tag {
 			t.startsWith("_user") ||
 			t.startsWith("+user/") ||
 			t.startsWith("_user/");
+	}
+
+	@JsonIgnore
+	public boolean hasExternalId() {
+		if (external == null) return false;
+		if (external.getIds() == null) return false;
+		return !external.getIds().isEmpty();
+	}
+
+	@JsonIgnore
+	public boolean hasExternalId(String id) {
+		if (external == null) return false;
+		if (external.getIds() == null) return false;
+		return external.getIds().contains(id);
+	}
+
+	public static Optional<User> merge(List<User> users) {
+		if (users.isEmpty()) return empty();
+		var result = new User();
+		result.setTag(users.getFirst().getTag());
+		result.setOrigin(users.getFirst().getOrigin());
+		result.setName(users.getFirst().getName());
+		result.setKey(users.getFirst().getKey());
+		result.setPubKey(users.getFirst().getPubKey());
+		result.setAuthorizedKeys(users.getFirst().getAuthorizedKeys());
+		result.setExternal(users.getFirst().getExternal());
+		result.setRole(users.stream().map(User::getRole).max((a, b) -> {
+			if (ADMIN.equals(a)) return 1;
+			if (ADMIN.equals(b)) return -1;
+			if (MOD.equals(a)) return 1;
+			if (MOD.equals(b)) return -1;
+			if (EDITOR.equals(a)) return 1;
+			if (EDITOR.equals(b)) return -1;
+			if (USER.equals(a)) return 1;
+			if (USER.equals(b)) return -1;
+			if (VIEWER.equals(a)) return 1;
+			if (VIEWER.equals(b)) return -1;
+			return 0;
+		}).orElse(ANONYMOUS));
+		result.setReadAccess(users.stream().flatMap(u -> emptyIfNull(u.getReadAccess()).stream()).distinct().toList());
+		result.setWriteAccess(concat(
+			users.stream().skip(1).map(User::getTag),
+			users.stream().flatMap(u -> emptyIfNull(u.getWriteAccess()).stream())
+		).distinct().toList());
+		result.setTagReadAccess(users.stream().flatMap(u -> emptyIfNull(u.getTagReadAccess()).stream()).distinct().toList());
+		result.setTagWriteAccess(users.stream().flatMap(u -> emptyIfNull(u.getTagWriteAccess()).stream()).distinct().toList());
+		return of(result);
 	}
 }

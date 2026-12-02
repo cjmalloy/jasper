@@ -1,34 +1,63 @@
 package jasper.component;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.benmanes.caffeine.cache.Cache;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import jakarta.annotation.PostConstruct;
 import jasper.component.dto.ComponentDtoMapper;
 import jasper.config.Config.SecurityConfig;
 import jasper.config.Config.ServerConfig;
 import jasper.config.Props;
+import jasper.domain.External;
 import jasper.domain.Plugin;
 import jasper.domain.Template;
+import jasper.domain.User;
+import jasper.errors.AlreadyExistsException;
+import jasper.plugin.config.Index;
 import jasper.repository.PluginRepository;
 import jasper.repository.RefRepository;
 import jasper.repository.TemplateRepository;
 import jasper.repository.UserRepository;
 import jasper.repository.filter.RefFilter;
-import jasper.service.dto.PluginDto;
+import jasper.service.dto.RefDto;
 import jasper.service.dto.TemplateDto;
-import jasper.service.dto.UserDto;
+import org.apache.sshd.common.config.keys.KeyUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.integration.annotation.ServiceActivator;
+import org.springframework.messaging.Message;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
-import javax.annotation.PostConstruct;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
+
+import static jasper.component.Replicator.deletedTag;
+import static jasper.component.Replicator.isDeletorTag;
+import static jasper.domain.User.merge;
+import static jasper.domain.proj.HasOrigin.fromParts;
+import static jasper.domain.proj.HasOrigin.isSubOrigin;
+import static jasper.domain.proj.HasOrigin.origin;
+import static jasper.domain.proj.HasOrigin.parentOrigin;
+import static jasper.domain.proj.HasOrigin.parts;
+import static jasper.domain.proj.HasOrigin.subOrigin;
+import static jasper.domain.proj.Tag.tagOrigin;
+import static jasper.plugin.Origin.getOrigin;
+import static jasper.repository.spec.QualifiedTag.concat;
+import static jasper.util.Crypto.keyPair;
+import static jasper.util.Crypto.writeSshPrivateKey;
+import static jasper.util.Crypto.writeSshPublicKey;
+import static java.util.Optional.empty;
+import static java.util.Optional.ofNullable;
+import static org.apache.commons.lang3.StringUtils.isBlank;
+import static org.apache.commons.lang3.StringUtils.isEmpty;
+import static org.apache.commons.lang3.StringUtils.isNotBlank;
 
 @Component
 public class ConfigCache {
@@ -50,7 +79,10 @@ public class ConfigCache {
 	TemplateRepository templateRepository;
 
 	@Autowired
-	IngestTemplate ingest;
+	IngestTemplate ingestTemplate;
+
+	@Autowired
+	IngestUser ingestUser;
 
 	@Autowired
 	ObjectMapper objectMapper;
@@ -58,12 +90,46 @@ public class ConfigCache {
 	@Autowired
 	ComponentDtoMapper dtoMapper;
 
+	@Autowired
+	ConfigCache self;
+
+	@Autowired
+	CacheManager cacheManager;
+
+	private static final Set<String> LOCAL_KEYS = Set.of("+user", "_config/server", "_config/index");
+
 	Set<String> configCacheTags = ConcurrentHashMap.newKeySet();
+	Set<Consumer<ServerConfig>> rootListeners = ConcurrentHashMap.newKeySet();
+	Set<Consumer<String>> securityListeners = ConcurrentHashMap.newKeySet();
 
 	@PostConstruct
 	public void init() {
-		if (templateRepository.findByTemplateAndOrigin("_config/server", props.getLocalOrigin()).isEmpty()) {
-			ingest.push(config());
+		if (templateRepository.findByTemplateAndOrigin(concat("_config/server", props.getWorkerOrigin()), props.getLocalOrigin()).isEmpty()) {
+			try {
+				ingestTemplate.create(config(isBlank(props.getWorkerOrigin()) ? "Server Config" : props.getOrigin() + " Worker Server Config"));
+			} catch (AlreadyExistsException e) {
+				// Race to init
+			}
+		}
+		if (templateRepository.findByTemplateAndOrigin("_config/index", "").isEmpty()) {
+			try {
+				ingestTemplate.create(index("DB Indices"));
+			} catch (AlreadyExistsException e) {
+				// Race to init
+			}
+		}
+		if (userRepository.findOneByQualifiedTag("+user" + props.getLocalOrigin()).isEmpty()) {
+			try {
+				var user = new User();
+				user.setTag("+user");
+				user.setOrigin(props.getLocalOrigin());
+				var kp = keyPair(root().getKeyType(), root().getKeySize());
+				user.setKey(writeSshPrivateKey(kp));
+				user.setPubKey(writeSshPublicKey(kp.getPublic(), KeyUtils.getFingerPrint(kp.getPublic())));
+				ingestUser.create(user);
+			} catch (Exception e) {
+				// Could not generate host keys
+			}
 		}
 	}
 
@@ -73,7 +139,12 @@ public class ConfigCache {
 		logger.info("Cleared config cache.");
 	}
 
-	@CacheEvict(value = "user-cache", allEntries = true)
+	@CacheEvict(value = {
+		"user-cache",
+		"user-dto-cache",
+		"user-dto-page-cache",
+		"external-user-cache"
+	}, allEntries = true)
 	public void clearUserCache() {
 		logger.info("Cleared user cache.");
 	}
@@ -81,12 +152,11 @@ public class ConfigCache {
 	@CacheEvict(value = {
 		"plugin-cache",
 		"plugin-config-cache",
-		"plugin-metadata-cache",
-		"all-plugins-cache",
-	},
-		allEntries = true)
+		"plugin-dto-cache",
+		"plugin-dto-page-cache",
+	}, allEntries = true)
 	public void clearPluginCache() {
-		logger.info("Cleared plugin cache.");
+		logger.debug("Cleared plugin cache.");
 	}
 
 	@CacheEvict(value = {
@@ -94,23 +164,113 @@ public class ConfigCache {
 		"template-config-cache",
 		"template-cache-wrapped",
 		"template-schemas-cache",
-		"all-templates-cache",
-	},
-		allEntries = true)
+		"template-defaults-cache",
+		"template-dto-cache",
+		"template-dto-page-cache",
+	}, allEntries = true, beforeInvocation = true)
 	public void clearTemplateCache() {
-		logger.info("Cleared template cache.");
+		securityListeners.forEach(listener -> listener.accept(""));
+		logger.debug("Cleared template cache.");
+	}
+
+	public void clearUserCache(String origin) {
+		evict(origin, false, "user-cache", "user-dto-cache", "external-user-cache");
+		clear("user-dto-page-cache");
+		logger.debug("{} Cleared user cache.", origin);
+	}
+
+	public void clearPluginCache(String origin) {
+		evict(origin, false, "plugin-cache", "plugin-config-cache", "plugin-dto-cache");
+		clear("plugin-dto-page-cache");
+		logger.debug("{} Cleared plugin cache.", origin);
+	}
+
+	public void clearTemplateCache(String origin) {
+		clearTemplateCache(origin, null);
+	}
+
+	/**
+	 * Only notifies security listeners when the changed template may be _config/security (tag is null, matches, or deletes it).
+	 */
+	public void clearTemplateCache(String origin, String tag) {
+		evict(origin, false, "template-cache", "template-config-cache", "template-schemas-cache", "template-defaults-cache", "template-dto-cache");
+		// Security config is inherited by sub-origins
+		evict(origin, true, "template-cache-wrapped");
+		if (tag == null || "_config/security".equals(isDeletorTag(tag) ? deletedTag(tag) : tag)) securityListeners.forEach(listener -> listener.accept(origin(origin)));
+		clear("template-dto-page-cache");
+		logger.debug("{} Cleared template cache.", origin);
+	}
+
+	private void clear(String name) {
+		var cache = cacheManager.getCache(name);
+		if (cache != null) cache.clear();
+	}
+
+	private void evict(String origin, boolean nested, String ...names) {
+		var o = origin(origin);
+		for (var name : names) {
+			var cache = cacheManager.getCache(name);
+			if (cache == null) continue;
+			if (cache.getNativeCache() instanceof Cache<?, ?> c) {
+				c.asMap().keySet().removeIf(key -> keyMatches(key, o, nested));
+			} else {
+				cache.clear();
+			}
+		}
+	}
+
+	/**
+	 * Cache keys are either a qualified tag (tag + origin), a list starting with
+	 * the origin, or one of the fixed keys for the local origin.
+	 */
+	private boolean keyMatches(Object key, String origin, boolean nested) {
+		if (key instanceof List<?> l && !l.isEmpty() && l.getFirst() instanceof String o) return originMatches(o, origin, nested);
+		if (key instanceof String s) {
+			if (LOCAL_KEYS.contains(s) && originMatches(props.getLocalOrigin(), origin, nested)) return true;
+			return originMatches(tagOrigin(s), origin, nested);
+		}
+		return true;
+	}
+
+	private boolean originMatches(String keyOrigin, String origin, boolean nested) {
+		if (nested) return isSubOrigin(origin, keyOrigin);
+		return origin.equals(origin(keyOrigin));
 	}
 
 	@Cacheable("user-cache")
-	@Transactional(readOnly = true)
-	public UserDto getUser(String tag) {
-		return userRepository.findOneByQualifiedTag(tag)
-			.map(dtoMapper::domainToDto)
+	public User getUser(String qualifiedTag) {
+		if (isEmpty(qualifiedTag)) return null;
+		return merge(userRepository.findAllByQualifiedSuffix(qualifiedTag.substring(1)))
+			.orElse(null);
+	}
+
+	@Cacheable(value = "external-user-cache", key = "{#origin, #externalId}")
+	public Optional<User> getUserByExternalId(String origin, String externalId) {
+		return merge(userRepository.findAllByOriginAndExternalId(origin, externalId));
+	}
+
+	public User createUser(String tag, String origin, String externalId) {
+		var user = new User();
+		user.setTag(tag);
+		user.setOrigin(origin);
+		user.setExternal(External.builder()
+			.ids(List.of(externalId))
+			.build());
+		ingestUser.create(user);
+		return user;
+	}
+
+	public void setExternalId(String tag, String origin, String externalId) {
+		userRepository.setExternalId(tag, origin, externalId);
+	}
+
+	@Cacheable(value = "user-cache", key = "'+user'")
+	public User user() {
+		return userRepository.findOneByQualifiedTag("+user" + props.getLocalOrigin())
 			.orElse(null);
 	}
 
 	@Cacheable(value = "config-cache", key = "#tag + #origin + '@' + #url")
-	@Transactional(readOnly = true)
 	public <T> T getConfig(String url, String origin, String tag, Class<T> toValueType) {
 		configCacheTags.add(tag);
 		return refRepository.findOneByUrlAndOrigin(url, origin)
@@ -119,7 +279,6 @@ public class ConfigCache {
 	}
 
 	@Cacheable(value = "config-cache", key = "#tag + #origin")
-	@Transactional(readOnly = true)
 	public <T> List<T> getAllConfigs(String origin, String tag, Class<T> toValueType) {
 		configCacheTags.add(tag);
 		return refRepository.findAll(
@@ -130,73 +289,109 @@ public class ConfigCache {
 			.toList();
 	}
 
+	@Cacheable(value = "config-cache", key = "'+plugin/origin' + #local")
+	public RefDto getRemote(String local) {
+		configCacheTags.add("+plugin/origin");
+		String origin = "";
+		while (isNotBlank(local)) {
+			var finalLocal = local;
+			var remote = refRepository.findAll(
+					RefFilter.builder()
+						.origin(origin)
+						.query("+plugin/origin").build().spec())
+				.stream()
+				.filter(r -> finalLocal.equals(getOrigin(r).getLocal()))
+				.findFirst()
+				.map(dtoMapper::domainToDto)
+				.orElse(null);
+			if (remote != null) return remote;
+			var p = parts(local);
+			origin = fromParts(origin, p[0]);
+			p[0] = "";
+			local = fromParts(p);
+		}
+		return null;
+	}
+
 	public boolean isConfigTag(String tag) {
 		return configCacheTags.contains(tag);
 	}
 
 	@Cacheable(value = "plugin-config-cache", key = "#tag + #origin")
-	@Transactional(readOnly = true)
-	public <T> T getPluginConfig(String tag, String origin, Class<T> toValueType) {
+	public <T> Optional<T> getPluginConfig(String tag, String origin, Class<T> toValueType) {
+		if (!pluginRepository.existsByQualifiedTag(tag + origin)) return empty();
 		return pluginRepository.findByTagAndOrigin(tag, origin)
 			.map(Plugin::getConfig)
-			.or(() -> Optional.of(objectMapper.createObjectNode()))
 			.map(n -> objectMapper.convertValue(n, toValueType))
-			.get();
+			.or(() -> ofNullable(objectMapper.convertValue(objectMapper.createObjectNode(), toValueType)));
 	}
 
 	@Cacheable(value = "plugin-cache", key = "#tag + #origin")
-	@Transactional(readOnly = true)
 	public Optional<Plugin> getPlugin(String tag, String origin) {
 		return pluginRepository.findByTagAndOrigin(tag, origin);
 	}
 
-	@Cacheable("plugin-metadata-cache")
-	@Transactional(readOnly = true)
-	public List<String> getMetadataPlugins(String origin) {
-		return pluginRepository.findAllByGenerateMetadataByOrigin(origin);
-	}
-
-	@Cacheable("all-plugins-cache")
-	@Transactional(readOnly = true)
-	public List<PluginDto> getAllPlugins(String origin) {
-		return pluginRepository.findAllByOrigin(origin)
-			.stream()
-			.map(dtoMapper::domainToDto)
-			.toList();
-	}
-
 	@Cacheable(value = "template-config-cache", key = "#template + #origin")
-	@Transactional(readOnly = true)
-	public <T> T getTemplateConfig(String template, String origin, Class<T> toValueType) {
+	public <T> Optional<T> getTemplateConfig(String template, String origin, Class<T> toValueType) {
 		return templateRepository.findByTemplateAndOrigin(template, origin)
 			.map(Template::getConfig)
-			.or(() -> Optional.of(objectMapper.createObjectNode()))
-			.map(n -> objectMapper.convertValue(n, toValueType))
-			.get();
+			.map(n -> objectMapper.convertValue(n, toValueType));
 	}
 
 	@Cacheable(value = "template-cache", key = "#template + #origin")
-	@Transactional(readOnly = true)
 	public Optional<Template> getTemplate(String template, String origin) {
 		return templateRepository.findByTemplateAndOrigin(template, origin);
 	}
 
 	@Cacheable(value = "template-cache", key = "'_config/server'")
-	@Transactional(readOnly = true)
 	public ServerConfig root() {
-		return getTemplateConfig("_config/server", props.getLocalOrigin(),  ServerConfig.class);
-	}
-
-	@Cacheable(value = "template-cache-wrapped", key = "'_config/security' + #origin")
-	@Transactional(readOnly = true)
-	public SecurityConfig security(String origin) {
-		// TODO: crawl origin hierarchy until found
-		return getTemplateConfig("_config/security", origin, SecurityConfig.class)
+		return getTemplateConfig(concat("_config/server", props.getWorkerOrigin()), props.getLocalOrigin(), ServerConfig.class)
+			.or(() -> getTemplateConfig("_config/server", props.getLocalOrigin(), ServerConfig.class))
+			.orElse(ServerConfig.builderFor(props.getOrigin()).build())
 			.wrap(props);
 	}
 
-	@Cacheable("template-schemas-cache")
-	@Transactional(readOnly = true)
+	public void rootUpdate(Consumer<ServerConfig> listener) {
+		listener.accept(self.root());
+		rootListeners.add(listener);
+	}
+
+	/**
+	 * Called with an origin whose security settings, and those of its sub-origins, may have changed.
+	 */
+	public void securityUpdate(Consumer<String> listener) {
+		securityListeners.add(listener);
+	}
+
+	@ServiceActivator(inputChannel = "templateRxChannel")
+	public void handleTemplateUpdate(Message<TemplateDto> message) {
+		var template = message.getPayload();
+		if (isBlank(template.getTag())) return;
+		if (!origin(props.getLocalOrigin()).equals(origin(template.getOrigin()))) return;
+		if (concat("_config/server", props.getWorkerOrigin()).equals(template.getTag())) {
+			logger.debug("Server config template updated, updating listeners");
+			rootListeners.forEach(listener -> listener.accept(self.root()));
+		}
+	}
+
+	@Cacheable(value = "template-cache", key = "'_config/index'")
+	public Index index() {
+		return getTemplateConfig(concat("_config/index", props.getWorkerOrigin()), props.getLocalOrigin(), Index.class)
+			.or(() -> getTemplateConfig("_config/index", props.getLocalOrigin(), Index.class))
+			.orElse(Index.builder().build());
+	}
+
+	@Cacheable(value = "template-cache-wrapped", key = "'_config/security' + #origin")
+	public SecurityConfig security(String origin) {
+		do {
+			var security = getTemplateConfig("_config/security", origin, SecurityConfig.class);
+			if (security.isPresent()) return security.get().wrap(props);
+			origin = parentOrigin(origin);
+		} while (isNotBlank(origin));
+		return new SecurityConfig().wrap(props);
+	}
+
+	@Cacheable(value = "template-schemas-cache", key = "#tag + #origin")
 	public List<TemplateDto> getSchemas(String tag, String origin) {
 		return templateRepository.findAllForTagAndOriginWithSchema(tag, origin)
 			.stream()
@@ -204,21 +399,30 @@ public class ConfigCache {
 			.toList();
 	}
 
-	@Cacheable("all-templates-cache")
-	@Transactional(readOnly = true)
-	public List<TemplateDto> getAllTemplates(String origin) {
-		return templateRepository.findAllByOrigin(origin)
+	@Cacheable(value = "template-defaults-cache", key = "#tag + #origin")
+	public List<TemplateDto> getDefaults(String tag, String origin) {
+		return templateRepository.findAllForTagAndOriginWithDefaults(tag, origin)
 			.stream()
 			.map(dtoMapper::domainToDto)
 			.toList();
 	}
 
-	private Template config() {
-		var config = ServerConfig.builderFor(props.getLocalOrigin()).build();
+	private Template config(String name) {
+		var config = ServerConfig.builderFor(subOrigin(props.getLocalOrigin(), props.getWorkerOrigin())).build();
 		var template = new Template();
 		template.setOrigin(props.getLocalOrigin());
-		template.setTag("_config/server");
-		template.setName("Server Config");
+		template.setTag(concat("_config/server", props.getWorkerOrigin()));
+		template.setName(name);
+		template.setConfig(objectMapper.convertValue(config, ObjectNode.class));
+		return template;
+	}
+
+	private Template index(String name) {
+		var config = Index.builder().build();
+		var template = new Template();
+		template.setOrigin("");
+		template.setTag("_config/index");
+		template.setName(name);
 		template.setConfig(objectMapper.convertValue(config, ObjectNode.class));
 		return template;
 	}
