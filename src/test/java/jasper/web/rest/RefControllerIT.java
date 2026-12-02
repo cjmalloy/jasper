@@ -2,6 +2,7 @@ package jasper.web.rest;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jasper.IntegrationTest;
+import jasper.component.ConfigCache;
 import jasper.domain.Ref;
 import jasper.repository.RefRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,9 +16,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.ArrayList;
 import java.util.List;
 
+import static jasper.repository.filter.Query.QUERY_LEN;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -38,11 +41,17 @@ class RefControllerIT {
 	@Autowired
 	private ObjectMapper objectMapper;
 
+	@Autowired
+	private ConfigCache configCache;
+
 	private static final String URL = "https://www.example.com/";
 
 	@BeforeEach
 	void setup() {
 		refRepository.deleteAll();
+		configCache.clearUserCache();
+		configCache.clearPluginCache();
+		configCache.clearTemplateCache();
 	}
 
 	@Test
@@ -250,5 +259,129 @@ class RefControllerIT {
 			.andExpect(status().isForbidden());
 
 		assertThat(refRepository.findOneByUrlAndOrigin(URL, "@b")).isPresent();
+	}
+
+	@Test
+	@WithMockUser(value = "+user/tester", roles = {"MOD"})
+	void testSearchWithUrlAndRankSortShouldSucceed() throws Exception {
+		var ref = new Ref();
+		ref.setUrl("http://repl-web");
+		ref.setTitle("Repl Web App");
+		ref.setTags(new ArrayList<>(List.of("public")));
+		refRepository.save(ref);
+
+		mockMvc
+			.perform(get("/api/v1/ref/page")
+				.param("sort", "rank,DESC")
+				.param("search", "http://repl-web")
+				.param("size", "24")
+				.accept(MediaType.APPLICATION_JSON))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.content[0].url").value("http://repl-web"));
+	}
+
+	@Test
+	void testPageWithMalformedQueryShouldFail() throws Exception {
+		for (var query : List.of("!", "a:!", "!|a", "!:a", "()", "a:()", "!()", "(a", "a)", "a!", "a!b", "(".repeat(QUERY_LEN))) {
+			mockMvc
+				.perform(get("/api/v1/ref/page")
+					.param("query", query))
+				.andExpect(status().isBadRequest());
+		}
+	}
+
+	@Test
+	void testPageWithNegatedGroupQuery() throws Exception {
+		mockMvc
+			.perform(get("/api/v1/ref/page")
+				.param("query", "!(a|b):!(!c)"))
+			.andExpect(status().isOk());
+	}
+
+	@Test
+	void testPageAndCountWithResponseFilters() throws Exception {
+		for (var path : List.of("/api/v1/ref/page", "/api/v1/ref/count")) {
+			mockMvc
+				.perform(get(path)
+					.param("filter", "metadata->remotePlugins->plugin/user/read/after/10")
+					.param("filter", "metadata->plugins->plugin/comment:num/before/3")
+					.param("filter", "metadata->newResponse/after/2026-01-01T00:00:00.5Z")
+					.param("filter", "metadata->newResponse/before/2026-01-02T00:00:00Z")
+					.param("filter", "metadata->newReaction/after/2026-01-01T00:00:00Z")
+					.param("filter", "metadata->plugins->plugin/comment/equals/0")
+					.param("filter", "created/after/2026-01-01T00:00:00Z"))
+				.andExpect(status().isOk());
+		}
+	}
+
+	@Test
+	void testPageWithInvalidResponseCountFilterShouldFail() throws Exception {
+		for (var value : List.of("metadata->plugins->plugin/comment/after/abc", "metadata->plugins->plugin/comment:len/after/1", "metadata->newResponse/after/yesterday", "title/after/abc", "modified/2026-01-01T00:00:00Z", "modified/since/2026-01-01T00:00:00Z")) {
+			mockMvc
+				.perform(get("/api/v1/ref/page")
+					.param("filter", value))
+				.andExpect(status().isBadRequest());
+		}
+	}
+
+	@Test
+	@WithMockUser(value = "+user/tester@a", roles = {"USER"})
+	void testPageWithPrivateResponseCountFilterShouldFail() throws Exception {
+		mockMvc
+			.perform(get("/api/v1/ref/page")
+				.param("filter", "metadata->plugins->_plugin/secret/equals/0"))
+			.andExpect(status().isForbidden());
+	}
+
+	@Test
+	void testPageWithTagLenShouldFail() throws Exception {
+		for (var path : List.of("/api/v1/ref/page", "/api/v1/ref/count")) {
+			mockMvc
+				.perform(get(path)
+					.param("filter", "tag:len/equals/1"))
+				.andExpect(status().isBadRequest());
+		}
+		mockMvc
+			.perform(get("/api/v1/ref/page")
+				.param("sort", "tag:len"))
+			.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void testPageWithExtColumnFilterShouldFail() throws Exception {
+		for (var value : List.of("config->name/equals/a", "external->ids:len/after/0", "schema->type/equals/a", "defaults->a:num/after/1")) {
+			mockMvc
+				.perform(get("/api/v1/ref/page")
+					.param("filter", value))
+				.andExpect(status().isBadRequest());
+		}
+	}
+
+	@Test
+	void testPageWithTagsLen() throws Exception {
+		for (var path : List.of("/api/v1/ref/page", "/api/v1/ref/count")) {
+			mockMvc
+				.perform(get(path)
+					.param("filter", "tags:len/equals/1"))
+				.andExpect(status().isOk());
+		}
+		mockMvc
+			.perform(get("/api/v1/ref/page")
+				.param("sort", "tags:len"))
+			.andExpect(status().isOk());
+	}
+
+	@Test
+	void testPageWithoutTrailingSlash() throws Exception {
+		mockMvc
+			.perform(get("/api/v1/ref/page"))
+			.andExpect(status().isOk());
+	}
+
+	@Test
+	void testPageWithTrailingSlashNotFound() throws Exception {
+		mockMvc
+			.perform(get("/api/v1/ref/page/"))
+			.andExpect(status().isNotFound());
 	}
 }

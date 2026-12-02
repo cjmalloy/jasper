@@ -13,11 +13,11 @@ import jasper.errors.InvalidPushException;
 import jasper.errors.ModifiedException;
 import jasper.errors.NotFoundException;
 import jasper.repository.TemplateRepository;
-import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionSystemException;
@@ -29,6 +29,9 @@ import java.time.Instant;
 import static jasper.component.Replicator.deletedTag;
 import static jasper.component.Replicator.deletorTag;
 import static jasper.component.Replicator.isDeletorTag;
+import static jasper.util.DbConstraint.isPkViolation;
+import static jasper.util.DbConstraint.isUniqueModifiedOriginViolation;
+import static jasper.util.Transactions.afterCommit;
 
 @Component
 public class IngestTemplate {
@@ -59,11 +62,18 @@ public class IngestTemplate {
 	public void create(Template template) {
 		if (isDeletorTag(template.getTag())) {
 			if (templateRepository.existsByQualifiedTag(deletedTag(template.getQualifiedTag()))) throw new AlreadyExistsException();
+			if (existingTombstone(template)) return;
 		} else {
 			delete(deletorTag(template.getQualifiedTag()));
 		}
 		validate.template(template.getOrigin(), template);
-		ensureCreateUniqueModified(template);
+		try {
+			ensureCreateUniqueModified(template);
+		} catch (AlreadyExistsException e) {
+			// Tombstone created concurrently
+			if (isDeletorTag(template.getTag()) && existingTombstone(template)) return;
+			throw e;
+		}
 		messages.updateTemplate(template);
 	}
 
@@ -80,16 +90,10 @@ public class IngestTemplate {
 		validate.template(template.getOrigin(), template);
 		try {
 			templateRepository.save(template);
-		} catch (DataIntegrityViolationException | PersistenceException e) {
+		} catch (DataIntegrityViolationException | PersistenceException | JpaSystemException e) {
 			if (e instanceof EntityExistsException) throw new AlreadyExistsException();
-			if (e instanceof ConstraintViolationException c) {
-				if ("template_pkey".equals(c.getConstraintName())) throw new AlreadyExistsException();
-				if ("template_modified_origin_key".equals(c.getConstraintName())) throw new DuplicateModifiedDateException();
-			}
-			if (e.getCause() instanceof ConstraintViolationException c) {
-				if ("template_pkey".equals(c.getConstraintName())) throw new AlreadyExistsException();
-				if ("template_modified_origin_key".equals(c.getConstraintName())) throw new DuplicateModifiedDateException();
-			}
+			if (isPkViolation(e, "template")) throw new AlreadyExistsException();
+			if (isUniqueModifiedOriginViolation(e, "template")) throw new DuplicateModifiedDateException();
 			throw e;
 		} catch (TransactionSystemException e) {
 			if (e.getCause() instanceof RollbackException r) {
@@ -106,7 +110,13 @@ public class IngestTemplate {
 	@Timed(value = "jasper.template", histogram = true)
 	public void delete(String qualifiedTag) {
 		templateRepository.deleteByQualifiedTag(qualifiedTag);
-		messages.deleteTemplate(qualifiedTag);
+		afterCommit(() -> messages.deleteTemplate(qualifiedTag));
+	}
+
+	private boolean existingTombstone(Template template) {
+		var existing = templateRepository.findOneByQualifiedTag(template.getQualifiedTag());
+		existing.ifPresent(e -> template.setModified(e.getModified()));
+		return existing.isPresent();
 	}
 
 	void ensureCreateUniqueModified(Template template) {
@@ -122,21 +132,12 @@ public class IngestTemplate {
 					return null;
 				});
 				break;
-			} catch (DataIntegrityViolationException | PersistenceException e) {
+			} catch (DataIntegrityViolationException | PersistenceException | JpaSystemException e) {
 				if (e instanceof EntityExistsException) throw new AlreadyExistsException();
-				if (e instanceof ConstraintViolationException c) {
-					if ("template_pkey".equals(c.getConstraintName())) throw new AlreadyExistsException();
-					if ("template_modified_origin_key".equals(c.getConstraintName())) {
-						if (count > props.getIngestMaxRetry()) throw new DuplicateModifiedDateException();
-						continue;
-					}
-				}
-				if (e.getCause() instanceof ConstraintViolationException c) {
-					if ("template_pkey".equals(c.getConstraintName())) throw new AlreadyExistsException();
-					if ("template_modified_origin_key".equals(c.getConstraintName())) {
-						if (count > props.getIngestMaxRetry()) throw new DuplicateModifiedDateException();
-						continue;
-					}
+				if (isPkViolation(e, "template")) throw new AlreadyExistsException();
+				if (isUniqueModifiedOriginViolation(e, "template")) {
+					if (count > props.getIngestMaxRetry()) throw new DuplicateModifiedDateException();
+					continue;
 				}
 				throw e;
 			}
@@ -167,18 +168,10 @@ public class IngestTemplate {
 					return null;
 				});
 				break;
-			} catch (DataIntegrityViolationException | PersistenceException e) {
-				if (e instanceof ConstraintViolationException c) {
-					if ("template_modified_origin_key".equals(c.getConstraintName())) {
-						if (count > props.getIngestMaxRetry()) throw new DuplicateModifiedDateException();
-						continue;
-					}
-				}
-				if (e.getCause() instanceof ConstraintViolationException c) {
-					if ("template_modified_origin_key".equals(c.getConstraintName())) {
-						if (count > props.getIngestMaxRetry()) throw new DuplicateModifiedDateException();
-						continue;
-					}
+			} catch (DataIntegrityViolationException | PersistenceException | JpaSystemException e) {
+				if (isUniqueModifiedOriginViolation(e, "template")) {
+					if (count > props.getIngestMaxRetry()) throw new DuplicateModifiedDateException();
+					continue;
 				}
 				throw e;
 			}

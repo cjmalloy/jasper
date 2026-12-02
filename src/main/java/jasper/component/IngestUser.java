@@ -13,11 +13,11 @@ import jasper.errors.InvalidPushException;
 import jasper.errors.ModifiedException;
 import jasper.errors.NotFoundException;
 import jasper.repository.UserRepository;
-import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionSystemException;
@@ -29,6 +29,9 @@ import java.time.Instant;
 import static jasper.component.Replicator.deletedTag;
 import static jasper.component.Replicator.deletorTag;
 import static jasper.component.Replicator.isDeletorTag;
+import static jasper.util.DbConstraint.isPkViolation;
+import static jasper.util.DbConstraint.isUniqueModifiedOriginViolation;
+import static jasper.util.Transactions.afterCommit;
 
 
 @Component
@@ -57,10 +60,17 @@ public class IngestUser {
 	public void create(User user) {
 		if (isDeletorTag(user.getTag())) {
 			if (userRepository.existsByQualifiedTag(deletedTag(user.getQualifiedTag()))) throw new AlreadyExistsException();
+			if (existingTombstone(user)) return;
 		} else {
 			delete(deletorTag(user.getQualifiedTag()));
 		}
-		ensureCreateUniqueModified(user);
+		try {
+			ensureCreateUniqueModified(user);
+		} catch (AlreadyExistsException e) {
+			// Tombstone created concurrently
+			if (isDeletorTag(user.getTag()) && existingTombstone(user)) return;
+			throw e;
+		}
 		messages.updateUser(user);
 	}
 
@@ -75,16 +85,10 @@ public class IngestUser {
 	public void push(User user) {
 		try {
 			userRepository.save(user);
-		} catch (DataIntegrityViolationException | PersistenceException e) {
+		} catch (DataIntegrityViolationException | PersistenceException | JpaSystemException e) {
 			if (e instanceof EntityExistsException) throw new AlreadyExistsException();
-			if (e instanceof ConstraintViolationException c) {
-				if ("users_pkey".equals(c.getConstraintName())) throw new AlreadyExistsException();
-				if ("users_modified_origin_key".equals(c.getConstraintName())) throw new DuplicateModifiedDateException();
-			}
-			if (e.getCause() instanceof ConstraintViolationException c) {
-				if ("users_pkey".equals(c.getConstraintName())) throw new AlreadyExistsException();
-				if ("users_modified_origin_key".equals(c.getConstraintName())) throw new DuplicateModifiedDateException();
-			}
+			if (isPkViolation(e, "users")) throw new AlreadyExistsException();
+			if (isUniqueModifiedOriginViolation(e, "users")) throw new DuplicateModifiedDateException();
 			throw e;
 		} catch (TransactionSystemException e) {
 			if (e.getCause() instanceof RollbackException r) {
@@ -101,7 +105,13 @@ public class IngestUser {
 	@Timed(value = "jasper.user", histogram = true)
 	public void delete(String qualifiedTag) {
 		userRepository.deleteByQualifiedTag(qualifiedTag);
-		messages.deleteUser(qualifiedTag);
+		afterCommit(() -> messages.deleteUser(qualifiedTag));
+	}
+
+	private boolean existingTombstone(User user) {
+		var existing = userRepository.findOneByQualifiedTag(user.getQualifiedTag());
+		existing.ifPresent(e -> user.setModified(e.getModified()));
+		return existing.isPresent();
 	}
 
 	void ensureCreateUniqueModified(User user) {
@@ -117,21 +127,12 @@ public class IngestUser {
 					return null;
 				});
 				break;
-			} catch (DataIntegrityViolationException | PersistenceException e) {
+			} catch (DataIntegrityViolationException | PersistenceException | JpaSystemException e) {
 				if (e instanceof EntityExistsException) throw new AlreadyExistsException();
-				if (e instanceof ConstraintViolationException c) {
-					if ("users_pkey".equals(c.getConstraintName())) throw new AlreadyExistsException();
-					if ("users_modified_origin_key".equals(c.getConstraintName())) {
-						if (count > props.getIngestMaxRetry()) throw new DuplicateModifiedDateException();
-						continue;
-					}
-				}
-				if (e.getCause() instanceof ConstraintViolationException c) {
-					if ("users_pkey".equals(c.getConstraintName())) throw new AlreadyExistsException();
-					if ("users_modified_origin_key".equals(c.getConstraintName())) {
-						if (count > props.getIngestMaxRetry()) throw new DuplicateModifiedDateException();
-						continue;
-					}
+				if (isPkViolation(e, "users")) throw new AlreadyExistsException();
+				if (isUniqueModifiedOriginViolation(e, "users")) {
+					if (count > props.getIngestMaxRetry()) throw new DuplicateModifiedDateException();
+					continue;
 				}
 				throw e;
 			}
@@ -168,18 +169,10 @@ public class IngestUser {
 					return null;
 				});
 				break;
-			} catch (DataIntegrityViolationException | PersistenceException e) {
-				if (e instanceof ConstraintViolationException c) {
-					if ("users_modified_origin_key".equals(c.getConstraintName())) {
-						if (count > props.getIngestMaxRetry()) throw new DuplicateModifiedDateException();
-						continue;
-					}
-				}
-				if (e.getCause() instanceof ConstraintViolationException c) {
-					if ("users_modified_origin_key".equals(c.getConstraintName())) {
-						if (count > props.getIngestMaxRetry()) throw new DuplicateModifiedDateException();
-						continue;
-					}
+			} catch (DataIntegrityViolationException | PersistenceException | JpaSystemException e) {
+				if (isUniqueModifiedOriginViolation(e, "users")) {
+					if (count > props.getIngestMaxRetry()) throw new DuplicateModifiedDateException();
+					continue;
 				}
 				throw e;
 			}

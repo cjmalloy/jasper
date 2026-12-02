@@ -8,7 +8,10 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import jasper.aop.ClearIdle;
 import jasper.component.HttpCache;
 import jasper.domain.User;
 import jasper.errors.NotFoundException;
@@ -29,13 +32,15 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
-import java.security.NoSuchAlgorithmException;
+import java.security.GeneralSecurityException;
 import java.time.Instant;
+import java.util.List;
 
 import static jasper.domain.proj.Tag.QTAG_LEN;
 import static jasper.repository.filter.Query.QUERY_LEN;
 import static jasper.repository.filter.Query.SEARCH_LEN;
 
+@ClearIdle
 @RestController
 @RequestMapping("api/v1/user")
 @Validated
@@ -92,8 +97,7 @@ public class UserController {
 		@RequestParam(required = false) Integer nesting,
 		@RequestParam(required = false) Integer level,
 		@RequestParam(required = false) Boolean deleted,
-		@RequestParam(required = false) Instant modifiedBefore,
-		@RequestParam(required = false) Instant modifiedAfter,
+		@RequestParam(required = false) @Size(max = 100) List<@NotBlank @Length(max = TagFilter.FILTER_LEN) @Pattern(regexp = TagFilter.FILTER) String> filter,
 		@RequestParam(required = false) @Length(max = SEARCH_LEN) String search
 	) {
 		return httpCache.ifNotModifiedPage(userService.page(
@@ -103,14 +107,13 @@ public class UserController {
 				.level(level)
 				.deleted(deleted)
 				.search(search)
-				.modifiedBefore(modifiedBefore)
-				.modifiedAfter(modifiedAfter)
+				.filter(filter)
 				.build(),
 			pageable));
 	}
 
 	@ApiResponses({
-		@ApiResponse(responseCode = "204"),
+		@ApiResponse(responseCode = "200"),
 		@ApiResponse(responseCode = "404", content = @Content(schema = @Schema(ref = "https://opensource.zalando.com/problem/schema.yaml#/Problem"))),
 		@ApiResponse(responseCode = "409", content = @Content(schema = @Schema(ref = "https://opensource.zalando.com/problem/schema.yaml#/Problem"))),
 	})
@@ -122,7 +125,7 @@ public class UserController {
 	}
 
 	@ApiResponses({
-		@ApiResponse(responseCode = "204"),
+		@ApiResponse(responseCode = "200"),
 		@ApiResponse(responseCode = "409", content = @Content(schema = @Schema(ref = "https://opensource.zalando.com/problem/schema.yaml#/Problem"))),
 	})
 	@PatchMapping(consumes = "application/json-patch+json")
@@ -135,11 +138,10 @@ public class UserController {
 	}
 
 	@ApiResponses({
-		@ApiResponse(responseCode = "204"),
+		@ApiResponse(responseCode = "200"),
 		@ApiResponse(responseCode = "409", content = @Content(schema = @Schema(ref = "https://opensource.zalando.com/problem/schema.yaml#/Problem"))),
 	})
 	@PatchMapping(consumes = "application/merge-patch+json")
-	@ResponseStatus(HttpStatus.NO_CONTENT)
 	Instant mergeUser(
 		@RequestParam @Length(max = QTAG_LEN) @Pattern(regexp = jasper.domain.proj.Tag.QTAG_REGEX) String tag,
 		@RequestParam Instant cursor,
@@ -149,15 +151,14 @@ public class UserController {
 	}
 
 	@ApiResponses({
-		@ApiResponse(responseCode = "204"),
+		@ApiResponse(responseCode = "200"),
 		@ApiResponse(responseCode = "404", content = @Content(schema = @Schema(ref = "https://opensource.zalando.com/problem/schema.yaml#/Problem"))),
 		@ApiResponse(responseCode = "409", content = @Content(schema = @Schema(ref = "https://opensource.zalando.com/problem/schema.yaml#/Problem"))),
 	})
 	@PostMapping("keygen")
-	@ResponseStatus(HttpStatus.NO_CONTENT)
 	Instant keygen(
 			@RequestParam @Length(max = QTAG_LEN) @Pattern(regexp = User.QTAG_REGEX) String tag
-	) throws NoSuchAlgorithmException, IOException {
+	) throws GeneralSecurityException, IOException {
 		return userService.keygen(tag);
 	}
 

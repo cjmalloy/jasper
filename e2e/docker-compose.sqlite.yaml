@@ -1,0 +1,49 @@
+services:
+  web:
+    environment:
+      SPRING_PROFILES_ACTIVE: prod,jwt,storage,file-cache,scripts,proxy,sqlite
+      # A WAL file like production, so reads use the read pool. tmpfs keeps each run fresh.
+      SPRING_DATASOURCE_URL: jdbc:sqlite:/db/db.sqlite?journal_mode=WAL&busy_timeout=10000&synchronous=NORMAL
+      SPRING_DATASOURCE_USERNAME: ''
+      SPRING_DATASOURCE_PASSWORD: ''
+    tmpfs:
+      - /db
+    depends_on:
+      db:
+        condition: service_started
+        required: false
+  repl-web:
+    environment:
+      SPRING_PROFILES_ACTIVE: prod,storage,file-cache,sqlite
+      # A WAL file like production, so reads use the read pool. tmpfs keeps each run fresh.
+      SPRING_DATASOURCE_URL: jdbc:sqlite:/db/db.sqlite?journal_mode=WAL&busy_timeout=10000&synchronous=NORMAL
+      SPRING_DATASOURCE_USERNAME: ''
+      SPRING_DATASOURCE_PASSWORD: ''
+    tmpfs:
+      - /db
+    depends_on:
+      repl-db:
+        condition: service_started
+        required: false
+  tunnel-web:
+    environment:
+      SPRING_PROFILES_ACTIVE: prod,storage,sqlite
+      # A WAL file like production, so reads use the read pool. tmpfs keeps each run fresh.
+      SPRING_DATASOURCE_URL: jdbc:sqlite:/db/db.sqlite?journal_mode=WAL&busy_timeout=10000&synchronous=NORMAL
+      SPRING_DATASOURCE_USERNAME: ''
+      SPRING_DATASOURCE_PASSWORD: ''
+    tmpfs:
+      - /db
+    depends_on:
+      tunnel-db:
+        condition: service_started
+        required: false
+  db:
+    profiles:
+      - never
+  repl-db:
+    profiles:
+      - never
+  tunnel-db:
+    profiles:
+      - never

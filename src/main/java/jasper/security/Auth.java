@@ -1,6 +1,5 @@
 package jasper.security;
 
-import io.jsonwebtoken.Claims;
 import jakarta.annotation.PostConstruct;
 import jasper.component.ConfigCache;
 import jasper.config.Config.SecurityConfig;
@@ -14,12 +13,19 @@ import jasper.domain.proj.Tag;
 import jasper.errors.FreshLoginException;
 import jasper.repository.RefRepository;
 import jasper.repository.filter.Query;
+import jasper.repository.filter.RefFilter;
+import jasper.repository.filter.TagFilter;
 import jasper.repository.spec.QualifiedTag;
+import jasper.repository.spec.SortSpec.Filter;
+import jasper.security.jwt.Claims;
 import jasper.security.jwt.JwtAuthentication;
 import jasper.service.dto.UserDto;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
@@ -46,7 +52,6 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import static io.jsonwebtoken.Jwts.claims;
 import static jasper.config.JacksonConfiguration.dump;
 import static jasper.domain.proj.HasOrigin.isSubOrigin;
 import static jasper.domain.proj.Tag.matchesTag;
@@ -237,7 +242,7 @@ public class Auth {
 	 */
 	public boolean freshLogin() {
 		var iat = getClaims().getIssuedAt();
-		if (iat != null && iat.toInstant().isAfter(Instant.now().minus(Duration.of(15, ChronoUnit.MINUTES)))) {
+		if (iat != null && iat.isAfter(Instant.now().minus(Duration.of(15, ChronoUnit.MINUTES)))) {
 			return true;
 		}
 		throw new FreshLoginException();
@@ -299,7 +304,8 @@ public class Auth {
 		// Tag URLs
 		if (tagUrl(url)) return canReadTag(urlToTag(url) + origin);
 		var maybeExisting = refRepository.findOneByUrlAndOrigin(url, origin);
-		return maybeExisting.filter(this::canReadRef).isPresent();
+		// Missing Refs can be watched for in a readable origin
+		return maybeExisting.map(this::canReadRef).orElseGet(() -> canReadOrigin(origin));
 	}
 
 	/**
@@ -349,7 +355,10 @@ public class Auth {
 		// Check if owner
 		if (owns(qualifiedTags)) return true;
 		// Check access tags
-		return captures(getWriteAccess(), qualifiedTags);
+		return captures(getWriteAccess(), qualifiedTags.stream()
+			// Remove public tags to avoid downward matching
+			.filter(tag -> !isPublicTag(tag.tag))
+			.toList());
 	}
 
 	/**
@@ -606,11 +615,15 @@ public class Auth {
 	public boolean canReadQuery(Query filter) {
 		// Min Role
 		if (!minRole()) return false;
+		var columns = filter instanceof RefFilter f
+			? f.filters().stream().map(Filter::column).toList()
+			: List.<String>of();
 		// Anyone can read the empty query (retrieve all Refs)
-		if (filter.getQuery() == null) return true;
+		if (filter.getQuery() == null && columns.isEmpty()) return true;
 		// Mod
 		if (hasRole(MOD)) return true;
-		var tagList = Arrays.stream(filter.getQuery().split("[!:|()\\s]+"))
+		if (!columns.stream().allMatch(this::canReadColumn)) return false;
+		var tagList = (filter.getQuery() == null ? Stream.<String>empty() : Arrays.stream(filter.getQuery().split("[!:|()\\s]+")))
 			.filter(StringUtils::isNotBlank)
 			.filter(Auth::isPrivateTag)
 			.filter(qt -> !isUser(qt))
@@ -618,6 +631,74 @@ public class Auth {
 			.toList();
 		if (tagList.isEmpty()) return true;
 		return captures(getTagReadAccess(), tagList);
+	}
+
+	/**
+	 * Silently remove sorts that reference private plugins or tags the user cannot read.
+	 */
+	public Pageable pageable(Pageable pageable) {
+		if (pageable == null || pageable.getSort().isUnsorted()) return pageable;
+		if (hasRole(MOD)) return pageable;
+		var orders = pageable.getSort().toList();
+		var filtered = orders.stream()
+			.filter(order -> canReadColumn(order.getProperty()))
+			.toList();
+		if (filtered.size() == orders.size()) return pageable;
+		return PageRequest.of(
+			pageable.getPageNumber(),
+			pageable.getPageSize(),
+			Sort.by(filtered));
+	}
+
+	/**
+	 * Can sort or filter Refs by this column. Columns on private plugins or tags reveal
+	 * their values, so the user must be able to read the tag, or own it.
+	 */
+	private boolean canReadColumn(String column) {
+		String afterPrefix;
+		if (column.startsWith("plugins->")) {
+			afterPrefix = column.substring("plugins->".length());
+		} else if (column.startsWith("metadata->plugins->")) {
+			afterPrefix = column.substring("metadata->plugins->".length());
+		} else if (column.startsWith("metadata->remotePlugins->")) {
+			afterPrefix = column.substring("metadata->remotePlugins->".length());
+		} else if (column.startsWith("tags->")) {
+			afterPrefix = column.substring("tags->".length());
+		} else {
+			return true;
+		}
+		int end = afterPrefix.indexOf("->");
+		if (end == -1) end = afterPrefix.indexOf(":");
+		var tag = end == -1 ? afterPrefix : afterPrefix.substring(0, end);
+		if (!isPrivateTag(tag)) return true;
+		if (isUser(tag)) return true;
+		return captures(getTagReadAccess(), QualifiedTag.selector(tag));
+	}
+
+	/**
+	 * User external data is only shown to mods and users who can write the user (see {@link #filterUser}),
+	 * so only mods may filter Users by it.
+	 */
+	public boolean canFilterUsers(TagFilter filter) {
+		if (hasRole(MOD)) return true;
+		return filter.filters().stream().noneMatch(f -> f.column().startsWith("external->"));
+	}
+
+	/**
+	 * Silently remove User sorts on external data unless mod, since it is hidden (see {@link #filterUser}).
+	 */
+	public Pageable userPageable(Pageable pageable) {
+		if (pageable == null || pageable.getSort().isUnsorted()) return pageable;
+		if (hasRole(MOD)) return pageable;
+		var orders = pageable.getSort().toList();
+		var filtered = orders.stream()
+			.filter(order -> !order.getProperty().equals("external") && !order.getProperty().startsWith("external->"))
+			.toList();
+		if (filtered.size() == orders.size()) return pageable;
+		return PageRequest.of(
+			pageable.getPageNumber(),
+			pageable.getPageSize(),
+			Sort.by(filtered));
 	}
 
 	/**
@@ -874,7 +955,7 @@ public class Auth {
 	protected Optional<User> getUser() {
 		if (user == null) {
 			var auth = ofNullable(getAuthentication());
-			user = auth.map(a -> a.getDetails() instanceof UserDto
+			user = auth.map(a -> a.getDetails() instanceof User
 				? (User) a.getDetails()
 				: null);
 			if (isLoggedIn() && user.isEmpty()) {
@@ -886,25 +967,24 @@ public class Auth {
 
 	public String getOrigin() {
 		if (origin == null) {
-			origin = props.getOrigin();
-			var originHeader = getOriginHeader();
-			if (originHeader != null && isSubOrigin(props.getLocalOrigin(), originHeader)) {
-				origin = originHeader;
-			}
+			origin = RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attribs
+				? resolveOrigin(props, attribs.getRequest().getHeader(LOCAL_ORIGIN_HEADER))
+				: props.getOrigin();
 		}
 		return origin;
 	}
 
-	private static String getOriginHeader() {
-		if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attribs) {
-			var originHeader = attribs.getRequest().getHeader(LOCAL_ORIGIN_HEADER);
-			logger.trace("{}: {}", LOCAL_ORIGIN_HEADER, originHeader);
-			if (isBlank(originHeader)) return null;
-			originHeader = originHeader.toLowerCase();
-			if ("default".equals(originHeader)) return "";
-			if (originHeader.matches(HasOrigin.REGEX)) return originHeader;
-		}
-		return null;
+	/**
+	 * Origin of a request from the Local-Origin header. Only depends on the header, so it can be
+	 * used before authentication (JWT validation and rate limiting).
+	 */
+	public static String resolveOrigin(Props props, String originHeader) {
+		logger.trace("{}: {}", LOCAL_ORIGIN_HEADER, originHeader);
+		if (isBlank(originHeader)) return props.getOrigin();
+		originHeader = originHeader.toLowerCase();
+		if ("default".equals(originHeader)) originHeader = "";
+		if (originHeader.matches(HasOrigin.REGEX) && isSubOrigin(props.getLocalOrigin(), originHeader)) return originHeader;
+		return props.getOrigin();
 	}
 
 	protected String getSubOrigins() {
@@ -1041,7 +1121,7 @@ public class Auth {
 			if (auth instanceof JwtAuthentication j) {
 				claims = j.getClaims();
 			} else {
-				claims = claims().build();
+				claims = Claims.EMPTY;
 			}
 		}
 		return claims;

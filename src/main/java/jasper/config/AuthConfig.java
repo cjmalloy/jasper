@@ -2,15 +2,14 @@ package jasper.config;
 
 import jasper.component.ConfigCache;
 import jasper.management.SecurityMetersService;
-import jasper.repository.RefRepository;
-import jasper.security.Auth;
 import jasper.security.jwt.TokenProvider;
 import jasper.security.jwt.TokenProviderImpl;
 import jasper.security.jwt.TokenProviderImplDefault;
 import jasper.security.jwt.TokenProviderImplNop;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
-import org.apache.hc.client5.http.ssl.SSLConnectionSocketFactory;
+import org.apache.hc.client5.http.ssl.DefaultClientTlsStrategy;
+import org.apache.hc.client5.http.ssl.HostnameVerificationPolicy;
 import org.apache.http.conn.ssl.TrustStrategy;
 import org.apache.http.ssl.SSLContexts;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -19,9 +18,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
-import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.web.client.RestTemplate;
-import org.springframework.web.context.annotation.ApplicationScope;
 
 import javax.net.ssl.HostnameVerifier;
 import java.security.KeyManagementException;
@@ -31,12 +28,6 @@ import java.security.cert.X509Certificate;
 
 @Configuration
 public class AuthConfig {
-
-	@Bean("authSingleton")
-	@ApplicationScope
-	public Auth authSingleton(Props props, RoleHierarchy roleHierarchy, ConfigCache configs, RefRepository refRepository) {
-		return new Auth(props, roleHierarchy, configs, refRepository);
-	}
 
 	@Bean
 	@Profile("!no-ssl")
@@ -50,9 +41,9 @@ public class AuthConfig {
 		TrustStrategy acceptingTrustStrategy = (X509Certificate[] chain, String authType) -> true;
 		HostnameVerifier hostnameVerifier = (s, sslSession) -> true;
 		var sslContext = SSLContexts.custom().loadTrustMaterial(null, acceptingTrustStrategy).build();
-		var csf = new SSLConnectionSocketFactory(sslContext, hostnameVerifier);
+		var tls = new DefaultClientTlsStrategy(sslContext, HostnameVerificationPolicy.CLIENT, hostnameVerifier);
 		var cm = PoolingHttpClientConnectionManagerBuilder.create()
-				.setSSLSocketFactory(csf)
+				.setTlsSocketStrategy(tls)
 				.build();
 		var httpClient = HttpClients.custom().setConnectionManager(cm).build();
 		var requestFactory = new HttpComponentsClientHttpRequestFactory();

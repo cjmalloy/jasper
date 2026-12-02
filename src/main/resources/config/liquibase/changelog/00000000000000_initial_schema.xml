@@ -52,12 +52,17 @@
 			CREATE INDEX ref_expanded_tags_index ON ref USING GIN((metadata->'expandedTags'));
 			CREATE INDEX ref_sources_index ON ref USING GIN(sources);
 			CREATE INDEX ref_alternate_urls_index ON ref USING GIN(alternate_urls);
+			CREATE INDEX ref_responses_index ON ref USING GIN ((metadata->'responses'));
+			CREATE INDEX ref_internal_responses_index ON ref USING GIN ((metadata->'internalResponses'));
 			ALTER TABLE ref
 				ADD COLUMN textsearch_en tsvector
 					GENERATED ALWAYS AS (setweight(to_tsvector('english', coalesce(title, '')),'A') ||
 										 setweight(to_tsvector('english', coalesce(comment, '')), 'B') ||
 										 setweight(to_tsvector('english', url), 'C')) STORED;
 			CREATE INDEX ref_fulltext_index ON ref USING GIN(textsearch_en);
+			CREATE INDEX ref_ignored_index ON ref (origin, modified) WHERE (metadata->>'ignored') = 'true';
+			CREATE INDEX ref_cascade_index ON ref (modified) WHERE (metadata->>'cascade') = 'true';
+			CREATE INDEX ref_regen_index ON ref (modified) WHERE metadata IS NULL OR (metadata->>'modified') IS NULL OR (metadata->>'regen') = 'true';
 		</sql>
 		<createIndex tableName="ref" indexName="ref_published_index">
 			<column name="published"/>
@@ -155,4 +160,135 @@
 		<addUniqueConstraint tableName="template" columnNames="modified, origin" />
 
 	</changeSet>
+
+	<changeSet author="chris" id="00000000000002" dbms="postgresql" runAlways="true" runOnChange="true">
+		<sql>CREATE OR REPLACE FUNCTION instr(text, text) RETURNS integer AS $$ SELECT strpos($1, $2) $$ LANGUAGE SQL IMMUTABLE;</sql>
+		<!-- Tag value sorting: first sub-tag after "{tag}/" of the first tag with a value, NULL if missing or not a valid number / duration. IMMUTABLE so they can be indexed. -->
+		<sql splitStatements="false">
+			CREATE OR REPLACE FUNCTION tag_value(tags jsonb, tag text) RETURNS text AS $$
+				SELECT split_part(substr(tv.t, length(tag) + 2), '/', 1)
+				FROM jsonb_array_elements_text(tags) WITH ORDINALITY AS tv(t, i)
+				WHERE starts_with(tv.t, tag || '/')
+				ORDER BY tv.i
+				LIMIT 1
+			$$ LANGUAGE SQL IMMUTABLE PARALLEL SAFE SET search_path FROM CURRENT;
+		</sql>
+		<sql splitStatements="false">
+			CREATE OR REPLACE FUNCTION tag_value_num(tags jsonb, tag text) RETURNS numeric AS $$
+				SELECT CASE WHEN tv.v ~ '^[0-9]{1,30}([.][0-9]{1,30})?$' THEN tv.v::numeric END
+				FROM (SELECT tag_value(tags, tag) AS v) tv
+			$$ LANGUAGE SQL IMMUTABLE PARALLEL SAFE SET search_path FROM CURRENT;
+		</sql>
+		<sql splitStatements="false">
+			CREATE OR REPLACE FUNCTION tag_value_dur(tags jsonb, tag text) RETURNS numeric AS $$
+				SELECT CASE WHEN tv.v ~ '^P(?=[0-9]|T[0-9])([0-9]{1,6}Y)?([0-9]{1,6}M)?([0-9]{1,6}W)?([0-9]{1,6}D)?(T(?=[0-9])([0-9]{1,6}H)?([0-9]{1,6}M)?([0-9]{1,9}([.][0-9]{1,9})?S)?)?$'
+					THEN extract(epoch FROM tv.v::interval) END
+				FROM (SELECT upper(tag_value(tags, tag)) AS v) tv
+			$$ LANGUAGE SQL IMMUTABLE PARALLEL SAFE SET search_path FROM CURRENT;
+		</sql>
+	</changeSet>
+
+	<changeSet author="chris" id="00000000000004" dbms="postgresql">
+		<sql>
+			CREATE EXTENSION IF NOT EXISTS pg_trgm;
+			CREATE INDEX IF NOT EXISTS ref_title_trgm_index ON ref USING GIN (title gin_trgm_ops);
+			CREATE INDEX IF NOT EXISTS ref_comment_trgm_index ON ref USING GIN (comment gin_trgm_ops);
+			CREATE INDEX IF NOT EXISTS ref_url_trgm_index ON ref USING GIN (url gin_trgm_ops);
+			CREATE INDEX IF NOT EXISTS ext_tag_trgm_index ON ext USING GIN (lower(tag) gin_trgm_ops);
+			CREATE INDEX IF NOT EXISTS ext_name_trgm_index ON ext USING GIN (lower(name) gin_trgm_ops);
+			CREATE INDEX IF NOT EXISTS users_tag_trgm_index ON users USING GIN (lower(tag) gin_trgm_ops);
+			CREATE INDEX IF NOT EXISTS users_name_trgm_index ON users USING GIN (lower(name) gin_trgm_ops);
+			CREATE INDEX IF NOT EXISTS plugin_tag_trgm_index ON plugin USING GIN (lower(tag) gin_trgm_ops);
+			CREATE INDEX IF NOT EXISTS plugin_name_trgm_index ON plugin USING GIN (lower(name) gin_trgm_ops);
+			CREATE INDEX IF NOT EXISTS template_tag_trgm_index ON template USING GIN (lower(tag) gin_trgm_ops);
+			CREATE INDEX IF NOT EXISTS template_name_trgm_index ON template USING GIN (lower(name) gin_trgm_ops);
+		</sql>
+	</changeSet>
+
+	<changeSet author="chris" id="00000000000005" dbms="postgresql" runAlways="true" runOnChange="true">
+		<!-- Enable PostGIS if available and define IMMUTABLE safe_geom(jsonb) for spatial queries and GiST indexes. -->
+		<sql splitStatements="false"><![CDATA[
+			DO $postgis$
+			BEGIN
+				IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'postgis')
+					AND EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'postgis') THEN
+					BEGIN
+						CREATE EXTENSION IF NOT EXISTS postgis;
+					EXCEPTION WHEN insufficient_privilege THEN
+						RAISE NOTICE 'PostGIS extension is available but could not be created due to insufficient privileges';
+					END;
+				END IF;
+				IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'postgis') THEN
+					EXECUTE $fn$
+						CREATE OR REPLACE FUNCTION safe_geom(val jsonb) RETURNS geometry AS $$
+						DECLARE
+							g geometry;
+							lat double precision;
+							lon double precision;
+						BEGIN
+							IF val IS NULL OR jsonb_typeof(val) != 'object' THEN
+								RETURN NULL;
+							END IF;
+							IF val->>'type' = 'Feature' THEN
+								val := val->'geometry';
+								IF val IS NULL OR jsonb_typeof(val) != 'object' THEN
+									RETURN NULL;
+								END IF;
+							END IF;
+							IF val->>'type' = 'FeatureCollection' THEN
+								IF jsonb_typeof(val->'features') != 'array' THEN
+									RETURN NULL;
+								END IF;
+								RETURN (SELECT ST_Collect(safe_geom(f)) FROM jsonb_array_elements(val->'features') f);
+							END IF;
+							IF val ? 'type' AND val->>'type' IN ('Point', 'LineString', 'Polygon', 'MultiPoint', 'MultiLineString', 'MultiPolygon', 'GeometryCollection') THEN
+								g := ST_SetSRID(ST_Force2D(ST_GeomFromGeoJSON(val::text)), 4326);
+								IF g IS NULL OR ST_IsEmpty(g) THEN
+									RETURN NULL;
+								END IF;
+								IF ST_XMin(g) < -180 OR ST_XMax(g) > 180 OR ST_YMin(g) < -90 OR ST_YMax(g) > 90 THEN
+									RETURN NULL;
+								END IF;
+								-- [0, 0] is the unset default of a Point
+								IF GeometryType(g) = 'POINT' AND ST_X(g) = 0 AND ST_Y(g) = 0 THEN
+									RETURN NULL;
+								END IF;
+								-- Repair unclosed or short rings so GEOS predicates don't fail the whole query
+								IF NOT (ST_IsValidDetail(g)).valid THEN
+									g := ST_MakeValid(g);
+									IF g IS NULL OR ST_IsEmpty(g) THEN
+										RETURN NULL;
+									END IF;
+								END IF;
+								RETURN g;
+							END IF;
+							IF jsonb_typeof(val->'lat') = 'number' AND jsonb_typeof(val->'lng') = 'number' THEN
+								lat := (val->>'lat')::double precision;
+								lon := (val->>'lng')::double precision;
+							ELSIF jsonb_typeof(val->'lat') = 'number' AND jsonb_typeof(val->'lon') = 'number' THEN
+								lat := (val->>'lat')::double precision;
+								lon := (val->>'lon')::double precision;
+							ELSIF jsonb_typeof(val->'latitude') = 'number' AND jsonb_typeof(val->'longitude') = 'number' THEN
+								lat := (val->>'latitude')::double precision;
+								lon := (val->>'longitude')::double precision;
+							ELSE
+								RETURN NULL;
+							END IF;
+							IF lat < -90 OR lat > 90 OR lon < -180 OR lon > 180 THEN
+								RETURN NULL;
+							END IF;
+							RETURN ST_SetSRID(ST_MakePoint(lon, lat), 4326);
+						EXCEPTION WHEN OTHERS THEN
+							RETURN NULL;
+						END;
+						$$ LANGUAGE plpgsql IMMUTABLE SET search_path FROM CURRENT
+					$fn$
+					-- PostgreSQL < 17 can't start the EXCEPTION subtransaction in a parallel query
+					|| CASE WHEN current_setting('server_version_num')::int >= 170000 THEN ' PARALLEL SAFE' ELSE ' PARALLEL UNSAFE' END;
+				END IF;
+			END;
+			$postgis$;
+		]]></sql>
+	</changeSet>
+
 </databaseChangeLog>
