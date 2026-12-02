@@ -88,6 +88,13 @@ public class Index {
 		} else {
 			indexRepository.dropFulltext();
 		}
+		if (index.isFuzzy()) {
+			try {
+				indexRepository.buildFuzzy();
+			} catch (Exception ignored) {}
+		} else {
+			indexRepository.dropFuzzy();
+		}
 		if (index.isPublished()) {
 			try {
 				indexRepository.buildPublished();
@@ -101,6 +108,41 @@ public class Index {
 			} catch (Exception ignored) {}
 		} else {
 			indexRepository.dropModified();
+		}
+		if (index.isCreated()) {
+			try {
+				indexRepository.buildCreated();
+			} catch (Exception ignored) {}
+		} else {
+			indexRepository.dropCreated();
+		}
+		if (index.isTitle()) {
+			try {
+				indexRepository.buildTitle();
+			} catch (Exception ignored) {}
+		} else {
+			indexRepository.dropTitle();
+		}
+		if (index.isOrigin()) {
+			try {
+				indexRepository.buildOrigin();
+			} catch (Exception ignored) {}
+		} else {
+			indexRepository.dropOrigin();
+		}
+		if (index.isNewResponse()) {
+			try {
+				indexRepository.buildNewResponse();
+			} catch (Exception ignored) {}
+		} else {
+			indexRepository.dropNewResponse();
+		}
+		if (index.isNewReaction()) {
+			try {
+				indexRepository.buildNewReaction();
+			} catch (Exception ignored) {}
+		} else {
+			indexRepository.dropNewReaction();
 		}
 		if (index.isIgnored()) {
 			try {
@@ -127,6 +169,21 @@ public class Index {
 			indexRepository.updateHotTags(index.getHotTags());
 		} catch (Exception e) {
 			logger.error("Error updating hot tag indices", e);
+		}
+		try {
+			indexRepository.updateHotPlugins(index.getHotPlugins());
+		} catch (Exception e) {
+			logger.error("Error updating hot plugin indices", e);
+		}
+		try {
+			indexRepository.updateHotResponses(index.getHotResponses());
+		} catch (Exception e) {
+			logger.error("Error updating hot response indices", e);
+		}
+		try {
+			indexRepository.updateHotRemoteResponses(index.getHotRemoteResponses());
+		} catch (Exception e) {
+			logger.error("Error updating hot remote response indices", e);
 		}
 	}
 

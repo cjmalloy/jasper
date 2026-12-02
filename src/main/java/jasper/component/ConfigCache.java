@@ -32,13 +32,14 @@ import org.springframework.integration.annotation.ServiceActivator;
 import org.springframework.messaging.Message;
 import org.springframework.stereotype.Component;
 
-import java.security.interfaces.RSAPublicKey;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
+import static jasper.component.Replicator.deletedTag;
+import static jasper.component.Replicator.isDeletorTag;
 import static jasper.domain.User.merge;
 import static jasper.domain.proj.HasOrigin.fromParts;
 import static jasper.domain.proj.HasOrigin.isSubOrigin;
@@ -50,8 +51,8 @@ import static jasper.domain.proj.Tag.tagOrigin;
 import static jasper.plugin.Origin.getOrigin;
 import static jasper.repository.spec.QualifiedTag.concat;
 import static jasper.util.Crypto.keyPair;
-import static jasper.util.Crypto.writeRsaPrivatePem;
-import static jasper.util.Crypto.writeSshRsa;
+import static jasper.util.Crypto.writeSshPrivateKey;
+import static jasper.util.Crypto.writeSshPublicKey;
 import static java.util.Optional.empty;
 import static java.util.Optional.ofNullable;
 import static org.apache.commons.lang3.StringUtils.isBlank;
@@ -99,6 +100,7 @@ public class ConfigCache {
 
 	Set<String> configCacheTags = ConcurrentHashMap.newKeySet();
 	Set<Consumer<ServerConfig>> rootListeners = ConcurrentHashMap.newKeySet();
+	Set<Consumer<String>> securityListeners = ConcurrentHashMap.newKeySet();
 
 	@PostConstruct
 	public void init() {
@@ -121,9 +123,9 @@ public class ConfigCache {
 				var user = new User();
 				user.setTag("+user");
 				user.setOrigin(props.getLocalOrigin());
-				var kp = keyPair();
-				user.setKey(writeRsaPrivatePem(kp.getPrivate()).getBytes());
-				user.setPubKey(writeSshRsa(((RSAPublicKey) kp.getPublic()), KeyUtils.getFingerPrint(kp.getPublic())).getBytes());
+				var kp = keyPair(root().getKeyType(), root().getKeySize());
+				user.setKey(writeSshPrivateKey(kp));
+				user.setPubKey(writeSshPublicKey(kp.getPublic(), KeyUtils.getFingerPrint(kp.getPublic())));
 				ingestUser.create(user);
 			} catch (Exception e) {
 				// Could not generate host keys
@@ -165,8 +167,9 @@ public class ConfigCache {
 		"template-defaults-cache",
 		"template-dto-cache",
 		"template-dto-page-cache",
-	}, allEntries = true)
+	}, allEntries = true, beforeInvocation = true)
 	public void clearTemplateCache() {
+		securityListeners.forEach(listener -> listener.accept(""));
 		logger.debug("Cleared template cache.");
 	}
 
@@ -183,9 +186,17 @@ public class ConfigCache {
 	}
 
 	public void clearTemplateCache(String origin) {
+		clearTemplateCache(origin, null);
+	}
+
+	/**
+	 * Only notifies security listeners when the changed template may be _config/security (tag is null, matches, or deletes it).
+	 */
+	public void clearTemplateCache(String origin, String tag) {
 		evict(origin, false, "template-cache", "template-config-cache", "template-schemas-cache", "template-defaults-cache", "template-dto-cache");
 		// Security config is inherited by sub-origins
 		evict(origin, true, "template-cache-wrapped");
+		if (tag == null || "_config/security".equals(isDeletorTag(tag) ? deletedTag(tag) : tag)) securityListeners.forEach(listener -> listener.accept(origin(origin)));
 		clear("template-dto-page-cache");
 		logger.debug("{} Cleared template cache.", origin);
 	}
@@ -345,12 +356,19 @@ public class ConfigCache {
 		rootListeners.add(listener);
 	}
 
+	/**
+	 * Called with an origin whose security settings, and those of its sub-origins, may have changed.
+	 */
+	public void securityUpdate(Consumer<String> listener) {
+		securityListeners.add(listener);
+	}
+
 	@ServiceActivator(inputChannel = "templateRxChannel")
 	public void handleTemplateUpdate(Message<TemplateDto> message) {
 		var template = message.getPayload();
 		if (isBlank(template.getTag())) return;
-		if (isNotBlank(template.getOrigin())) return;
-		if (concat("_config/server", props.getWorkerOrigin()).equals(template.getTag() + template.getOrigin())) {
+		if (!origin(props.getLocalOrigin()).equals(origin(template.getOrigin()))) return;
+		if (concat("_config/server", props.getWorkerOrigin()).equals(template.getTag())) {
 			logger.debug("Server config template updated, updating listeners");
 			rootListeners.forEach(listener -> listener.accept(self.root()));
 		}

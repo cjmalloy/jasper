@@ -99,24 +99,13 @@ public class RefController {
 	HttpEntity<Page<RefDto>> getRefPage(
 		@PageableDefault @ParameterObject Pageable pageable,
 		@RequestParam(required = false) @Length(max = QUERY_LEN) @Pattern(regexp = RefFilter.QUERY) String query,
-		@RequestParam(required = false) @Length(max = TAG_LEN) @Pattern(regexp = jasper.domain.proj.Tag.REGEX) String noDescendents,
+		@RequestParam(required = false) Integer nesting,
 		@RequestParam(required = false) @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String url,
 		@RequestParam(required = false) Boolean obsolete,
 		@RequestParam(required = false) @Length(max = URL_LEN) @Pattern(regexp = Ref.SCHEME_REGEX) String scheme,
 		@RequestParam(required = false) @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String sources,
-		@RequestParam(required = false) @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String noSources,
 		@RequestParam(required = false) @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String responses,
-		@RequestParam(required = false) @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String noResponses,
-		@RequestParam(required = false) Instant modifiedBefore,
-		@RequestParam(required = false) Instant modifiedAfter,
-		@RequestParam(required = false) Instant publishedBefore,
-		@RequestParam(required = false) Instant publishedAfter,
-		@RequestParam(required = false) Instant createdBefore,
-		@RequestParam(required = false) Instant createdAfter,
-		@RequestParam(required = false) Instant responseBefore,
-		@RequestParam(required = false) Instant responseAfter,
-		@RequestParam(required = false) @Size(max = 100) List<@NotBlank @Length(max = TAG_LEN) @Pattern(regexp = Plugin.REGEX) String> pluginResponse,
-		@RequestParam(required = false) @Size(max = 100) List<@NotBlank @Length(max = TAG_LEN) @Pattern(regexp = Plugin.REGEX) String> noPluginResponse,
+		@RequestParam(required = false) @Size(max = 100) List<@NotBlank @Length(max = RefFilter.FILTER_LEN) @Pattern(regexp = RefFilter.FILTER) String> filter,
 		@RequestParam(required = false) @Size(max = 100) List<@NotBlank @Length(max = TAG_LEN) @Pattern(regexp = Plugin.REGEX) String> userResponse,
 		@RequestParam(required = false) @Size(max = 100) List<@NotBlank @Length(max = TAG_LEN) @Pattern(regexp = Plugin.REGEX) String> noUserResponse,
 		@RequestParam(required = false) @Length(max = SEARCH_LEN) String search
@@ -153,25 +142,14 @@ public class RefController {
 				.obsolete(obsolete)
 				.scheme(scheme)
 				.query(query)
-				.noDescendents(noDescendents)
+				.nesting(nesting)
 				.search(search)
 				.rankedOrder(rankedSort)
 				.sources(sources)
-				.noSources(noSources)
 				.responses(responses)
-				.noResponses(noResponses)
-				.pluginResponse(pluginResponse)
-				.noPluginResponse(noPluginResponse)
 				.userResponse(userResponse)
 				.noUserResponse(noUserResponse)
-				.modifiedBefore(modifiedBefore)
-				.modifiedAfter(modifiedAfter)
-				.publishedBefore(publishedBefore)
-				.publishedAfter(publishedAfter)
-				.createdBefore(createdBefore)
-				.createdAfter(createdAfter)
-				.responseBefore(responseBefore)
-				.responseAfter(responseAfter).build(),
+				.filter(filter).build(),
 			pageable));
 	}
 
@@ -182,25 +160,13 @@ public class RefController {
 	@GetMapping("count")
 	long countRefs(
 		@RequestParam(required = false) @Length(max = QUERY_LEN) @Pattern(regexp = RefFilter.QUERY) String query,
-		@RequestParam(required = false) @Length(max = TAG_LEN) @Pattern(regexp = jasper.domain.proj.Tag.REGEX) String noDescendents,
 		@RequestParam(required = false) Integer nesting,
 		@RequestParam(required = false) @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String url,
 		@RequestParam(required = false) Boolean obsolete,
 		@RequestParam(required = false) @Length(max = URL_LEN) @Pattern(regexp = Ref.SCHEME_REGEX) String scheme,
 		@RequestParam(required = false) @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String sources,
-		@RequestParam(required = false) @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String noSources,
 		@RequestParam(required = false) @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String responses,
-		@RequestParam(required = false) @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String noResponses,
-		@RequestParam(required = false) Instant modifiedBefore,
-		@RequestParam(required = false) Instant modifiedAfter,
-		@RequestParam(required = false) Instant publishedBefore,
-		@RequestParam(required = false) Instant publishedAfter,
-		@RequestParam(required = false) Instant createdBefore,
-		@RequestParam(required = false) Instant createdAfter,
-		@RequestParam(required = false) Instant responseBefore,
-		@RequestParam(required = false) Instant responseAfter,
-		@RequestParam(required = false) @Size(max = 100) List<@NotBlank @Length(max = TAG_LEN) @Pattern(regexp = Plugin.REGEX) String> pluginResponse,
-		@RequestParam(required = false) @Size(max = 100) List<@NotBlank @Length(max = TAG_LEN) @Pattern(regexp = Plugin.REGEX) String> noPluginResponse,
+		@RequestParam(required = false) @Size(max = 100) List<@NotBlank @Length(max = RefFilter.FILTER_LEN) @Pattern(regexp = RefFilter.FILTER) String> filter,
 		@RequestParam(required = false) @Size(max = 100) List<@NotBlank @Length(max = TAG_LEN) @Pattern(regexp = Plugin.REGEX) String> userResponse,
 		@RequestParam(required = false) @Size(max = 100) List<@NotBlank @Length(max = TAG_LEN) @Pattern(regexp = Plugin.REGEX) String> noUserResponse,
 		@RequestParam(required = false) @Length(max = SEARCH_LEN) String search
@@ -208,32 +174,20 @@ public class RefController {
 		return refService.count(
 			RefFilter.builder()
 				.query(query)
-				.noDescendents(noDescendents)
 				.nesting(nesting)
 				.search(search)
 				.url(url)
 				.obsolete(obsolete)
 				.scheme(scheme)
 				.sources(sources)
-				.noSources(noSources)
 				.responses(responses)
-				.noResponses(noResponses)
-				.pluginResponse(pluginResponse)
-				.noPluginResponse(noPluginResponse)
 				.userResponse(userResponse)
 				.noUserResponse(noUserResponse)
-				.modifiedBefore(modifiedBefore)
-				.modifiedAfter(modifiedAfter)
-				.publishedBefore(publishedBefore)
-				.publishedAfter(publishedAfter)
-				.createdBefore(createdBefore)
-				.createdAfter(createdAfter)
-				.responseBefore(responseBefore)
-				.responseAfter(responseAfter).build());
+				.filter(filter).build());
 	}
 
 	@ApiResponses({
-		@ApiResponse(responseCode = "204"),
+		@ApiResponse(responseCode = "200"),
 		@ApiResponse(responseCode = "403", content = @Content(schema = @Schema(ref = "https://opensource.zalando.com/problem/schema.yaml#/Problem"))),
 		@ApiResponse(responseCode = "404", content = @Content(schema = @Schema(ref = "https://opensource.zalando.com/problem/schema.yaml#/Problem"))),
 		@ApiResponse(responseCode = "409", content = @Content(schema = @Schema(ref = "https://opensource.zalando.com/problem/schema.yaml#/Problem"))),
@@ -246,7 +200,7 @@ public class RefController {
 	}
 
 	@ApiResponses({
-		@ApiResponse(responseCode = "204"),
+		@ApiResponse(responseCode = "200"),
 		@ApiResponse(responseCode = "400", content = @Content(schema = @Schema(ref = "https://opensource.zalando.com/problem/schema.yaml#/Problem"))),
 		@ApiResponse(responseCode = "403", content = @Content(schema = @Schema(ref = "https://opensource.zalando.com/problem/schema.yaml#/Problem"))),
 		@ApiResponse(responseCode = "409", content = @Content(schema = @Schema(ref = "https://opensource.zalando.com/problem/schema.yaml#/Problem"))),
@@ -262,7 +216,7 @@ public class RefController {
 	}
 
 	@ApiResponses({
-		@ApiResponse(responseCode = "204"),
+		@ApiResponse(responseCode = "200"),
 		@ApiResponse(responseCode = "400", content = @Content(schema = @Schema(ref = "https://opensource.zalando.com/problem/schema.yaml#/Problem"))),
 		@ApiResponse(responseCode = "403", content = @Content(schema = @Schema(ref = "https://opensource.zalando.com/problem/schema.yaml#/Problem"))),
 		@ApiResponse(responseCode = "409", content = @Content(schema = @Schema(ref = "https://opensource.zalando.com/problem/schema.yaml#/Problem"))),

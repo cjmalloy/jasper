@@ -8,6 +8,8 @@ import jasper.config.SecurityConfiguration;
 import jasper.domain.Ref;
 import jasper.domain.User;
 import jasper.repository.RefRepository;
+import jasper.repository.filter.RefFilter;
+import jasper.repository.filter.TagFilter;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -27,6 +29,7 @@ import static jasper.repository.spec.QualifiedTag.qt;
 import static jasper.repository.spec.QualifiedTag.selector;
 import static jasper.security.AuthoritiesConstants.ANONYMOUS;
 import static jasper.security.AuthoritiesConstants.EDITOR;
+import static jasper.security.AuthoritiesConstants.MOD;
 import static jasper.security.AuthoritiesConstants.USER;
 import static jasper.security.AuthoritiesConstants.VIEWER;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -935,6 +938,161 @@ public class AuthUnitTest {
 	}
 
 	@Test
+	void testCanReadQuery_TagValuePublic() {
+		var user = getUser("+user/test");
+		var auth = getAuth(user, VIEWER);
+
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("tags->custom/progress:num/after/50")).build()))
+			.isTrue();
+	}
+
+	@Test
+	void testCanReadQuery_TagValuePrivate() {
+		var user = getUser("+user/test");
+		user.getTagReadAccess().add("_custom");
+		var auth = getAuth(user, VIEWER);
+
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("tags->_custom/progress:num/before/50")).build()))
+			.isTrue();
+	}
+
+	@Test
+	void testCanReadQuery_TagValueUserTag() {
+		var user = getUser("_user/test");
+		var auth = getAuth(user, VIEWER);
+
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("tags->_user/test:num/after/50")).build()))
+			.isTrue();
+	}
+
+	@Test
+	void testCanReadQuery_TagValueAfterPrivateFailed() {
+		var user = getUser("+user/test");
+		var auth = getAuth(user, USER);
+
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("tags->_custom/progress:num/after/50")).build()))
+			.isFalse();
+	}
+
+	@Test
+	void testCanReadQuery_TagValueBeforePrivateFailed() {
+		var user = getUser("+user/test");
+		var auth = getAuth(user, USER);
+
+		assertThat(auth.canReadQuery(RefFilter.builder().query("custom").filter(List.of("tags->_custom/progress/before/50")).build()))
+			.isFalse();
+	}
+
+	@Test
+	void testCanReadQuery_PluginValuePublic() {
+		var user = getUser("+user/test");
+		var auth = getAuth(user, VIEWER);
+
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("plugins->plugin/test->size:num/after/50")).build()))
+			.isTrue();
+	}
+
+	@Test
+	void testCanReadQuery_PluginValuePrivate() {
+		var user = getUser("+user/test");
+		user.getTagReadAccess().add("_plugin/secret");
+		var auth = getAuth(user, VIEWER);
+
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("plugins->_plugin/secret->size:num/before/50")).build()))
+			.isTrue();
+	}
+
+	@Test
+	void testCanReadQuery_PluginValuePrivateFailed() {
+		var user = getUser("+user/test");
+		var auth = getAuth(user, USER);
+
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("plugins->_plugin/secret->size:num/after/50")).build()))
+			.isFalse();
+		assertThat(auth.canReadQuery(RefFilter.builder().query("custom").filter(List.of("plugins->_plugin/secret->name/before/a")).build()))
+			.isFalse();
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("plugins->_plugin/secret:num/after/50")).build()))
+			.isFalse();
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("plugins->_plugin/secret/after/a")).build()))
+			.isFalse();
+	}
+
+	@Test
+	void testCanReadQuery_PluginResponsePrivate() {
+		var user = getUser("+user/test");
+		user.getTagReadAccess().add("_plugin/secret");
+		var auth = getAuth(user, VIEWER);
+
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("metadata->plugins->_plugin/secret/after/0")).build())).isTrue();
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("metadata->plugins->_plugin/secret/equals/0")).build())).isTrue();
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("metadata->remotePlugins->_plugin/secret/after/0")).build())).isTrue();
+	}
+
+	@Test
+	void testCanReadQuery_PluginResponsePrivateFailed() {
+		var user = getUser("+user/test");
+		var auth = getAuth(user, USER);
+
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("metadata->plugins->plugin/comment/after/0")).build())).isTrue();
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("metadata->remotePlugins->plugin/comment/after/0")).build())).isTrue();
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("metadata->plugins->_plugin/secret/after/0")).build())).isFalse();
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("metadata->plugins->_plugin/secret/equals/0")).build())).isFalse();
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("metadata->remotePlugins->_plugin/secret/after/0")).build())).isFalse();
+		assertThat(auth.canReadQuery(RefFilter.builder().query("custom").filter(List.of("metadata->remotePlugins->plugin/comment/after/0", "metadata->remotePlugins->_plugin/secret/after/0")).build())).isFalse();
+	}
+
+	@Test
+	void testCanReadQuery_ResponseCountPrivate() {
+		var user = getUser("+user/test");
+		user.getTagReadAccess().add("_plugin/secret");
+		var auth = getAuth(user, VIEWER);
+
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("metadata->plugins->_plugin/secret/after/10")).build())).isTrue();
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("metadata->remotePlugins->_plugin/secret:num/before/10")).build())).isTrue();
+	}
+
+	@Test
+	void testCanReadQuery_ResponseCountPrivateFailed() {
+		var user = getUser("+user/test");
+		var auth = getAuth(user, USER);
+
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("metadata->remotePlugins->plugin/user/read/after/10")).build())).isTrue();
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("metadata->plugins->_plugin/secret/after/10")).build())).isFalse();
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("metadata->remotePlugins->_plugin/secret:num/before/10")).build())).isFalse();
+	}
+
+	@Test
+	void testCanReadQuery_ResponseCountPrivateMod() {
+		var user = getUser("+user/test");
+		var auth = getAuth(user, MOD);
+
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("metadata->plugins->_plugin/secret/after/10")).build())).isTrue();
+		assertThat(auth.canReadQuery(RefFilter.builder().filter(List.of("metadata->plugins->_plugin/secret/after/0")).build())).isTrue();
+	}
+
+	@Test
+	void testCanFilterUsers() {
+		var auth = getAuth(getUser("+user/test"), USER);
+
+		assertThat(auth.canFilterUsers(TagFilter.builder().build())).isTrue();
+		assertThat(auth.canFilterUsers(TagFilter.builder().filter(List.of("external->ids:len/after/0")).build())).isFalse();
+		assertThat(auth.canFilterUsers(TagFilter.builder().filter(List.of("external->ids:len/before/0")).build())).isFalse();
+		assertThat(getAuth(getUser("+user/test"), MOD).canFilterUsers(TagFilter.builder().filter(List.of("external->ids:len/after/0")).build())).isTrue();
+	}
+
+	@Test
+	void testUserPageable() {
+		var pageable = PageRequest.of(0, 20, Sort.by("external->ids[0]", "external", "tag"));
+
+		assertThat(getAuth(getUser("+user/test"), USER).userPageable(pageable).getSort().toList())
+			.extracting(Sort.Order::getProperty)
+			.containsExactly("tag");
+		assertThat(getAuth(getUser("+user/test"), MOD).userPageable(pageable).getSort().toList())
+			.extracting(Sort.Order::getProperty)
+			.containsExactly("external->ids[0]", "external", "tag");
+	}
+
+	@Test
 	void testFilterSort_PrivatePluginWithAccess() {
 		var user = getUser("+user/test");
 		user.getTagReadAccess().add("_custom");
@@ -983,6 +1141,31 @@ public class AuthUnitTest {
 
 		var pageable = PageRequest.of(0, 20, Sort.by("metadata->plugins->_custom->field"));
 		assertThat(auth.pageable(pageable).getSort().isUnsorted())
+			.isTrue();
+	}
+
+	@Test
+	void testFilterSort_MetadataRemotePrivatePluginWithAccess() {
+		var user = getUser("+user/test");
+		user.getTagReadAccess().add("_plugin/secret");
+		var auth = getAuth(user, VIEWER);
+
+		assertThat(auth.pageable(PageRequest.of(0, 20, Sort.by("metadata->remotePlugins->_plugin/secret"))).getSort().isSorted())
+			.isTrue();
+		assertThat(auth.pageable(PageRequest.of(0, 20, Sort.by("metadata->remotePlugins->_plugin/secret:num"))).getSort().isSorted())
+			.isTrue();
+	}
+
+	@Test
+	void testFilterSort_MetadataRemotePrivatePluginWithoutAccess() {
+		var user = getUser("+user/test");
+		var auth = getAuth(user, USER);
+
+		assertThat(auth.pageable(PageRequest.of(0, 20, Sort.by("metadata->remotePlugins->_plugin/secret"))).getSort().isUnsorted())
+			.isTrue();
+		assertThat(auth.pageable(PageRequest.of(0, 20, Sort.by("metadata->remotePlugins->_plugin/secret:num"))).getSort().isUnsorted())
+			.isTrue();
+		assertThat(auth.pageable(PageRequest.of(0, 20, Sort.by("metadata->remotePlugins->plugin/comment:num"))).getSort().isSorted())
 			.isTrue();
 	}
 

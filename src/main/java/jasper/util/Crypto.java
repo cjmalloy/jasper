@@ -1,46 +1,45 @@
 package jasper.util;
 
-import org.bouncycastle.util.io.pem.PemObject;
-import org.bouncycastle.util.io.pem.PemWriter;
+import org.apache.sshd.common.config.keys.writer.openssh.OpenSSHKeyPairResourceWriter;
+import org.apache.sshd.common.util.security.SecurityUtils;
 
-import javax.xml.bind.DatatypeConverter;
 import java.io.ByteArrayOutputStream;
-import java.io.DataOutputStream;
 import java.io.IOException;
-import java.io.StringWriter;
+import java.security.GeneralSecurityException;
 import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.security.NoSuchAlgorithmException;
-import java.security.PrivateKey;
-import java.security.interfaces.RSAPublicKey;
+import java.security.PublicKey;
 
 public class Crypto {
 
-    public static KeyPair keyPair() throws NoSuchAlgorithmException {
-		var kpg = KeyPairGenerator.getInstance("RSA");
-		kpg.initialize(4096);
+	/**
+	 * Generate an SSH key pair.
+	 * @param type "ed25519", "ecdsa" or "rsa"
+	 * @param size bits for "ecdsa" (256, 384 or 521, default 256) and "rsa" (default 4096). Ignored for "ed25519".
+	 */
+	public static KeyPair keyPair(String type, Integer size) throws GeneralSecurityException {
+		var kpg = switch (type) {
+			case "ed25519" -> SecurityUtils.getKeyPairGenerator(SecurityUtils.EDDSA);
+			case "ecdsa" -> SecurityUtils.getKeyPairGenerator("EC");
+			case "rsa" -> SecurityUtils.getKeyPairGenerator("RSA");
+			default -> throw new IllegalArgumentException("Unsupported key type " + type);
+		};
+		kpg.initialize(switch (type) {
+			case "ecdsa" -> size == null ? 256 : size;
+			case "rsa" -> size == null ? 4096 : size;
+			default -> 256;
+		});
 		return kpg.generateKeyPair();
-    }
+	}
 
-    public static String writeRsaPrivatePem(PrivateKey privateKey) throws IOException {
-        var pkout = new StringWriter();
-        try (var writer = new PemWriter(pkout)) {
-            writer.writeObject(new PemObject(
-                "PRIVATE KEY",
-                privateKey.getEncoded()));
-        }
-        return pkout.toString();
-    }
+	public static byte[] writeSshPrivateKey(KeyPair keyPair) throws IOException, GeneralSecurityException {
+		var out = new ByteArrayOutputStream();
+		OpenSSHKeyPairResourceWriter.INSTANCE.writePrivateKey(keyPair, null, null, out);
+		return out.toByteArray();
+	}
 
-    public static String writeSshRsa(RSAPublicKey publicKey, String comment) throws IOException {
-        ByteArrayOutputStream os = new ByteArrayOutputStream();
-        DataOutputStream dos = new DataOutputStream(os);
-        dos.writeInt("ssh-rsa".getBytes().length);
-        dos.write("ssh-rsa".getBytes());
-        dos.writeInt(publicKey.getPublicExponent().toByteArray().length);
-        dos.write(publicKey.getPublicExponent().toByteArray());
-        dos.writeInt(publicKey.getModulus().toByteArray().length);
-        dos.write(publicKey.getModulus().toByteArray());
-        return "ssh-rsa " + DatatypeConverter.printBase64Binary(os.toByteArray()) + " " + comment;
-    }
+	public static byte[] writeSshPublicKey(PublicKey publicKey, String comment) throws IOException, GeneralSecurityException {
+		var out = new ByteArrayOutputStream();
+		OpenSSHKeyPairResourceWriter.INSTANCE.writePublicKey(publicKey, comment, out);
+		return out.toString().trim().getBytes();
+	}
 }

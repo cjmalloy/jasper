@@ -20,6 +20,7 @@ import static org.hibernate.query.sqm.produce.function.StandardArgumentsValidato
 import static org.hibernate.query.sqm.produce.function.StandardFunctionReturnTypeResolvers.invariant;
 
 public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
+
 	@Override
 	public void initializeFunctionRegistry(FunctionContributions functionContributions) {
 		super.initializeFunctionRegistry(functionContributions);
@@ -73,6 +74,9 @@ public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
 		functionRegistry.registerPattern("cast_to_int", "(?1)::integer", integer);
 		functionRegistry.registerPattern("cast_to_numeric", "(?1)::numeric", doubleType);
 		functionRegistry.registerPattern("jsonb_array_length", "jsonb_array_length(?1)", integer);
+		functionRegistry.registerPattern("safe_numeric", "(CASE WHEN jsonb_typeof(?1) = 'number' THEN (?1)::numeric END)", doubleType);
+		functionRegistry.registerPattern("safe_jsonb_array_length", "(CASE WHEN jsonb_typeof(?1) = 'array' THEN jsonb_array_length(?1) END)", integer);
+		functionRegistry.registerPattern("jsonb_array_element", "jsonb_array_element(?1, ?2)", jsonb);
 		functionRegistry.registerPattern("jsonb_array_element_text", "jsonb_array_element_text(?1, ?2)", string);
 		// origin_nesting: returns 0 for blank or '@', otherwise count of '.' + 1
 		functionRegistry.registerPattern("origin_nesting", "CASE WHEN ?1 = '' OR ?1 = '@' THEN 0 ELSE (LENGTH(?1) - LENGTH(REPLACE(?1, '.', '')) + 1) END", integer);
@@ -90,6 +94,14 @@ public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
 		functionRegistry.registerPattern("collate_c", "(?1) COLLATE \"C\"", string);
 		// jsonb_array_append: append a text value to a JSON array
 		functionRegistry.registerPattern("jsonb_array_append", "(?1 || to_jsonb(CAST(?2 AS text)))", jsonb);
+		// pg_trgm word similarity match (?1 <% ?2 uses GIN gin_trgm_ops index) and ranking
+		functionRegistry.registerPattern("ts_match_vq", "(?1 @@ ?2)", bool);
+		functionRegistry.registerPattern("trgm_match", "(?1 <% ?2 OR ?2 ILIKE ?3)", bool);
+		functionRegistry.registerPattern("trgm_rank", "COALESCE(word_similarity(?1, ?2), 0.0)", doubleType);
+		// PostGIS spatial functions (requires postgis extension and safe_geom(jsonb))
+		functionRegistry.registerPattern("geo_bbox", "ST_Intersects(safe_geom(?1), ST_MakeEnvelope(CAST(?2 AS double precision), CAST(?3 AS double precision), CAST(?4 AS double precision), CAST(?5 AS double precision), 4326))", bool);
+		functionRegistry.registerPattern("geo_near", "ST_DWithin((safe_geom(?1))::geography, ST_SetSRID(ST_MakePoint(CAST(?2 AS double precision), CAST(?3 AS double precision)), 4326)::geography, CAST(?4 AS double precision))", bool);
+		functionRegistry.registerPattern("geo_distance", "((safe_geom(?1))::geography <-> ST_SetSRID(ST_MakePoint(CAST(?2 AS double precision), CAST(?3 AS double precision)), 4326)::geography)", doubleType);
 	}
 
 	private static void registerTagValueFunction(SqmFunctionRegistry functionRegistry, String name, BasicType<?> type) {

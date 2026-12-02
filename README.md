@@ -6,7 +6,7 @@ Knowledge Management Server
 [![Gatling](https://github.com/cjmalloy/jasper/actions/workflows/gatling.yml/badge.svg)](https://cjmalloy.github.io/jasper/reports/latest-gatling/)
 [![E2E](https://github.com/cjmalloy/jasper/actions/workflows/e2e.yml/badge.svg)](https://cjmalloy.github.io/jasper/reports/latest-e2e/)
 [![Dependabot](https://img.shields.io/endpoint?url=https://cjmalloy.github.io/jasper/reports/dependabot-badge.json)](https://github.com/cjmalloy/jasper/security/dependabot)
-[![OpenAPI](https://img.shields.io/badge/OpenAPI-1.4.2-brightgreen)](https://editor.swagger.io/?url=https://raw.githubusercontent.com/cjmalloy/jasper/refs/heads/master/src/main/resources/swagger/api.yml)
+[![OpenAPI](https://img.shields.io/badge/OpenAPI-1.5.3-brightgreen)](https://editor.swagger.io/?url=https://raw.githubusercontent.com/cjmalloy/jasper/refs/heads/master/src/main/resources/swagger/api.yml)
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/jasper)](https://artifacthub.io/packages/helm/jasper/jasper)
 
 ## Quickstart
@@ -135,10 +135,16 @@ database schema changes.
 - Use `->` as the path separator to navigate fields
 - Append `:num` suffix for numeric sorting (otherwise values sort as strings)
 - Append `:len` suffix to sort by array length, origin nesting level, or tag levels
+- Append `:geo(lon;lat)` suffix to sort by distance from a WGS84 point (ascending puts nearest first and missing/invalid values last)
 - Use `[index]` notation for array element access (e.g., `external->ids[0]`)
 
 The `:num` and `:len` suffixes are automatically applied to metadata fields, so you can use
 `metadata->responses` instead of `metadata->responses:len`.
+
+Refs missing the sorted value (or with a value of the wrong type for `:num`, `:len` or `:dur`) sort first ascending
+and last descending. Response counts (`metadata->responses`, `metadata->plugins->…`, etc.) are never missing:
+a Ref without responses counts as `0`. Sort by `metadata->newResponse` (latest new response, ignoring user URLs)
+or `metadata->newReaction` (latest response created or updated, including user URLs) to find recent activity.
 
 Refs can also be sorted by the value of a tag using `tags->{tag}`. The value is the first
 sub-tag after the prefix of the first tag that has one. For example, `tags->plugin/title`
@@ -146,21 +152,70 @@ sorts on `hello` for the tag `plugin/title/hello`, and `tags->plugin/progress:nu
 sorts numerically on `37` for the tag `plugin/progress/37/100` (ignoring `100` and any further sub-tags).
 Append `:dur` to sort ISO-8601 durations (case-insensitive) by length, so
 `tags->plugin/duration:dur` sorts `plugin/duration/pt90m` after `plugin/duration/pt1h`.
-A bare `plugin/progress` tag is skipped. Refs without a matching tag, or with a value
-that cannot be parsed, sort as `''` or `0`.
+A bare `plugin/progress` tag is skipped, and a value that cannot be parsed counts as missing.
 
 To index a tag value sort on PostgreSQL, add it to `hotTags` in the `_config/index` template config,
 for example `{"hotTags": ["plugin/progress:num", "plugin/duration:dur"]}`. Hot tag indexes that are
 removed from the list are dropped. Hot tags are ignored on SQLite.
 
-Metadata dates useful for sorting:
-- `metadata->modified`: updated whenever the responses, internal responses or plugin counts change.
-- `metadata->newResponse`: updated only when a new response is created (not updated), ignoring
-  user urls (`tag:/user?url=...`).
-- `metadata->newReaction`: updated whenever any response is created or updated, including user urls.
+### Filtering
+Each `filter` is a sort column (including any `:num`, `:len` or `:dur` suffix), an operator and a value:
+`{sort column}/{before|after|equals}/{value}`, the same format jasper-ui uses in its `filter` URL parameter.
+* `before` keeps values strictly less than the value
+* `after` keeps values strictly greater than the value
+* `equals` keeps values equal to the value
 
-`newResponse` and `newReaction` are always written with 9 fractional digits so that sorting them
-as text gives chronological order.
+The `filter` parameter can be repeated, and all filters must match. Missing values never match, but response counts
+are never missing: a Ref without responses counts as `0`. Values cannot contain `/`, `->` or `,`. Plain text columns
+like `url`, `title` or `tag` can be sorted but not filtered. Invalid filters are rejected with `400 Bad Request`.
+
+The column decides how the value is read:
+* Dates (`modified`, `published`, `created`, `metadata->newResponse` and `metadata->newReaction`) take an ISO-8601
+  instant, e.g. `filter=modified/after/2024-01-01T00:00:00Z`. Use `Z` rather than an offset, or URL encode the `+`.
+* Response counts (`metadata->plugins->{plugin}` and `metadata->remotePlugins->{plugin}`), vote sorts and `:num`
+  columns take a number, `:len` columns and `metadata->responses` take a length, and `:dur` columns take an ISO-8601
+  duration (`pt1h`).
+* Everything else compares as text. String order depends on the database: PostgreSQL usually ignores case and
+  accents except to break ties, while SQLite sorts capitals before lowercase.
+
+Examples:
+* `filter=metadata->newResponse/after/2024-01-01T00:00:00Z`: Refs with a new response since the start of 2024
+* `filter=metadata->plugins->plugin/comment/after/0`: Refs with comments
+* `filter=metadata->plugins->plugin/comment/equals/0`: Refs without comments
+* `filter=metadata->remotePlugins->plugin/user/read/after/10`: Refs read by more than 10 users
+* `filter=tags->plugin/progress:num/after/9&filter=tags->plugin/progress:num/before/50`: matches `plugin/progress/37/100`
+* `filter=tags->plugin/duration:dur/before/pt1h`: matches `plugin/duration/pt10m25s`
+* `filter=plugins->_plugin/cache->contentLength:num/after/1000`: Refs with a cached file over 1000 bytes
+* `filter=plugins->plugin/test->ids:len/before/3`: Refs with fewer than three `ids`
+* `filter=plugins->plugin/test->name/equals/kiwi`: Refs named `kiwi`
+* `filter=plugins->plugin/geo/point:geo/bbox/-74.1;40.6;-73.8;40.9`: Refs whose geometry intersects the bounding box (`minLon;minLat;maxLon;maxLat`)
+* `filter=plugins->plugin/place->location:geo/near/-73.9857;40.7484;5000`: Refs within 5000 meters of a WGS84 point (`lon;lat;meters`)
+
+Spatial columns (`:geo`) read GeoJSON geometries, `Feature` and `FeatureCollection` objects (such as the jasper-ui
+`plugin/geo/*` plugins), or `{lat, lng}` / `{lat, lon}` / `{latitude, longitude}` objects (WGS84, SRID 4326).
+A `Point` at `[0, 0]` is treated as unset, and invalid shapes such as unclosed rings are repaired. On PostgreSQL,
+PostGIS is enabled automatically when available (without it, spatial queries return 400), and `:geo` entries in
+`hotPlugins` (e.g. `"plugin/geo/point:geo"`) build GiST spatial indexes for `bbox`, `near`, and `:geo(lon;lat)`
+distance sorts. SQLite uses approximate unindexed in-process functions instead.
+
+Filters and sorts on private plugins or tags (`_plugin/...`) need read access, otherwise filters are rejected with
+`403 Forbidden` and sorts are ignored.
+
+`userResponse` / `noUserResponse` take user plugin tags (`plugin/user/...`) and match Refs the current user has
+(or has not) responded to with that plugin, for example `noUserResponse=plugin/user/read` for unread Refs.
+
+To make sorts and filters fast on PostgreSQL, list them in the `_config/index` template config, for example
+`{"hotTags": ["plugin/progress:num"], "hotPlugins": ["plugin/test->size:num"], "hotResponses": ["plugin/comment"],
+"hotRemoteResponses": ["plugin/user/read"]}`. Each entry indexes both the sort and the filters on that value.
+See [DB Indices](#db-indices-_configindex-template).
+
+### Filtering Exts, Users, Plugins and Templates
+Exts, Users, Plugins and Templates take the same filters on their sort columns: `modified`, `origin:len`, `tag:len`
+and `{field}->{path}[:num|:len|:geo]`, where `{field}` is `config` for Exts, `external` for Users, and `config`, `defaults`
+and `schema` for Plugins and Templates. For example, `filter=config->pinned:len/after/0` matches Exts with pinned Refs,
+`filter=external->ids:len/after/1` matches Users with more than one external ID, and
+`filter=config->version:num/after/3` matches Plugins with a version over 3. Only mods can filter or sort Users by
+`external`. These filters are not indexed.
 
 ## Modding
 Jasper allows extensive modification with server reuse. Since changes are done by creating
@@ -323,7 +378,7 @@ all entities with this tag.
 for private tags.  
 **Tag Write Access:** List of tags this user can write. Only applies to Tag-like entities.  
 **External IDs:** IDs used in an external auth system. Only used when external IDs are enabled.  
-**Pub Key:** Base 64 encoded public RSA key. Used for verifying signatures to validate authorship.  
+**Pub Key:** Base 64 encoded OpenSSH public key (`ssh-rsa` by default). Used for verifying signatures to validate authorship.  
 **Modified:** Last modified date of this User.  
 
 ### Plugin
@@ -543,6 +598,7 @@ It supports the following configuration options:
 | `SPRING_DATASOURCE_PASSWORD`                        | PostgreSQL database password.                                                                                                                                                          |                                                                                                                                                                                                                                                                                                                                  |
 | `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE`        | Database connections per server. Size the global `maxConcurrentRequests` at 2–4× this, and the per origin `_config/security` `maxConcurrentRequests` at the global limit ÷ the number of origins expected to be busy at once (at least a few). With a pool of `10`: global `20`–`40`, per origin `5`–`10`. | `10`                                                                                                                                                                                                                                                                                                                             |
 | `SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT`       | Milliseconds a request waits for a database connection before failing with 503 `error.notAvailable`.                                                                               | `5000` (`30000` with SQLite)                                                                                                                                                                                                                                                                                                      |
+| `JASPER_SQLITE_READ_POOL_SIZE`                      | Read-only database connections with SQLite, which always writes on a single connection. `0` shares it with reads. Ignored with in-memory databases.                                                                    | `10`                                                                                                                                                                                                                                                                                                                             |
 | `JASPER_DEBUG`                                      |                                                                                                                                                                                        | `false`                                                                                                                                                                                                                                                                                                                          |
 | `JASPER_LOCAL_ORIGIN`                               | The origin of this server. The local origin may be set to a sub origin via the `Local-Origin` header.                                                                                  | `""`                                                                                                                                                                                                                                                                                                                             |
 | `JASPER_WORKLOAD`                                   | List of sub-origin sandboxes for worker nodes.                                                                                                                                         |                                                                                                                                                                                                                                                                                                                                  |
@@ -582,11 +638,14 @@ It supports the following configuration options:
 | `JASPER_SECURITY_CONTENT_SECURITY_POLICY`           | Set the CSP header.                                                                                                                                                                    | `"sandbox allow-downloads allow-forms allow-modals allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-scripts; default-src 'self'; frame-src 'self' data:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:"` |
 | `JASPER_OVERRIDE_SERVER_EMAIL_HOST`                 | Override the server email host.                                                                                                                                                        |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SERVER_MAX_SOURCES`                | Override the server max sources.                                                                                                                                                       |                                                                                                                                                                                                                                                                                                                                  |
+| `JASPER_OVERRIDE_SERVER_FUZZY_SEARCH`               | Override the server fuzzy search toggle.                                                                                                                                               |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SERVER_MOD_SEALS`                  | Override the server mod seals.                                                                                                                                                         |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SERVER_EDITOR_SEALS`               | Override the server editor seals.                                                                                                                                                      |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SERVER_WEB_ORIGINS`                | Override the server origins with web access.                                                                                                                                           |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SERVER_MAX_REPL_ENTITY_BATCH`      | Override the server maximum batch size for replicate controller.                                                                                                                       |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SERVER_SSH_ORIGINS`                | Override the server origins with SSH access.                                                                                                                                           |                                                                                                                                                                                                                                                                                                                                  |
+| `JASPER_OVERRIDE_SERVER_KEY_TYPE`                   | Override the server type of generated SSH keys.                                                                                                                                        |                                                                                                                                                                                                                                                                                                                                  |
+| `JASPER_OVERRIDE_SERVER_KEY_SIZE`                   | Override the server bits for generated SSH keys.                                                                                                                                       |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SERVER_MAX_PUSH_ENTITY_BATCH`      | Override the server maximum batch size for push replicate.                                                                                                                             |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SERVER_MAX_PULL_ENTITY_BATCH`      | Override the server maximum batch size for pull replicate.                                                                                                                             |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SERVER_SCRIPT_SELECTORS`           | Override the server tags and origins that can run scripts. Supports `@*`, `@origin.*` (one level).                                                                                     |                                                                                                                                                                                                                                                                                                                                  |
@@ -636,11 +695,14 @@ different nodes to run different workloads.
 |----------------------------|-------------------------------------------------------------------------------------------------|--------------------------------------------|
 | `emailHost`                | Email host used for sending emails.                                                             | `jasper.local`                             |
 | `maxSources`               | Maximum number of sources allowed per Ref.                                                      | `1000`                                     |
+| `fuzzySearch`              | Fuzzy and substring matching in Ref search.                                                     | `true`                                     |
 | `modSeals`                 | List of tags that act as mod seals (protected tags that only mods can add/remove).              | `["seal", "+seal", "_seal", "_moderated"]` |
 | `editorSeals`              | List of tags that act as editor seals.                                                          | `["plugin/qc"]`                            |
 | `webOrigins`               | Whitelist of origins allowed web access. Supports wildcards.                                    | `[""]` (root origin only)                  |
 | `maxReplEntityBatch`       | Maximum batch size for the replicate controller.                                                | `500`                                      |
 | `sshOrigins`               | Whitelist of origins allowed to open SSH tunnels.                                               | `[""]` (root origin only)                  |
+| `keyType`                  | Type of generated SSH keys: `ed25519`, `ecdsa` or `rsa`.                                        | `"rsa"`                                    |
+| `keySize`                  | Bits for `ecdsa` (256, 384 or 521) and `rsa` keys.                                              | `256` (ecdsa), `4096` (rsa)                |
 | `maxPushEntityBatch`       | Maximum batch size for push replication.                                                        | `5000`                                     |
 | `maxPullEntityBatch`       | Maximum batch size for pull replication.                                                        | `5000`                                     |
 | `scriptSelectors`          | Whitelist of selectors (tag + origin) to run scripts. Supports `@*`, `@origin.*` (one level).   | `[""]` (root origin only)                  |
@@ -703,19 +765,29 @@ The `_config/index` template is installed in the root origin and selects which `
 exist. On startup, and whenever the template changes, each enabled index is created if it is missing
 and each disabled index is dropped.
 
-| Field               | Description                                                                      | Default Value |
-|---------------------|----------------------------------------------------------------------------------|---------------|
-| `tags`              | GIN indices on tags and expanded tags (PostgreSQL only).                         | `true`        |
-| `sources`           | GIN index on sources (PostgreSQL only).                                          | `true`        |
-| `alts`              | GIN index on alternate URLs (PostgreSQL only).                                   | `true`        |
-| `responses`         | GIN index on responses metadata (PostgreSQL only).                               | `true`        |
-| `internalResponses` | GIN index on internal responses metadata (PostgreSQL only).                      | `true`        |
-| `fulltext`          | Full text search index.                                                          | `true`        |
-| `published`         | Index on the published date.                                                     | `true`        |
-| `modified`          | Index on the modified date.                                                      | `true`        |
-| `ignored`           | Partial index on Refs marked `ignored` during replication, used by pull batches. | `true`        |
-| `cascade`           | Partial index on Refs waiting for a metadata cascade.                            | `true`        |
-| `regen`             | Partial index on Refs waiting for metadata regeneration (background backfill).   | `true`        |
+| Field                | Description                                                                                                                                | Default Value |
+|----------------------|--------------------------------------------------------------------------------------------------------------------------------------------|---------------|
+| `tags`               | GIN indices on tags and expanded tags (PostgreSQL only), and indices for sorting and filtering by `tags:len` and `metadata->expandedTags`. | `true`        |
+| `sources`            | GIN index on sources (PostgreSQL only), and an index for sorting and filtering by `sources:len`.                                           | `true`        |
+| `alts`               | GIN index on alternate URLs (PostgreSQL only), and an index for sorting and filtering by `alternateUrls:len`.                              | `true`        |
+| `responses`          | GIN index on responses metadata (PostgreSQL only), and an index for sorting and filtering by `metadata->responses`.                        | `true`        |
+| `internalResponses`  | GIN index on internal responses metadata (PostgreSQL only), and an index for sorting and filtering by `metadata->internalResponses`.       | `true`        |
+| `fulltext`           | Full text search index.                                                                                                                    | `true`        |
+| `fuzzy`              | Fuzzy and substring search indices: `pg_trgm` GIN on Ref title/comment/URL and Ext/User/Plugin/Template tag/name (PostgreSQL only).        | `true`        |
+| `published`          | Index on the published date.                                                                                                               | `true`        |
+| `modified`           | Index on the modified date.                                                                                                                | `true`        |
+| `created`            | Index on the created date, used when sorting and filtering by `created`.                                                                   | `true`        |
+| `title`              | Index on the title, used when sorting by `title`.                                                                                          | `true`        |
+| `origin`             | Indices on the origin and origin nesting, used when sorting and filtering by `origin` and `origin:len`.                                    | `true`        |
+| `newResponse`        | Index on `metadata->newResponse`, used when sorting and filtering by it.                                                                   | `true`        |
+| `newReaction`        | Index on `metadata->newReaction`, used when sorting and filtering by it.                                                                   | `true`        |
+| `ignored`            | Partial index on Refs marked `ignored` during replication, used by pull batches.                                                           | `true`        |
+| `cascade`            | Partial index on Refs waiting for a metadata cascade.                                                                                      | `true`        |
+| `regen`              | Partial index on Refs waiting for metadata regeneration (background backfill).                                                             | `true`        |
+| `hotTags`            | Tag value sorts and filters to index (PostgreSQL only), see [Sorting](#sorting).                                                           | `[]` (empty)  |
+| `hotPlugins`         | Plugin value sorts and filters to index (PostgreSQL only), see [Filtering](#filtering).                                                    | `[]` (empty)  |
+| `hotResponses`       | Plugins whose local response counts are indexed for sorts and filters (PostgreSQL only).                                                   | `[]` (empty)  |
+| `hotRemoteResponses` | Plugins whose response counts from all origins are indexed for sorts and filters (PostgreSQL only).                                        | `[]` (empty)  |
 
 ### Profiles
 Setting the active profiles is done through the `SPRING_PROFILES_ACTIVE` environment
@@ -1204,6 +1276,7 @@ When delegating rng to a trusted server, users push their updates to that server
 When playing on mutually replicating servers, each server is trusted to generate their own rng.
 
 ## Release Notes
+* [v1.5](./docs/release-notes/jasper-1.5.md)
 * [v1.4](./docs/release-notes/jasper-1.4.md)
 * [v1.3](./docs/release-notes/jasper-1.3.md)
 * [v1.2](./docs/release-notes/jasper-1.2.md)
@@ -1212,7 +1285,8 @@ When playing on mutually replicating servers, each server is trusted to generate
 
 ## Developing
 Run a dev server with `docker compose up`.  
-Run a supporting dev database and cache with `docker compose up db redis -d`.
+Run a supporting dev database and cache with `docker compose up db redis -d`.  
+The dev database includes PostGIS; use `POSTGIS=false docker compose up --build db` for plain PostgreSQL.
 
 ### Build
 

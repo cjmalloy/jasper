@@ -40,7 +40,6 @@ import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.net.SocketTimeoutException;
 import java.net.URI;
-import java.net.URL;
 import java.time.Instant;
 import java.time.Year;
 import java.time.ZoneId;
@@ -133,8 +132,9 @@ public class RssParser {
 				return;
 			}
 
-			if (!config.isDisableEtag() && config.getEtag() != null) {
-				request.setHeader(HttpHeaders.IF_NONE_MATCH, config.getEtag());
+			var cachedEtag = config.isDisableEtag() ? null : tagger.getInternalResponse(scriptTag, feed.getOrigin(), feed.getUrl());
+			if (cachedEtag != null) {
+				request.setHeader(HttpHeaders.IF_NONE_MATCH, cachedEtag);
 			}
 			Instant lastScrape = null;
 			var cron = getCron(feed);
@@ -158,14 +158,9 @@ public class RssParser {
 				try (var stream = response.getEntity().getContent()) {
 					if (!config.isDisableEtag()) {
 						var etag = response.getFirstHeader(HttpHeaders.ETAG);
-						if (etag != null && (config.getEtag() == null || !config.getEtag().equals(etag.getValue()))) {
-							config.setEtag(etag.getValue());
-							feed.setPlugin(scriptTag, config);
-							ingest.update(feed.getOrigin(), feed);
-						} else if (etag == null && config.getEtag() != null) {
-							config.setEtag(null);
-							feed.setPlugin(scriptTag, config);
-							ingest.update(feed.getOrigin(), feed);
+						var etagValue = etag == null ? null : etag.getValue();
+						if (!Objects.equals(cachedEtag, etagValue)) {
+							tagger.internalResponse(scriptTag, feed.getOrigin(), feed.getUrl(), etagValue);
 						}
 					}
 					var syndFeed = new SyndFeedInput().build(new XmlReader(stream));
@@ -234,7 +229,7 @@ public class RssParser {
 			new URI(link).toURL();
 		} catch (IllegalArgumentException e) {
 			try {
-				link = new URL(new URI(feed.getUrl()).toURL(), link).toExternalForm();
+				link = link.isEmpty() ? feed.getUrl() : new URI(feed.getUrl()).resolve(link).toURL().toExternalForm();
 			} catch (Exception ex) {
 				throw new RuntimeException(ex);
 			}

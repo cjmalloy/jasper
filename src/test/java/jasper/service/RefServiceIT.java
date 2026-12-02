@@ -10,12 +10,15 @@ import jasper.component.Ingest;
 import jasper.domain.Metadata;
 import jasper.domain.Plugin;
 import jasper.domain.Ref;
+import jasper.domain.Template;
 import jasper.domain.User;
 import jasper.errors.AlreadyExistsException;
 import jasper.errors.InvalidPatchException;
+import jasper.errors.InvalidQueryException;
 import jasper.errors.ModifiedException;
 import jasper.repository.PluginRepository;
 import jasper.repository.RefRepository;
+import jasper.repository.TemplateRepository;
 import jasper.repository.UserRepository;
 import jasper.repository.filter.RefFilter;
 import jasper.repository.spec.RefSpec;
@@ -61,6 +64,9 @@ public class RefServiceIT {
 
 	@Autowired
 	ConfigCache configCache;
+
+	@Autowired
+	TemplateRepository templateRepository;
 
 	static final String URL = "https://www.example.com/";
 
@@ -916,6 +922,173 @@ public class RefServiceIT {
 	}
 
 	@Test
+	void testGetPageRefSearchFuzzySubstring() {
+		var ref1 = new Ref();
+		ref1.setUrl(URL + "/pg-guide");
+		ref1.setTitle("PostgreSQL Trigram Guide");
+		ref1.setTags(List.of("public"));
+		refRepository.save(ref1);
+		var ref2 = new Ref();
+		ref2.setUrl(URL + "/other");
+		ref2.setTitle("Unrelated Article");
+		ref2.setComment("Notes on pg_trgm indexing");
+		ref2.setTags(List.of("public"));
+		refRepository.save(ref2);
+
+		var page = refService.page(
+			RefFilter.builder()
+				.search("postgr")
+				.rankedOrder(true)
+				.build(),
+			PageRequest.of(0, 10));
+
+		assertThat(page.getTotalElements()).isEqualTo(1);
+		assertThat(page.getContent().getFirst().getUrl()).isEqualTo(URL + "/pg-guide");
+
+		var commentPage = refService.page(
+			RefFilter.builder()
+				.search("trgm")
+				.rankedOrder(true)
+				.build(),
+			PageRequest.of(0, 10));
+
+		assertThat(commentPage.getTotalElements()).isEqualTo(1);
+		assertThat(commentPage.getContent().getFirst().getUrl()).isEqualTo(URL + "/other");
+	}
+
+	@Test
+	@jasper.DisabledOnSqlite
+	void testGetPageRefSearchFuzzyTypoPostgres() {
+		var ref1 = new Ref();
+		ref1.setUrl(URL + "/pg-guide");
+		ref1.setTitle("PostgreSQL Trigram Guide");
+		ref1.setTags(List.of("public"));
+		refRepository.save(ref1);
+		var ref2 = new Ref();
+		ref2.setUrl(URL + "/other");
+		ref2.setTitle("Unrelated Article");
+		ref2.setTags(List.of("public"));
+		refRepository.save(ref2);
+
+		var page = refService.page(
+			RefFilter.builder()
+				.search("postgreql")
+				.rankedOrder(true)
+				.build(),
+			PageRequest.of(0, 10));
+
+		assertThat(page.getTotalElements()).isEqualTo(1);
+		assertThat(page.getContent().getFirst().getUrl()).isEqualTo(URL + "/pg-guide");
+	}
+
+	@Test
+	void testGetPageRefSearchFuzzyDisabled() throws Exception {
+		var ref = new Ref();
+		ref.setUrl(URL + "/pg-guide");
+		ref.setTitle("PostgreSQL Trigram Guide");
+		ref.setTags(List.of("public"));
+		refRepository.save(ref);
+		var existing = templateRepository.findByTemplateAndOrigin("_config/server", "");
+		var server = existing.orElseGet(() -> {
+			var t = new Template();
+			t.setTag("_config/server");
+			t.setOrigin("");
+			return t;
+		});
+		var original = server.getConfig();
+		server.setConfig((ObjectNode) new ObjectMapper().readTree("{\"fuzzySearch\": false}"));
+		templateRepository.save(server);
+		configCache.clearTemplateCache();
+		try {
+			var page = refService.page(
+				RefFilter.builder()
+					.search("postgr")
+					.rankedOrder(true)
+					.build(),
+				PageRequest.of(0, 10));
+
+			assertThat(page.getTotalElements()).isZero();
+			assertThat(refService.count(RefFilter.builder().search("postgr").build())).isZero();
+			assertThat(refService.count(RefFilter.builder().search("trigram").build())).isEqualTo(1);
+		} finally {
+			if (existing.isPresent()) {
+				server.setConfig(original);
+				templateRepository.save(server);
+			} else {
+				templateRepository.delete(server);
+			}
+			configCache.clearTemplateCache();
+		}
+	}
+
+	@Test
+	void testGetPageRefSearchFuzzyInteriorSubstring() {
+		var ref1 = new Ref();
+		ref1.setUrl(URL + "/one");
+		ref1.setTitle("PostgreSQL");
+		ref1.setTags(List.of("public"));
+		refRepository.save(ref1);
+		var ref2 = new Ref();
+		ref2.setUrl(URL + "/two");
+		ref2.setTitle("Unrelated");
+		ref2.setTags(List.of("public"));
+		refRepository.save(ref2);
+
+		assertThat(refService.count(RefFilter.builder().search("gre").build())).isEqualTo(1);
+		assertThat(refService.count(RefFilter.builder().search("sql").build())).isEqualTo(1);
+		assertThat(refService.count(RefFilter.builder().search("e_q").build())).isZero();
+	}
+
+	@Test
+	void testGetPageRefSearchFulltextRanksAboveSubstring() {
+		var ref1 = new Ref();
+		ref1.setUrl(URL + "/one");
+		ref1.setTitle("Catalog");
+		ref1.setTags(List.of("public"));
+		refRepository.save(ref1);
+		var ref2 = new Ref();
+		ref2.setUrl(URL + "/two");
+		ref2.setTitle("Cat");
+		ref2.setTags(List.of("public"));
+		refRepository.save(ref2);
+
+		var page = refService.page(
+			RefFilter.builder()
+				.search("cat")
+				.rankedOrder(true)
+				.build(),
+			PageRequest.of(0, 10));
+
+		assertThat(page.getContent()).extracting("url").containsExactly(URL + "/two", URL + "/one");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"cat -dog", "cat\t-dog", "cat\n-dog"})
+	@jasper.DisabledOnSqlite
+	void testGetPageRefSearchWebsearchNegationPostgres(String search) {
+		var ref1 = new Ref();
+		ref1.setUrl(URL + "/cat");
+		ref1.setTitle("Cat Guide");
+		ref1.setTags(List.of("public"));
+		refRepository.save(ref1);
+		var ref2 = new Ref();
+		ref2.setUrl(URL + "/cat-dog");
+		ref2.setTitle("Cat and Dog Guide");
+		ref2.setTags(List.of("public"));
+		refRepository.save(ref2);
+
+		var page = refService.page(
+			RefFilter.builder()
+				.search(search)
+				.rankedOrder(true)
+				.build(),
+			PageRequest.of(0, 10));
+
+		assertThat(page.getTotalElements()).isEqualTo(1);
+		assertThat(page.getContent().getFirst().getUrl()).isEqualTo(URL + "/cat");
+	}
+
+	@Test
 	void testGetPageRefEndsTitle() {
 		var ref1 = new Ref();
 		ref1.setUrl(URL);
@@ -1742,6 +1915,70 @@ public class RefServiceIT {
 		assertThat(result.getContent().get(1).getUrl()).isEqualTo("https://example.com/1");
 	}
 
+	Ref refWithResponseCounts(String url, Long local, Long remote) {
+		var ref = new Ref();
+		ref.setUrl(url);
+		ref.setTags(new ArrayList<>(List.of("+user/tester")));
+		var metadata = new jasper.domain.Metadata();
+		metadata.setPlugins(new java.util.HashMap<>());
+		metadata.setRemotePlugins(new java.util.HashMap<>());
+		if (local != null) metadata.getPlugins().put("plugin/comment", local);
+		if (remote != null) metadata.getRemotePlugins().put("plugin/comment", remote);
+		ref.setMetadata(metadata);
+		return refRepository.save(ref);
+	}
+
+	@Test
+	void testApplySortingSpec_WithResponseCountSortIsNumeric() {
+		refWithResponseCounts("https://example.com/1", 9L, 9L);
+		refWithResponseCounts("https://example.com/2", 10L, 100L);
+		refWithResponseCounts("https://example.com/3", null, 20L);
+
+		for (var column : List.of("metadata->plugins->plugin/comment", "metadata->remotePlugins->plugin/comment")) {
+			var spec = RefSpec.sort(
+				RefFilter.builder().build().spec(),
+				PageRequest.of(0, 10, Sort.by(Sort.Order.desc(column))));
+			var result = refRepository.findAll(spec, PageRequest.ofSize(10));
+			assertThat(result.getContent()).extracting(Ref::getUrl).as(column).containsExactly(
+				"https://example.com/2",
+				column.contains("remote") ? "https://example.com/3" : "https://example.com/1",
+				column.contains("remote") ? "https://example.com/1" : "https://example.com/3");
+		}
+	}
+
+	@Test
+	void testPluginResponseFilters() {
+		refWithResponseCounts("https://example.com/1", 2L, 3L);
+		refWithResponseCounts("https://example.com/2", null, 1L);
+		refWithResponseCounts("https://example.com/3", null, null);
+		var none = new Ref();
+		none.setUrl("https://example.com/4");
+		none.setTags(new ArrayList<>(List.of("+user/tester")));
+		refRepository.save(none);
+
+		assertThat(refRepository.findAll(RefFilter.builder().filter(List.of("metadata->plugins->plugin/comment/after/0")).build().spec()))
+			.extracting(Ref::getUrl).containsExactlyInAnyOrder("https://example.com/1");
+		assertThat(refRepository.findAll(RefFilter.builder().filter(List.of("metadata->plugins->plugin/comment/equals/0")).build().spec()))
+			.extracting(Ref::getUrl).containsExactlyInAnyOrder("https://example.com/2", "https://example.com/3", "https://example.com/4");
+		assertThat(refRepository.findAll(RefFilter.builder().filter(List.of("metadata->remotePlugins->plugin/comment/after/0")).build().spec()))
+			.extracting(Ref::getUrl).containsExactlyInAnyOrder("https://example.com/1", "https://example.com/2");
+	}
+
+	@Test
+	void testPrivatePluginResponseFiltersDenied() {
+		for (var filter : List.of(
+			RefFilter.builder().filter(List.of("metadata->plugins->_plugin/secret/after/0")).build(),
+			RefFilter.builder().filter(List.of("metadata->plugins->_plugin/secret/equals/0")).build(),
+			RefFilter.builder().filter(List.of("metadata->remotePlugins->_plugin/secret/after/0")).build())) {
+			assertThatThrownBy(() -> refService.page(filter, PageRequest.of(0, 10)))
+				.isInstanceOf(AccessDeniedException.class);
+			assertThatThrownBy(() -> refService.count(filter))
+				.isInstanceOf(AccessDeniedException.class);
+		}
+		assertThat(refService.count(RefFilter.builder().filter(List.of("metadata->remotePlugins->plugin/comment/after/0")).build()))
+			.isZero();
+	}
+
 	@Test
 	void testApplySortingSpec_WithPluginsSort() throws JsonProcessingException {
 		// Create refs with plugins data containing contentLength
@@ -1832,6 +2069,294 @@ public class RefServiceIT {
 
 		assertThat(sortedUrls(Sort.Order.desc("tags->plugin/progress'; drop table ref; --")))
 			.containsExactly("https://example.com/1", "https://example.com/2");
+	}
+
+	List<String> filteredUrls(RefFilter filter) {
+		var spec = RefSpec.sort(filter.spec(), PageRequest.of(0, 10, Sort.by(Sort.Order.asc("url"))));
+		return refRepository.findAll(spec, PageRequest.ofSize(10)).getContent().stream().map(Ref::getUrl).toList();
+	}
+
+	@Test
+	void testTagValueFilter() {
+		refWithUrlTags("https://example.com/1", "plugin/title/apple");
+		refWithUrlTags("https://example.com/2", "plugin/title", "plugin/title/kiwi/extra");
+		refWithUrlTags("https://example.com/3", "+user/tester");
+		refWithUrlTags("https://example.com/4", "plugin/title/zebra");
+
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("tags->plugin/title/before/kiwi")).build()))
+			.containsExactly("https://example.com/1");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("tags->plugin/title/after/apple")).build()))
+			.containsExactly("https://example.com/2", "https://example.com/4");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("tags->plugin/title/after/apple", "tags->plugin/title/before/zebra")).build()))
+			.containsExactly("https://example.com/2");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("tags->plugin/title/equals/kiwi")).build()))
+			.containsExactly("https://example.com/2");
+	}
+
+	@Test
+	void testLengthFilter() {
+		refWithUrlTags("https://example.com/1", "a");
+		refWithUrlTags("https://example.com/2", "a", "b/c");
+		refWithUrlTags("https://example.com/3", "a", "b", "c");
+
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("tags:len/equals/2")).build()))
+			.containsExactly("https://example.com/2");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("tags:len/after/1")).build()))
+			.containsExactly("https://example.com/2", "https://example.com/3");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("origin:len/equals/0")).build()))
+			.containsExactly("https://example.com/1", "https://example.com/2", "https://example.com/3");
+	}
+
+	@Test
+	void testTagValueNumericFilter() {
+		refWithUrlTags("https://example.com/1", "plugin/progress/37/100");
+		refWithUrlTags("https://example.com/2", "plugin/progress", "plugin/progress/100/100");
+		refWithUrlTags("https://example.com/3", "+user/tester");
+		refWithUrlTags("https://example.com/4", "plugin/progress/9/10");
+		refWithUrlTags("https://example.com/5", "plugin/progress/2.5");
+		refWithUrlTags("https://example.com/6", "plugin/progress/x");
+		refWithUrlTags("https://example.com/7", "plugin/progress/37abc");
+
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("tags->plugin/progress:num/before/37")).build()))
+			.containsExactly("https://example.com/4", "https://example.com/5");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("tags->plugin/progress:num/equals/0")).build()))
+			.isEmpty();
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("tags->plugin/progress:num/equals/37")).build()))
+			.containsExactly("https://example.com/1");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("tags->plugin/progress:num/after/9")).build()))
+			.containsExactly("https://example.com/1", "https://example.com/2");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("tags->plugin/progress:num/after/2.5", "tags->plugin/progress:num/before/100")).build()))
+			.containsExactly("https://example.com/1", "https://example.com/4");
+	}
+
+	@Test
+	void testTagValueDurationFilter() {
+		refWithUrlTags("https://example.com/1", "plugin/duration/pt10m25s");
+		refWithUrlTags("https://example.com/2", "plugin/duration/pt1h/extra");
+		refWithUrlTags("https://example.com/3", "+user/tester");
+		refWithUrlTags("https://example.com/4", "plugin/duration/pt90m");
+		refWithUrlTags("https://example.com/5", "plugin/duration/p1dt1.5s");
+		refWithUrlTags("https://example.com/6", "plugin/duration/pt1x");
+
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("tags->plugin/duration:dur/before/pt1h")).build()))
+			.containsExactly("https://example.com/1");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("tags->plugin/duration:dur/equals/pt0s")).build()))
+			.isEmpty();
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("tags->plugin/duration:dur/after/pt60m")).build()))
+			.containsExactly("https://example.com/4", "https://example.com/5");
+	}
+
+	@Test
+	void testInvalidTagValueFilter() {
+		assertThatThrownBy(() -> RefFilter.builder().filter(List.of("tags->plugin/progress:num/before/abc")).build().spec())
+			.isInstanceOf(InvalidQueryException.class);
+		assertThatThrownBy(() -> RefFilter.builder().filter(List.of("tags->plugin/duration:dur/after/pt1x")).build().spec())
+			.isInstanceOf(InvalidQueryException.class);
+		assertThatThrownBy(() -> RefFilter.builder().filter(List.of("plugin")).build().spec())
+			.isInstanceOf(InvalidQueryException.class);
+		assertThatThrownBy(() -> RefFilter.builder().filter(List.of("plugin/progress/after/50:num")).build().spec())
+			.isInstanceOf(InvalidQueryException.class);
+	}
+
+	Ref refWithUrlPlugins(String url, String plugins) throws JsonProcessingException {
+		var ref = new Ref();
+		ref.setUrl(url);
+		ref.setTags(new ArrayList<>(List.of("+user/tester")));
+		if (plugins != null) ref.setPlugins((ObjectNode) new ObjectMapper().readTree(plugins));
+		return refRepository.save(ref);
+	}
+
+	@Test
+	void testPluginValueFilter() throws JsonProcessingException {
+		refWithUrlPlugins("https://example.com/1", "{\"plugin/test\": {\"style\": {\"color\": \"blue\"}}}");
+		refWithUrlPlugins("https://example.com/2", "{\"plugin/test\": {\"style\": {\"color\": \"green\"}}}");
+		refWithUrlPlugins("https://example.com/3", null);
+		refWithUrlPlugins("https://example.com/4", "{\"plugin/test\": {\"style\": {}}}");
+		refWithUrlPlugins("https://example.com/5", "{\"plugin/test\": {\"style\": {\"color\": \"red\"}}}");
+
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->style->color/before/green")).build()))
+			.containsExactly("https://example.com/1");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->style->color/after/blue")).build()))
+			.containsExactly("https://example.com/2", "https://example.com/5");
+		assertThat(filteredUrls(RefFilter.builder()
+				.filter(List.of("plugins->plugin/test->style->color/after/blue", "plugins->plugin/test->style->color/before/red")).build()))
+			.containsExactly("https://example.com/2");
+	}
+
+	List<String> sortedUrls(String column, Sort.Direction direction, RefFilter filter) {
+		var spec = RefSpec.sort(filter.spec(), PageRequest.of(0, 10, Sort.by(new Sort.Order(direction, column), Sort.Order.asc("url"))));
+		return refRepository.findAll(spec, PageRequest.ofSize(10)).getContent().stream().map(Ref::getUrl).toList();
+	}
+
+	@Test
+	void testPluginValueSortMissingValues() throws JsonProcessingException {
+		refWithUrlPlugins("https://example.com/1", "{\"plugin/test\": {\"n\": 5, \"s\": \"b\", \"ids\": [1, 2]}}");
+		refWithUrlPlugins("https://example.com/2", null);
+		refWithUrlPlugins("https://example.com/3", "{\"plugin/test\": {\"n\": 0, \"s\": \"\", \"ids\": []}}");
+		refWithUrlPlugins("https://example.com/4", "{\"plugin/test\": {\"n\": -3, \"s\": \"a\", \"ids\": [1]}}");
+		refWithUrlPlugins("https://example.com/5", "{\"plugin/test\": {\"n\": \"x\", \"s\": 1, \"ids\": \"x\"}}");
+		var none = RefFilter.builder().build();
+
+		// Missing values and values of the wrong type sort first ascending and last descending
+		assertThat(sortedUrls("plugins->plugin/test->n:num", Sort.Direction.ASC, none))
+			.containsExactly("https://example.com/2", "https://example.com/5", "https://example.com/4", "https://example.com/3", "https://example.com/1");
+		assertThat(sortedUrls("plugins->plugin/test->n:num", Sort.Direction.DESC, none))
+			.containsExactly("https://example.com/1", "https://example.com/3", "https://example.com/4", "https://example.com/2", "https://example.com/5");
+		assertThat(sortedUrls("plugins->plugin/test->ids:len", Sort.Direction.ASC, none))
+			.containsExactly("https://example.com/2", "https://example.com/5", "https://example.com/3", "https://example.com/4", "https://example.com/1");
+		assertThat(sortedUrls("plugins->plugin/test->s", Sort.Direction.DESC, none))
+			.containsExactly("https://example.com/1", "https://example.com/4", "https://example.com/5", "https://example.com/3", "https://example.com/2");
+
+		// A filter is a slice of the sort: the rows after the last value of a page, without missing values
+		assertThat(sortedUrls("plugins->plugin/test->n:num", Sort.Direction.DESC, RefFilter.builder().filter(List.of("plugins->plugin/test->n:num/before/5")).build()))
+			.containsExactly("https://example.com/3", "https://example.com/4");
+		assertThat(sortedUrls("plugins->plugin/test->ids:len", Sort.Direction.ASC, RefFilter.builder().filter(List.of("plugins->plugin/test->ids:len/after/0")).build()))
+			.containsExactly("https://example.com/4", "https://example.com/1");
+	}
+
+	@Test
+	void testPluginValueFilterTextPrefix() throws JsonProcessingException {
+		refWithUrlPlugins("https://example.com/1", "{\"plugin/test\": {\"name\": \"apple\"}}");
+		refWithUrlPlugins("https://example.com/2", "{\"plugin/test\": {\"name\": \"banana\"}}");
+		refWithUrlPlugins("https://example.com/3", "{\"plugin/test\": {\"name\": \"cherry\"}}");
+
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->name/after/b")).build()))
+			.containsExactly("https://example.com/2", "https://example.com/3");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->name/before/b")).build()))
+			.containsExactly("https://example.com/1");
+	}
+
+	@Test
+	void testPluginValueNumericFilter() throws JsonProcessingException {
+		refWithUrlPlugins("https://example.com/1", "{\"_plugin/cache\": {\"contentLength\": 100}}");
+		refWithUrlPlugins("https://example.com/2", "{\"_plugin/cache\": {\"contentLength\": 20}}");
+		refWithUrlPlugins("https://example.com/3", null);
+		refWithUrlPlugins("https://example.com/4", "{\"_plugin/cache\": {\"contentLength\": 2.5}}");
+		refWithUrlPlugins("https://example.com/5", "{\"_plugin/cache\": {\"contentLength\": -3}}");
+
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->_plugin/cache->contentLength:num/before/20")).build()))
+			.containsExactly("https://example.com/4", "https://example.com/5");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->_plugin/cache->contentLength:num/after/3")).build()))
+			.containsExactly("https://example.com/1", "https://example.com/2");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->_plugin/cache->contentLength:num/after/-3.5")).build()))
+			.containsExactly("https://example.com/1", "https://example.com/2", "https://example.com/4", "https://example.com/5");
+	}
+
+	@Test
+	void testPluginValueNumericFilterLimits() throws JsonProcessingException {
+		refWithUrlPlugins("https://example.com/1", "{\"plugin/test\": {\"size\": 1e31, \"items\": [1e31]}}");
+		refWithUrlPlugins("https://example.com/2", "{\"plugin/test\": {\"size\": 1e-31, \"items\": [1e-31]}}");
+		refWithUrlPlugins("https://example.com/3", "{\"plugin/test\": {\"size\": -1e31, \"items\": [-1e31]}}");
+
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->size:num/after/999999999999999999999999999999")).build()))
+			.containsExactly("https://example.com/1");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->size:num/after/0")).build()))
+			.containsExactly("https://example.com/1", "https://example.com/2");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->size:num/before/0.000000000000000000000000000001")).build()))
+			.containsExactly("https://example.com/2", "https://example.com/3");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->items[0]:num/before/-999999999999999999999999999999")).build()))
+			.containsExactly("https://example.com/3");
+	}
+
+	@Test
+	void testPluginValueLengthFilter() throws JsonProcessingException {
+		refWithUrlPlugins("https://example.com/1", "{\"plugin/test\": {\"ids\": [\"a\"]}}");
+		refWithUrlPlugins("https://example.com/2", "{\"plugin/test\": {\"ids\": [\"a\", \"b\", \"c\"]}}");
+		refWithUrlPlugins("https://example.com/3", null);
+		refWithUrlPlugins("https://example.com/4", "{\"plugin/test\": {\"ids\": []}}");
+
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->ids:len/after/0")).build()))
+			.containsExactly("https://example.com/1", "https://example.com/2");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->ids:len/before/3")).build()))
+			.containsExactly("https://example.com/1", "https://example.com/4");
+	}
+
+	@Test
+	void testPluginValuePrimitiveFilter() throws JsonProcessingException {
+		refWithUrlPlugins("https://example.com/1", "{\"plugin/score\": 100, \"plugin/name\": \"kiwi\"}");
+		refWithUrlPlugins("https://example.com/2", "{\"plugin/score\": 20, \"plugin/name\": \"apple\"}");
+		refWithUrlPlugins("https://example.com/3", null);
+		refWithUrlPlugins("https://example.com/4", "{\"plugin/score\": -3.5}");
+
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/score:num/before/20")).build()))
+			.containsExactly("https://example.com/4");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/score:num/after/-4")).build()))
+			.containsExactly("https://example.com/1", "https://example.com/2", "https://example.com/4");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/name/after/banana")).build()))
+			.containsExactly("https://example.com/1");
+	}
+
+	@Test
+	void testPluginValueIndexedFilter() throws JsonProcessingException {
+		refWithUrlPlugins("https://example.com/1", "{\"plugin/test\": {\"items\": [{\"score\": 3, \"color\": \"blue\"}], \"groups\": [[1, 2, 3]]}}");
+		refWithUrlPlugins("https://example.com/2", "{\"plugin/test\": {\"items\": [{\"score\": 10, \"color\": \"red\"}], \"groups\": [[1]]}}");
+		refWithUrlPlugins("https://example.com/3", null);
+		refWithUrlPlugins("https://example.com/4", "{\"plugin/test\": {\"items\": [\"blue\"]}}");
+
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->items[0]->score:num/before/5")).build()))
+			.containsExactly("https://example.com/1");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->items[0]->color/after/green")).build()))
+			.containsExactly("https://example.com/2");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->groups[0]:len/after/2")).build()))
+			.containsExactly("https://example.com/1");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->groups[0]:len/before/2")).build()))
+			.containsExactly("https://example.com/2");
+	}
+
+	@Test
+	void testPluginValueIndexedTerminalFilter() throws JsonProcessingException {
+		refWithUrlPlugins("https://example.com/1", "{\"plugin/test\": {\"items\": [true]}}");
+		refWithUrlPlugins("https://example.com/2", "{\"plugin/test\": {\"items\": [5]}}");
+		refWithUrlPlugins("https://example.com/3", "{\"plugin/test\": {\"items\": [\"b\"]}}");
+
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->items[0]:num/after/0")).build()))
+			.containsExactly("https://example.com/2");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->items[0]/after/3")).build()))
+			.containsExactly("https://example.com/1", "https://example.com/2", "https://example.com/3");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->items[0]/after/s")).build()))
+			.containsExactly("https://example.com/1");
+	}
+
+	@Test
+	void testPluginValueFilterWrongType() throws JsonProcessingException {
+		refWithUrlPlugins("https://example.com/1", "{\"plugin/test\": {\"size\": \"big\", \"items\": \"none\", \"groups\": [null]}}");
+		refWithUrlPlugins("https://example.com/2", "{\"plugin/test\": {\"size\": 5, \"items\": [1, 2], \"groups\": [[1]]}}");
+		refWithUrlPlugins("https://example.com/3", "{\"plugin/test\": {\"size\": null, \"items\": null, \"groups\": [{\"a\": 1}]}}");
+		refWithUrlPlugins("https://example.com/4", "{\"plugin/test\": {\"size\": \"1.2.3\"}}");
+		refWithUrlPlugins("https://example.com/5", "{\"plugin/test\": {\"size\": \"2e\"}}");
+		refWithUrlPlugins("https://example.com/6", "{\"plugin/test\": {\"size\": \"-2.5e1\"}}");
+		refWithUrlPlugins("https://example.com/7", "{\"plugin/test\": {\"size\": true}}");
+		refWithUrlPlugins("https://example.com/8", "{\"plugin/test\": {\"items\": \"[1,2]\", \"groups\": \"[[1]]\", \"nested\": \"{\\\"score\\\": 1}\"}}");
+		refWithUrlPlugins("https://example.com/9", "{\"plugin/test\": {\"nested\": {\"score\": 1}}}");
+
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->size:num/before/10")).build()))
+			.containsExactly("https://example.com/2");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->size:num/after/0")).build()))
+			.containsExactly("https://example.com/2");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->items:len/before/3")).build()))
+			.containsExactly("https://example.com/2");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->groups[0]:len/before/3")).build()))
+			.containsExactly("https://example.com/2");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->nested->score:num/before/5")).build()))
+			.containsExactly("https://example.com/9");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("plugins->plugin/test->size->x/before/z")).build()))
+			.isEmpty();
+	}
+
+	@Test
+	void testInvalidPluginValueFilter() {
+		assertThatThrownBy(() -> RefFilter.builder().filter(List.of("plugins->plugin/test->size:num/before/abc")).build().spec())
+			.isInstanceOf(InvalidQueryException.class);
+		assertThatThrownBy(() -> RefFilter.builder().filter(List.of("plugins->plugin/test->ids:len/after/-1")).build().spec())
+			.isInstanceOf(InvalidQueryException.class);
+		assertThatThrownBy(() -> RefFilter.builder().filter(List.of("custom->size/after/1")).build().spec())
+			.isInstanceOf(InvalidQueryException.class);
+		assertThatThrownBy(() -> RefFilter.builder().filter(List.of("plugin/after/test->size")).build().spec())
+			.isInstanceOf(InvalidQueryException.class);
+		assertThatThrownBy(() -> RefFilter.builder().filter(List.of("plugins->plugin/test->it's/after/1")).build().spec())
+			.isInstanceOf(InvalidQueryException.class);
+		assertThatThrownBy(() -> RefFilter.builder().filter(List.of("plugin/after/test->size:num=1")).build().spec())
+			.isInstanceOf(InvalidQueryException.class);
 	}
 
 	Ref refWithSchemaPlugin(String defaults) throws JsonProcessingException {
@@ -1938,5 +2463,120 @@ public class RefServiceIT {
 				PageRequest.of(0, 10)).getContent())
 			.extracting(r -> r.getUrl())
 			.containsExactly(URL + 2);
+	}
+
+	Ref refWithMetadata(String url, Metadata metadata) {
+		var ref = new Ref();
+		ref.setUrl(url);
+		ref.setTags(new ArrayList<>(List.of("+user/tester")));
+		ref.setMetadata(metadata);
+		return refRepository.save(ref);
+	}
+
+	@Test
+	void testResponseCountFilter() {
+		refWithMetadata("https://example.com/1", Metadata.builder().plugins(new HashMap<>(Map.of("plugin/comment", 3L))).build());
+		refWithMetadata("https://example.com/2", Metadata.builder().plugins(new HashMap<>(Map.of("plugin/comment", 12L))).build());
+		refWithMetadata("https://example.com/3", Metadata.builder().build());
+		refWithMetadata("https://example.com/4", Metadata.builder().remotePlugins(new HashMap<>(Map.of("plugin/user/read", 11L))).build());
+		refWithMetadata("https://example.com/5", Metadata.builder().remotePlugins(new HashMap<>(Map.of("plugin/user/read", 10L))).build());
+
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("metadata->plugins->plugin/comment/after/10")).build()))
+			.containsExactly("https://example.com/2");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("metadata->plugins->plugin/comment:num/after/2")).build()))
+			.containsExactly("https://example.com/1", "https://example.com/2");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("metadata->plugins->plugin/comment/before/4")).build()))
+			.containsExactly("https://example.com/1", "https://example.com/3", "https://example.com/4", "https://example.com/5");
+		assertThat(filteredUrls(RefFilter.builder()
+				.filter(List.of("metadata->plugins->plugin/comment/after/0", "metadata->plugins->plugin/comment/before/12")).build()))
+			.containsExactly("https://example.com/1");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("metadata->remotePlugins->plugin/user/read/after/10")).build()))
+			.containsExactly("https://example.com/4");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("metadata->remotePlugins->plugin/user/read/after/9.5")).build()))
+			.containsExactly("https://example.com/4", "https://example.com/5");
+	}
+
+	@Test
+	void testInvalidResponseCountFilter() {
+		assertThatThrownBy(() -> RefFilter.builder().filter(List.of("metadata->plugins->plugin/comment/after/abc")).build().spec())
+			.isInstanceOf(InvalidQueryException.class);
+		assertThatThrownBy(() -> RefFilter.builder().filter(List.of("metadata->plugins->plugin/comment:len/after/1")).build().spec())
+			.isInstanceOf(InvalidQueryException.class);
+		assertThatThrownBy(() -> RefFilter.builder().filter(List.of("metadata->plugins->plugin/comment->x/after/1")).build().spec())
+			.isInstanceOf(InvalidQueryException.class);
+	}
+
+	@Test
+	void testResponseCountFilterPrivatePluginFailed() {
+		refWithMetadata("https://example.com/1", Metadata.builder().plugins(new HashMap<>(Map.of("_plugin/secret", 3L))).build());
+
+		assertThatThrownBy(() -> refService.page(
+				RefFilter.builder().filter(List.of("metadata->plugins->_plugin/secret/after/1")).build(),
+				PageRequest.of(0, 10)))
+			.isInstanceOf(AccessDeniedException.class);
+		assertThatThrownBy(() -> refService.count(
+				RefFilter.builder().filter(List.of("metadata->remotePlugins->_plugin/secret/before/1")).build()))
+			.isInstanceOf(AccessDeniedException.class);
+	}
+
+	@Test
+	@WithMockUser(value = "+user/tester", roles = {"MOD"})
+	void testResponseCountFilterPrivatePlugin() {
+		refWithMetadata("https://example.com/1", Metadata.builder().plugins(new HashMap<>(Map.of("_plugin/secret", 3L))).build());
+
+		assertThat(refService.page(
+				RefFilter.builder().filter(List.of("metadata->plugins->_plugin/secret/after/1")).build(),
+				PageRequest.of(0, 10)).getContent())
+			.extracting(r -> r.getUrl())
+			.containsExactly("https://example.com/1");
+	}
+
+	@Test
+	void testNewResponseAndReactionFilter() {
+		var t1 = Instant.parse("2026-01-01T00:00:00.123456789Z");
+		var t2 = Instant.parse("2026-01-01T00:00:00.5Z");
+		var t3 = Instant.parse("2026-01-01T00:00:01Z");
+		refWithMetadata("https://example.com/1", Metadata.builder().newResponse(Metadata.timestamp(t1)).newReaction(Metadata.timestamp(t3)).build());
+		refWithMetadata("https://example.com/2", Metadata.builder().newResponse(Metadata.timestamp(t2)).build());
+		refWithMetadata("https://example.com/3", Metadata.builder().newResponse(Metadata.timestamp(t3)).newReaction(Metadata.timestamp(t1)).build());
+		refWithMetadata("https://example.com/4", Metadata.builder().build());
+
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("metadata->newResponse/after/" + t2)).build()))
+			.containsExactly("https://example.com/3");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("metadata->newResponse/after/" + Instant.parse("2026-01-01T00:00:00.1Z"))).build()))
+			.containsExactly("https://example.com/1", "https://example.com/2", "https://example.com/3");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("metadata->newResponse/before/" + t2)).build()))
+			.containsExactly("https://example.com/1");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("metadata->newResponse/before/" + Instant.parse("2026-01-01T00:00:00.9Z"))).build()))
+			.containsExactly("https://example.com/1", "https://example.com/2");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("metadata->newReaction/after/" + t2)).build()))
+			.containsExactly("https://example.com/1");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("metadata->newReaction/before/" + t2)).build()))
+			.containsExactly("https://example.com/3");
+	}
+
+	@Test
+	void testResponseBeforeAfterIgnoresMetadataModified() {
+		refWithMetadata("https://example.com/1", Metadata.builder().modified("2026-01-03T00:00:00Z").newResponse(Metadata.timestamp(Instant.parse("2026-01-01T00:00:00Z"))).build());
+		refWithMetadata("https://example.com/2", Metadata.builder().modified("2026-01-01T00:00:00Z").newResponse(Metadata.timestamp(Instant.parse("2026-01-02T00:00:00Z"))).build());
+		refWithMetadata("https://example.com/3", Metadata.builder().modified("2026-01-02T00:00:00Z").newResponse(Metadata.timestamp(Instant.parse("2026-01-03T00:00:00Z"))).build());
+
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("metadata->newResponse/after/" + Instant.parse("2026-01-01T12:00:00Z"))).build()))
+			.containsExactly("https://example.com/2", "https://example.com/3");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("metadata->newResponse/before/" + Instant.parse("2026-01-02T12:00:00Z"))).build()))
+			.containsExactly("https://example.com/1", "https://example.com/2");
+	}
+
+	@Test
+	void testCreatedFilter() {
+		var ref1 = refWithMetadata("https://example.com/1", null);
+		var ref2 = refWithMetadata("https://example.com/2", null);
+		var c1 = refRepository.findOneByUrlAndOrigin(ref1.getUrl(), "").orElseThrow().getCreated();
+		var c2 = refRepository.findOneByUrlAndOrigin(ref2.getUrl(), "").orElseThrow().getCreated();
+
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("created/after/" + c1)).build()))
+			.containsExactly("https://example.com/2");
+		assertThat(filteredUrls(RefFilter.builder().filter(List.of("created/before/" + c2)).build()))
+			.containsExactly("https://example.com/1");
 	}
 }

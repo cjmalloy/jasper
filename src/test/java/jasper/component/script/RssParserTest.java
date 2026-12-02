@@ -15,6 +15,7 @@ import jasper.repository.RefRepository;
 import jasper.security.HostCheck;
 import jasper.service.dto.RefReplDto;
 import org.apache.http.HttpEntity;
+import org.apache.http.HttpHeaders;
 import org.apache.http.StatusLine;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpGet;
@@ -261,6 +262,71 @@ public class RssParserTest {
 		verify(jasperClient, times(2)).refPush(any(), any(), any(), any());
 	}
 
+	@Test
+	void testEtag_StoredInInternalResponse() throws Exception {
+		setUpValidHttpResponse();
+		var etag = mock(org.apache.http.Header.class);
+		when(etag.getValue()).thenReturn("\"abc\"");
+		when(httpResponse.getFirstHeader(HttpHeaders.ETAG)).thenReturn(etag);
+		var feed = feedWithAddTag("science", "+user/alice");
+
+		rssParser.runScript(feed, "plugin/script/feed");
+
+		verify(tagger).internalResponse("plugin/script/feed", ORIGIN, FEED_URL, "\"abc\"");
+		verify(ingest, never()).update(any(), any());
+		assertThat(feed.getPlugin("plugin/script/feed").has("etag")).isFalse();
+	}
+
+	@Test
+	void testEtag_SentFromInternalResponse() throws Exception {
+		setUpValidHttpResponse();
+		when(tagger.getInternalResponse("plugin/script/feed", ORIGIN, FEED_URL)).thenReturn("\"abc\"");
+		var etag = mock(org.apache.http.Header.class);
+		when(etag.getValue()).thenReturn("\"abc\"");
+		when(httpResponse.getFirstHeader(HttpHeaders.ETAG)).thenReturn(etag);
+		var feed = feedWithAddTag("science", "+user/alice");
+
+		rssParser.runScript(feed, "plugin/script/feed");
+
+		var captor = ArgumentCaptor.forClass(HttpGet.class);
+		verify(httpClient).execute(captor.capture());
+		assertThat(captor.getValue().getFirstHeader(HttpHeaders.IF_NONE_MATCH).getValue()).isEqualTo("\"abc\"");
+		verify(tagger, never()).internalResponse(any(), any(), any(), any());
+	}
+
+	@Test
+	void testEtag_ClearedWhenMissing() throws Exception {
+		setUpValidHttpResponse();
+		when(tagger.getInternalResponse("plugin/script/feed", ORIGIN, FEED_URL)).thenReturn("\"abc\"");
+		var feed = feedWithAddTag("science", "+user/alice");
+
+		rssParser.runScript(feed, "plugin/script/feed");
+
+		verify(tagger).internalResponse("plugin/script/feed", ORIGIN, FEED_URL, null);
+	}
+
+	@Test
+	void testEtag_Disabled() throws Exception {
+		setUpValidHttpResponse();
+		when(tagger.getInternalResponse(any(), any(), any())).thenReturn("\"abc\"");
+		var etag = mock(org.apache.http.Header.class);
+		when(etag.getValue()).thenReturn("\"def\"");
+		when(httpResponse.getFirstHeader(HttpHeaders.ETAG)).thenReturn(etag);
+		var feed = feedRef("+user/alice");
+		var config = new Feed();
+		config.setDisableEtag(true);
+		ObjectNode plugins = om.createObjectNode();
+		plugins.set("plugin/script/feed", om.convertValue(config, ObjectNode.class));
+		feed.setPlugins(plugins);
+
+		rssParser.runScript(feed, "plugin/script/feed");
+
+		var captor = ArgumentCaptor.forClass(HttpGet.class);
+		verify(httpClient).execute(captor.capture());
+		assertThat(captor.getValue().getFirstHeader(HttpHeaders.IF_NONE_MATCH)).isNull();
+		verify(tagger, never()).internalResponse(any(), any(), any(), any());
+	}
+
 	static final String YOUTUBE_FEED = """
 		<?xml version="1.0" encoding="UTF-8"?>
 		<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
@@ -333,5 +399,90 @@ public class RssParserTest {
 
 		assertThat(refs).hasSize(2);
 		assertThat(refs).noneMatch(r -> r.hasPlugin("plugin/embed"));
+	}
+
+	static final String RELATIVE_FEED = """
+		<?xml version="1.0" encoding="UTF-8"?>
+		<rss version="2.0">
+		  <channel>
+		    <title>Relative</title>
+		    <link>https://example.com</link>
+		    <item><title>Sibling</title><link>post/1</link></item>
+		    <item><title>Root</title><link>/post/2</link></item>
+		    <item><title>Parent</title><link>../up?q=1#frag</link></item>
+		    <item><title>Protocol relative</title><link>//cdn.example.com/x</link></item>
+		    <item><title>Absolute</title><link>https://other.com/y</link></item>
+		  </channel>
+		</rss>
+		""";
+
+	List<Ref> scrapeRelative(String feedUrl, boolean stripHash) throws Exception {
+		setUpValidHttpResponse();
+		when(httpEntity.getContent()).thenAnswer(inv -> new ByteArrayInputStream(RELATIVE_FEED.getBytes()));
+		var feed = feedRef("+user/alice");
+		feed.setUrl(feedUrl);
+		var config = new Feed();
+		config.setStripHash(stripHash);
+		ObjectNode plugins = om.createObjectNode();
+		plugins.set("plugin/script/feed", om.convertValue(config, ObjectNode.class));
+		feed.setPlugins(plugins);
+		var captor = ArgumentCaptor.forClass(Ref.class);
+
+		rssParser.runScript(feed, "plugin/script/feed");
+
+		verify(mapper, atLeast(0)).domainToDto(captor.capture());
+		return captor.getAllValues();
+	}
+
+	@Test
+	void testRelativeLinks_ResolvedAgainstFeedUrl() throws Exception {
+		var refs = scrapeRelative("https://example.com/blog/feed.xml", false);
+
+		assertThat(refs).extracting(Ref::getUrl).containsExactlyInAnyOrder(
+			"https://example.com/blog/post/1",
+			"https://example.com/post/2",
+			"https://example.com/up?q=1#frag",
+			"https://cdn.example.com/x",
+			"https://other.com/y");
+	}
+
+	@Test
+	void testRelativeLinks_StripHash() throws Exception {
+		var refs = scrapeRelative("https://example.com/blog/feed.xml", true);
+
+		assertThat(refs).extracting(Ref::getUrl).contains("https://example.com/up?q=1");
+	}
+
+	@Test
+	void testRelativeLinks_FeedUrlWithoutPath() throws Exception {
+		var refs = scrapeRelative("https://example.com", false);
+
+		assertThat(refs).extracting(Ref::getUrl).contains(
+			"https://example.com/post/1",
+			"https://example.com/post/2");
+	}
+
+	@Test
+	void testRelativeLinks_EmptyAfterStripHashResolvesToFeedUrl() throws Exception {
+		setUpValidHttpResponse();
+		when(httpEntity.getContent()).thenAnswer(inv -> new ByteArrayInputStream("""
+			<?xml version="1.0" encoding="UTF-8"?>
+			<rss version="2.0"><channel><title>T</title><link>https://example.com</link>
+			  <item><title>Anchor</title><link>#section</link></item>
+			</channel></rss>
+			""".getBytes()));
+		var feed = feedRef("+user/alice");
+		feed.setUrl("https://example.com/blog/feed.xml");
+		var config = new Feed();
+		config.setStripHash(true);
+		ObjectNode plugins = om.createObjectNode();
+		plugins.set("plugin/script/feed", om.convertValue(config, ObjectNode.class));
+		feed.setPlugins(plugins);
+		var captor = ArgumentCaptor.forClass(Ref.class);
+
+		rssParser.runScript(feed, "plugin/script/feed");
+
+		verify(mapper, atLeast(0)).domainToDto(captor.capture());
+		assertThat(captor.getAllValues()).extracting(Ref::getUrl).containsExactly("https://example.com/blog/feed.xml");
 	}
 }

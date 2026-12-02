@@ -34,7 +34,7 @@ spring:
   datasource:
       type: com.zaxxer.hikari.HikariDataSource
       driver-class-name: org.testcontainers.jdbc.ContainerDatabaseDriver
-      url: jdbc:tc:postgresql:14.2:///jasper?TC_TMPFS=/testtmpfs:rw
+      url: jdbc:tc:jasperpostgis:19:///jasper?TC_TMPFS=/testtmpfs:rw
       username: jasper
       password:
       hikari:
@@ -63,6 +63,7 @@ spring:
       hibernate.query.fail_on_pagination_over_collection_fetch: true
       hibernate.format_sql: true
       hibernate.types.print.banner: false
+      hibernate.session_factory.statement_inspector: jasper.SqlCapture
   liquibase:
     analytics-enabled: false
     contexts: test
@@ -72,9 +73,6 @@ spring:
   main:
     allow-bean-definition-overriding: true
     allow-circular-references: true
-  mvc:
-    pathmatch:
-      matching-strategy: ant_path_matcher
   messages:
     basename: i18n/messages
   task:

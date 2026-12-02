@@ -48,6 +48,11 @@ public interface Config {
 		private String emailHost = "jasper.local";
 		@Builder.Default
 		private int maxSources = 1000;
+		/**
+		 * Fuzzy/substring trigram (pg_trgm) matching in Ref search.
+		 */
+		@Builder.Default
+		private boolean fuzzySearch = true;
 		@Builder.Default
 		private List<String> modSeals = List.of("seal", "+seal", "_seal", "_moderated");
 		@Builder.Default
@@ -94,6 +99,16 @@ public interface Config {
 			var target = selector(origin);
 			return sshOriginsParsed().stream().anyMatch(s -> s.captures(target) && nesting(origin) == nesting(s.origin));
 		}
+		/**
+		 * Type of generated user and host SSH keys: "ed25519", "ecdsa" or "rsa".
+		 */
+		@Builder.Default
+		private String keyType = "rsa";
+		/**
+		 * Bits for generated "ecdsa" (256, 384 or 521, default 256) and "rsa" (default 4096) keys.
+		 */
+		@Builder.Default
+		private Integer keySize = null;
 		@Builder.Default
 		private int maxPushEntityBatch = 5000;
 		@Builder.Default
@@ -205,11 +220,14 @@ public interface Config {
 			var server = props.getOverride().getServer();
 			if (isNotBlank(server.getEmailHost())) wrapped = wrapped.withEmailHost(server.getEmailHost());
 			if (server.getMaxSources() != null) wrapped = wrapped.withMaxSources(server.getMaxSources());
+			if (server.getFuzzySearch() != null) wrapped = wrapped.withFuzzySearch(server.getFuzzySearch());
 			if (isNotEmpty(server.getModSeals())) wrapped = wrapped.withModSeals(server.getModSeals());
 			if (isNotEmpty(server.getEditorSeals())) wrapped = wrapped.withEditorSeals(server.getEditorSeals());
 			if (isNotEmpty(server.getWebOrigins())) wrapped = wrapped.withWebOrigins(server.getWebOrigins());
 			if (server.getMaxReplEntityBatch() != null) wrapped = wrapped.withMaxReplEntityBatch(server.getMaxReplEntityBatch());
 			if (isNotEmpty(server.getSshOrigins())) wrapped = wrapped.withSshOrigins(server.getSshOrigins());
+			if (isNotBlank(server.getKeyType())) wrapped = wrapped.withKeyType(server.getKeyType());
+			if (server.getKeySize() != null) wrapped = wrapped.withKeySize(server.getKeySize());
 			if (server.getMaxPushEntityBatch() != null) wrapped = wrapped.withMaxPushEntityBatch(server.getMaxPushEntityBatch());
 			if (server.getMaxPullEntityBatch() != null) wrapped = wrapped.withMaxPullEntityBatch(server.getMaxPullEntityBatch());
 			if (isNotEmpty(server.getScriptSelectors())) wrapped = wrapped.withScriptSelectors(server.getScriptSelectors());
@@ -443,6 +461,7 @@ public interface Config {
 				.orElse(maxConcurrentScripts));
 		}
 
+		@JsonIgnore
 		public byte[] getSecretBytes() {
 			if (isNotBlank(secret)) return secret.getBytes();
 			return Base64.getDecoder().decode(base64Secret);
