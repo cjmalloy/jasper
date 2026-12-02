@@ -11,6 +11,7 @@ import jasper.domain.proj.RefView;
 import java.time.Instant;
 import java.util.Collection;
 
+import static jasper.domain.proj.Tag.matchesTag;
 import static java.time.temporal.ChronoUnit.MICROS;
 
 import static org.apache.commons.lang3.StringUtils.isEmpty;
@@ -25,7 +26,7 @@ public final class Archive {
 	private Archive() {}
 
 	public static boolean isBlank(Ref ref) {
-		if (ref.getTags() != null && ref.getTags().contains("plugin/delete")) return true;
+		if (ref.hasTag("plugin/delete")) return true;
 		return isEmpty(ref.getTitle())
 			&& isEmpty(ref.getComment())
 			&& empty(ref.getTags())
@@ -35,7 +36,7 @@ public final class Archive {
 	}
 
 	public static boolean isBlank(RefView ref) {
-		if (ref.getTags() != null && ref.getTags().contains("plugin/delete")) return true;
+		if (ref.getTags() != null && ref.getTags().stream().anyMatch(t -> matchesTag("plugin/delete", t))) return true;
 		return isEmpty(ref.getTitle())
 			&& isEmpty(ref.getComment())
 			&& empty(ref.getTags())

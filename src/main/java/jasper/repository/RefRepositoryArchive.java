@@ -78,6 +78,7 @@ public interface RefRepositoryArchive extends RefRepository {
 		WHERE r.url != :url
 			AND r.sources @> jsonb_build_array(:url)
 			AND t.tag ~ '^[_+]?plugin/user(/|$)'
+			AND NOT EXISTS (SELECT 1 FROM ref n WHERE n.url = r.url AND n.origin = r.origin AND n.modified > r.modified)
 			AND r.origin = :origin""")
 	List<String> findAllUserPluginTagsInResponses(String url, String origin);
 

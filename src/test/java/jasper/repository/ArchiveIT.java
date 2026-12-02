@@ -610,6 +610,36 @@ public class ArchiveIT {
 	}
 
 	@Test
+	void testTaggerUpsertsAfterDeleteCreateLiveVersions() {
+		ingest.create("", ref("", "First", null));
+		ingest.delete("", URL, "");
+		tagger.internalResponse("plugin/test", "", URL, "first");
+		var responseUrl = refRepository.findAll().stream()
+			.map(Ref::getUrl)
+			.filter(u -> !u.equals(URL))
+			.findFirst().orElseThrow();
+		ingest.delete("", responseUrl, "");
+
+		tagger.tag(URL, "", "public");
+		assertThat(tagger.internalResponse("plugin/test", "", URL, "second")).isTrue();
+
+		assertThat(refRepository.findCurrent(URL, ""))
+			.get()
+			.satisfies(r -> assertThat(r.getTags()).contains("public"));
+		assertThat(tagger.getInternalResponse("plugin/test", "", URL))
+			.isEqualTo("second");
+	}
+
+	@Test
+	void testPushedDescendantDeleteNoticeRefIsTombstone() {
+		push("", "First", now.minusSeconds(20));
+		push("", "", now.minusSeconds(10), "internal", "plugin/delete/reason");
+
+		assertThat(refRepository.findCurrent(URL, ""))
+			.isEmpty();
+	}
+
+	@Test
 	void testBackupKeyAfterExpiry() {
 		var key = backupService.getKey(null);
 		ingest.delete("", "system:backup-key", "");
