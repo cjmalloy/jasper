@@ -6,6 +6,7 @@ import jasper.IntegrationTest;
 import jasper.domain.Metadata;
 import jasper.domain.Plugin;
 import jasper.domain.Ref;
+import jasper.domain.proj.Tag;
 import jasper.errors.InvalidPluginException;
 import jasper.errors.PublishDateException;
 import jasper.repository.PluginRepository;
@@ -51,6 +52,20 @@ public class ValidateRefIT {
 	}
 
 	@Test
+	void testSystemEditKeepsUserAuditSeal() {
+		var ref = new Ref();
+		ref.setUrl(URL);
+		ref.setTags(new ArrayList<>(List.of("public", "_seal/user/tester", "_seal/system/20200101t000000z")));
+
+		validate.ref("", ref);
+
+		assertThat(ref.getTags()).hasSize(3);
+		assertThat(ref.getTags()).startsWith("public", "_seal/user/tester");
+		assertThat(ref.getTags().get(2)).matches("_seal/system/\\d{8}t\\d{6}z");
+		assertThat(ref.getTags().get(2)).matches(Tag.REGEX);
+	}
+
+	@Test
 	void testValidateRef() {
 		var ref = new Ref();
 		ref.setUrl(URL);
@@ -58,7 +73,7 @@ public class ValidateRefIT {
 		ref.setTags(Arrays.asList("+user/tester"));
 		refRepository.save(ref);
 
-		validate.refPush("", ref, false);
+		validate.ref("", ref, false);
 	}
 
 	@ParameterizedTest
@@ -78,7 +93,7 @@ public class ValidateRefIT {
 		var published = Instant.parse("2020-01-01T00:00:00Z");
 		ref.setPublished(published);
 
-		validate.refUpdate("@a", ref);
+		validate.ref("@a", ref);
 
 		assertThat(ref.getPublished()).isEqualTo(Boolean.TRUE.equals(obsolete)
 			? published : source.getPublished().plusMillis(1));
@@ -101,7 +116,7 @@ public class ValidateRefIT {
 		var published = Instant.parse("2024-01-01T12:00:00Z");
 		ref.setPublished(published);
 
-		validate.refUpdate("@a", ref);
+		validate.ref("@a", ref);
 
 		assertThat(ref.getPublished()).isEqualTo(Boolean.TRUE.equals(obsolete)
 			? published : response.getPublished().minusMillis(1));
@@ -134,7 +149,7 @@ public class ValidateRefIT {
 		ref.setPublished(published);
 
 		for (var stripOnError : List.of(false, true)) {
-			validate.refPush("", ref, stripOnError);
+			validate.ref("", ref, stripOnError);
 
 			assertThat(ref.getPublished()).isEqualTo(published);
 			assertThat(source.getPublished()).isEqualTo(sourcePublished);
@@ -154,17 +169,17 @@ public class ValidateRefIT {
 		ref.setUrl(URL);
 		ref.setPublished(published);
 
-		validate.refUpdate("", ref);
+		validate.ref("", ref);
 
 		assertThat(ref.getPublished()).isEqualTo(published);
 		ref.setSources(List.of());
 
-		validate.refUpdate("", ref);
+		validate.ref("", ref);
 
 		assertThat(ref.getPublished()).isEqualTo(published);
 		ref.setSources(List.of(URL + "missing"));
 
-		validate.refUpdate("", ref);
+		validate.ref("", ref);
 
 		assertThat(ref.getPublished()).isEqualTo(published);
 	}
@@ -217,7 +232,7 @@ public class ValidateRefIT {
 		ref.setPublished(published);
 
 		for (var stripOnError : List.of(false, true)) {
-			validate.refPush(rootOrigin, ref, stripOnError);
+			validate.ref(rootOrigin, ref, stripOnError);
 
 			assertThat(ref.getPublished()).isEqualTo(published);
 			assertThat(related).extracting(Ref::getPublished).containsExactlyElementsOf(relatedDates);
@@ -240,7 +255,7 @@ public class ValidateRefIT {
 		ref.setSources(List.of(URL));
 		ref.setPublished(published);
 
-		validate.refUpdate("@a", ref);
+		validate.ref("@a", ref);
 
 		assertThat(ref.getPublished()).isEqualTo(published);
 		assertThat(archived.getPublished()).isEqualTo(published.plusMillis(offsetMillis));
@@ -261,7 +276,7 @@ public class ValidateRefIT {
 		ref.setPublished(published);
 
 		for (var stripOnError : List.of(false, true)) {
-			validate.refPush("", ref, stripOnError);
+			validate.ref("", ref, stripOnError);
 
 			assertThat(ref.getPublished()).isEqualTo(published);
 			assertThat(response.getPublished()).isEqualTo(published.plusMillis(Math.max(0, offsetMillis)));
@@ -288,7 +303,7 @@ public class ValidateRefIT {
 		var published = Instant.parse("2024-01-01T12:00:00Z");
 		ref.setPublished(published);
 
-		validate.refUpdate("@a", ref);
+		validate.ref("@a", ref);
 
 		assertThat(ref.getPublished()).isEqualTo(published);
 	}
@@ -311,7 +326,7 @@ public class ValidateRefIT {
 		ref.setTitle("First");
 		ref.setTags(Arrays.asList("+user/tester", "plugin/test"));
 
-		assertThatThrownBy(() -> validate.refPush("", ref, false))
+		assertThatThrownBy(() -> validate.ref("", ref, false))
 			.isInstanceOf(InvalidPluginException.class);
 	}
 
@@ -337,7 +352,7 @@ public class ValidateRefIT {
 		ref.setTitle("First");
 		ref.setTags(Arrays.asList("+user/tester", "plugin/test"));
 
-		assertThatThrownBy(() -> validate.refPush("", ref, false))
+		assertThatThrownBy(() -> validate.ref("", ref, false))
 			.isInstanceOf(InvalidPluginException.class);
 	}
 
@@ -366,7 +381,7 @@ public class ValidateRefIT {
 			}
 		}"""));
 
-		validate.refPush("", ref, false);
+		validate.ref("", ref, false);
 	}
 
 	@Test
@@ -387,7 +402,7 @@ public class ValidateRefIT {
 		ref.setTitle("First");
 		ref.setTags(new ArrayList<>(Arrays.asList("+user/tester", "plugin/test")));
 
-		validate.refPush("", ref, false);
+		validate.ref("", ref, false);
 	}
 
 	@Test
@@ -408,7 +423,7 @@ public class ValidateRefIT {
 			"plugin/test": "test"
 		}"""));
 
-		validate.refPush("", ref, false);
+		validate.ref("", ref, false);
 	}
 
 	@Test
@@ -429,7 +444,7 @@ public class ValidateRefIT {
 			"plugin/test": true
 		}"""));
 
-		validate.refPush("", ref, false);
+		validate.ref("", ref, false);
 	}
 
 	@Test
@@ -450,7 +465,7 @@ public class ValidateRefIT {
 			"plugin/test": 100
 		}"""));
 
-		validate.refPush("", ref, false);
+		validate.ref("", ref, false);
 	}
 
 	@Test
@@ -471,7 +486,7 @@ public class ValidateRefIT {
 			"plugin/test": ["test", "works"]
 		}"""));
 
-		validate.refPush("", ref, false);
+		validate.ref("", ref, false);
 	}
 
 	@Test
@@ -502,7 +517,7 @@ public class ValidateRefIT {
 			}
 		}"""));
 
-		assertThatThrownBy(() -> validate.refPush("", ref, false))
+		assertThatThrownBy(() -> validate.ref("", ref, false))
 			.isInstanceOf(InvalidPluginException.class);
 	}
 
@@ -524,7 +539,7 @@ public class ValidateRefIT {
 			}
 		}"""));
 
-		assertThatThrownBy(() -> validate.refPush("", ref, false))
+		assertThatThrownBy(() -> validate.ref("", ref, false))
 			.isInstanceOf(InvalidPluginException.class);
 	}
 
@@ -551,7 +566,7 @@ public class ValidateRefIT {
 		ref.setTitle("First");
 		ref.setTags(Arrays.asList("+user/tester", "plugin/test"));
 
-		validate.refPush("", ref, false);
+		validate.ref("", ref, false);
 	}
 
 	@Test
@@ -595,9 +610,11 @@ public class ValidateRefIT {
 
 		validate.response("", ref);
 
-		// With MOD role, due to role hierarchy MOD > EDITOR, both mod and editor seals are kept
+		// With MOD role, due to role hierarchy MOD > EDITOR, both mod and editor seals are kept,
+		// but cursor seals can only be kept by admins
 		assertThat(ref.getTags())
-			.contains("+user/tester", "seal", "+seal", "_seal", "_moderated", "plugin/qc");
+			.contains("+user/tester", "_moderated", "plugin/qc")
+			.doesNotContain("seal", "+seal", "_seal");
 	}
 
 	@Test
@@ -626,7 +643,22 @@ public class ValidateRefIT {
 
 		validate.response("", ref);
 
-		// With both MOD and EDITOR roles, all seals should be kept
+		// With both MOD and EDITOR roles, mod and editor seals are kept, but not cursor seals
+		assertThat(ref.getTags())
+			.contains("+user/tester", "_moderated", "plugin/qc")
+			.doesNotContain("seal", "+seal", "_seal");
+	}
+
+	@Test
+	@WithMockUser(value = "+user/tester", roles = {"ADMIN"})
+	void testResponseValidationWithAdminRole() {
+		var ref = new Ref();
+		ref.setUrl(URL);
+		ref.setTitle("Response Ref");
+		ref.setTags(new ArrayList<>(Arrays.asList("+user/tester", "seal", "+seal", "_seal", "_moderated", "plugin/qc")));
+
+		validate.response("", ref);
+
 		assertThat(ref.getTags())
 			.contains("+user/tester", "seal", "+seal", "_seal", "_moderated", "plugin/qc");
 	}
@@ -708,7 +740,7 @@ public class ValidateRefIT {
 		comment.setSources(List.of(event.getUrl()));
 		comment.setPublished(Instant.parse("2024-01-01T12:00:00Z"));
 
-		validate.refUpdate("", comment);
+		validate.ref("", comment);
 
 		assertThat(comment.getPublished()).isEqualTo(event.getPublished().plusMillis(1));
 	}
@@ -727,7 +759,7 @@ public class ValidateRefIT {
 		var published = Instant.parse("2030-01-01T00:00:00Z");
 		event.setPublished(published);
 
-		validate.refUpdate("", event);
+		validate.ref("", event);
 
 		assertThat(event.getPublished()).isEqualTo(published);
 	}
@@ -745,7 +777,7 @@ public class ValidateRefIT {
 		ref.setSources(List.of(source.getUrl()));
 		ref.setPublished(Instant.parse("2024-01-01T12:00:00Z"));
 
-		validate.refUpdate("", ref);
+		validate.ref("", ref);
 
 		assertThat(ref.getPublished()).isEqualTo(source.getPublished().plusMillis(1));
 	}
@@ -763,7 +795,7 @@ public class ValidateRefIT {
 		ref.setSources(List.of(URL + "other", source.getUrl()));
 		ref.setPublished(Instant.parse("2024-01-01T12:00:00Z"));
 
-		validate.refUpdate("", ref);
+		validate.ref("", ref);
 
 		assertThat(ref.getPublished()).isEqualTo(source.getPublished().plusMillis(1));
 	}
@@ -782,7 +814,7 @@ public class ValidateRefIT {
 		var published = Instant.parse("2024-01-01T12:00:00Z");
 		ref.setPublished(published);
 
-		validate.refUpdate("", ref);
+		validate.ref("", ref);
 
 		assertThat(ref.getPublished()).isEqualTo(published);
 	}
@@ -800,7 +832,7 @@ public class ValidateRefIT {
 		ref.setSources(List.of(URL + "other1", URL + "other2", source.getUrl()));
 		ref.setPublished(Instant.parse("2024-01-01T12:00:00Z"));
 
-		validate.refUpdate("", ref);
+		validate.ref("", ref);
 
 		assertThat(ref.getPublished()).isEqualTo(source.getPublished().plusMillis(1));
 	}
@@ -824,7 +856,7 @@ public class ValidateRefIT {
 		ref.setSources(List.of(source.getUrl()));
 		ref.setPublished(Instant.parse("2024-01-01T12:00:00Z"));
 
-		validate.refUpdate("", ref);
+		validate.ref("", ref);
 
 		assertThat(ref.getPublished()).isEqualTo(source.getPublished().plusMillis(1));
 	}
@@ -848,7 +880,7 @@ public class ValidateRefIT {
 		ref.setSources(List.of(source.getUrl()));
 		ref.setPublished(Instant.parse("2024-01-01T12:00:00Z"));
 
-		assertThatThrownBy(() -> validate.refUpdate("", ref))
+		assertThatThrownBy(() -> validate.ref("", ref))
 			.isInstanceOf(PublishDateException.class);
 	}
 
@@ -866,7 +898,7 @@ public class ValidateRefIT {
 		var published = Instant.parse("2024-01-01T12:00:00Z");
 		ref.setPublished(published);
 
-		validate.refUpdate("", ref);
+		validate.ref("", ref);
 
 		assertThat(ref.getPublished()).isEqualTo(published);
 	}
@@ -885,12 +917,12 @@ public class ValidateRefIT {
 		var published = Instant.parse("2024-01-01T12:00:00Z");
 		ref.setPublished(published);
 
-		validate.refUpdate("", ref);
+		validate.ref("", ref);
 
 		assertThat(ref.getPublished()).isEqualTo(published);
 		ref.removeTags(List.of("internal"));
 
-		validate.refUpdate("", ref);
+		validate.ref("", ref);
 
 		assertThat(ref.getPublished()).isEqualTo(source.getPublished().plusMillis(1));
 	}
@@ -914,7 +946,7 @@ public class ValidateRefIT {
 		ref.setSources(List.of(source.getUrl()));
 		ref.setPublished(Instant.parse("2024-01-01T12:00:00Z"));
 
-		validate.refUpdate("", ref);
+		validate.ref("", ref);
 
 		assertThat(ref.getPublished()).isEqualTo(source.getPublished().plusMillis(1));
 	}
@@ -932,7 +964,7 @@ public class ValidateRefIT {
 		ref.setSources(List.of(source.getUrl()));
 		ref.setPublished(Instant.parse("2024-01-01T12:00:00Z"));
 
-		validate.refUpdate("", ref);
+		validate.ref("", ref);
 
 		assertThat(ref.getPublished()).isEqualTo(source.getPublished().plusMillis(1));
 	}
@@ -950,7 +982,7 @@ public class ValidateRefIT {
 		ref.setTags(new ArrayList<>(List.of("internal")));
 		ref.setPublished(Instant.parse("2025-01-01T00:00:00Z"));
 
-		validate.refUpdate("", ref);
+		validate.ref("", ref);
 
 		assertThat(ref.getPublished()).isEqualTo(response.getPublished().minusMillis(1));
 	}
@@ -974,7 +1006,7 @@ public class ValidateRefIT {
 		ref.setSources(List.of(source.getUrl()));
 		ref.setPublished(Instant.parse("2024-01-01T12:00:00Z"));
 
-		validate.refUpdate("", ref);
+		validate.ref("", ref);
 
 		assertThat(ref.getPublished()).isEqualTo(source.getPublished().plusMillis(1));
 	}
@@ -998,7 +1030,7 @@ public class ValidateRefIT {
 		ref.setSources(List.of(source.getUrl()));
 		ref.setPublished(Instant.parse("2024-01-01T12:00:00Z"));
 
-		assertThatThrownBy(() -> validate.refUpdate("", ref))
+		assertThatThrownBy(() -> validate.ref("", ref))
 			.isInstanceOf(PublishDateException.class);
 	}
 
@@ -1016,7 +1048,7 @@ public class ValidateRefIT {
 		var published = Instant.parse("2025-01-01T00:00:00Z");
 		ref.setPublished(published);
 
-		validate.refUpdate("", ref);
+		validate.ref("", ref);
 
 		assertThat(ref.getPublished()).isEqualTo(published);
 	}

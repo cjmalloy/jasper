@@ -31,6 +31,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.support.ScopeNotActiveException;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -43,12 +46,17 @@ import static jasper.domain.proj.Tag.prefix;
 import static jasper.domain.proj.Tag.publicTag;
 import static jasper.domain.proj.Tag.urlForTag;
 import static jasper.repository.spec.QualifiedTag.qt;
+import static jasper.security.AuthoritiesConstants.ADMIN;
 import static jasper.security.AuthoritiesConstants.EDITOR;
 import static jasper.security.AuthoritiesConstants.MOD;
 
 @Component
 public class Validate {
 	private static final Logger logger = LoggerFactory.getLogger(Validate.class);
+	/**
+	 * Lowercase basic ISO-8601 so the timestamp is a valid tag, e.g. 20261202t121800z.
+	 */
+	private static final DateTimeFormatter SYSTEM_SEAL_FORMAT = DateTimeFormatter.ofPattern("uuuuMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC);
 
 	@Autowired
 	Auth auth;
@@ -66,7 +74,12 @@ public class Validate {
 	ConfigCache configs;
 
 	@Timed("jasper.validate")
-	public void refUpdate(String rootOrigin, Ref ref) {
+	public void ref(String rootOrigin, Ref ref) {
+		ref(rootOrigin, ref, false);
+	}
+
+	@Timed("jasper.validate")
+	public void ref(String rootOrigin, Ref ref, boolean stripOnError) {
 		var root = configs.root();
 		QualifiedTag editor = null;
 		try {
@@ -77,23 +90,8 @@ public class Validate {
 			ref.removeTags(root.getModSeals());
 			ref.removeTags(root.getEditorSeals());
 		}
-		ref.removeTags(root.getCursorSeals());
-		refPush(rootOrigin, ref, false);
-		if (editor != null) {
-			// Audit the last editor
-			if (ref.getTags() != null) ref.setTags(new ArrayList<>(ref.getTags()));
-			ref.addTag(prefix("_seal", publicTag(editor.tag)));
-		}
-	}
-
-	@Timed("jasper.validate")
-	public void refPush(String rootOrigin, Ref ref) {
-		refPush(rootOrigin, ref, false);
-	}
-
-	@Timed("jasper.validate")
-	public void refPush(String rootOrigin, Ref ref, boolean stripOnError) {
-		var root = configs.root();
+		// System edits keep the last user audit seal
+		if (editor != null && !auth.hasRole(ADMIN)) ref.removeTags(root.getCursorSeals());
 		tags(rootOrigin, ref);
 		plugins(rootOrigin, ref, stripOnError);
 		if (ref.hasTag("internal")) {
@@ -110,6 +108,13 @@ public class Validate {
 			// Only moving the published date forward can create a new conflict with a response
 			if (!Objects.equals(published, ref.getPublished())) responses(rootOrigin, ref, false, false);
 		}
+		if (ref.getTags() != null) ref.setTags(new ArrayList<>(ref.getTags()));
+		if (editor != null) {
+			ref.addTag(prefix("_seal", publicTag(editor.tag)));
+		} else {
+			ref.removeTag("_seal/system");
+			ref.addTag("_seal/system/" + SYSTEM_SEAL_FORMAT.format(Instant.now()).toLowerCase());
+		}
 	}
 
 	@Timed("jasper.validate")
@@ -117,7 +122,7 @@ public class Validate {
 		var root = configs.root();
 		try {
 			if (!auth.hasRole(MOD)) ref.removeTags(root.getModSeals());
-			if (!auth.hasRole(MOD)) ref.removeTags(root.getCursorSeals());
+			if (!auth.hasRole(ADMIN)) ref.removeTags(root.getCursorSeals());
 			if (!auth.hasRole(EDITOR)) ref.removeTags(root.getEditorSeals());
 		} catch (ScopeNotActiveException e) {
 			ref.removeTags(root.getModSeals());

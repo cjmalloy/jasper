@@ -241,11 +241,24 @@ public class RefServiceIT {
 	}
 
 	@Test
+	@WithMockUser(value = "+user/tester", roles = "ADMIN")
+	void testAdminCreateRefKeepsAuditSeal() {
+		var ref = new Ref();
+		ref.setUrl(URL);
+		ref.setTags(new ArrayList<>(List.of("public", "_seal/user/other")));
+
+		refService.create(ref);
+
+		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").get().getTags())
+			.containsExactly("public", "_seal/user/other", "_seal/user/tester");
+	}
+
+	@Test
 	@WithMockUser(value = "+user/tester", roles = "MOD")
 	void testCreateRefReplacesAuditSeal() {
 		var ref = new Ref();
 		ref.setUrl(URL);
-		ref.setTags(new ArrayList<>(List.of("public", "_seal/user/other", "seal")));
+		ref.setTags(new ArrayList<>(List.of("public", "_seal/user/other", "_seal/system", "seal")));
 
 		refService.create(ref);
 
