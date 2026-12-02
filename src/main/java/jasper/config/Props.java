@@ -141,6 +141,11 @@ public class Props {
 	 */
 	private int backfillIdleSec = 0;
 	/**
+	 * Number of read-only database connections with SQLite. Writes always use a single connection.
+	 * Set to 0 to share the single connection between reads and writes.
+	 */
+	private int sqliteReadPoolSize = 10;
+	/**
 	 * Number of Refs marked for cascade to update source Metadata for in each run.
 	 */
 	private int cascadeBatchSize = 100;
@@ -240,6 +245,10 @@ public class Props {
 		 */
 		private Integer maxSources;
 		/**
+		 * Override the server trigram search toggle.
+		 */
+		private Boolean fuzzySearch;
+		/**
 		 * Override the server mod seals.
 		 */
 		private List<String> modSeals;
@@ -259,6 +268,14 @@ public class Props {
 		 * Override the server origins with SSH access.
 		 */
 		private List<String> sshOrigins;
+		/**
+		 * Override the server type of generated SSH keys.
+		 */
+		private String keyType;
+		/**
+		 * Override the server bits for generated SSH keys.
+		 */
+		private Integer keySize;
 		/**
 		 * Override the server maximum batch size for push replicate.
 		 */

@@ -10,6 +10,7 @@ import jasper.component.Ingest;
 import jasper.domain.Metadata;
 import jasper.domain.Plugin;
 import jasper.domain.Ref;
+import jasper.domain.Template;
 import jasper.domain.User;
 import jasper.errors.AlreadyExistsException;
 import jasper.errors.InvalidPatchException;
@@ -17,6 +18,7 @@ import jasper.errors.InvalidQueryException;
 import jasper.errors.ModifiedException;
 import jasper.repository.PluginRepository;
 import jasper.repository.RefRepository;
+import jasper.repository.TemplateRepository;
 import jasper.repository.UserRepository;
 import jasper.repository.filter.RefFilter;
 import jasper.repository.spec.RefSpec;
@@ -62,6 +64,9 @@ public class RefServiceIT {
 
 	@Autowired
 	ConfigCache configCache;
+
+	@Autowired
+	TemplateRepository templateRepository;
 
 	static final String URL = "https://www.example.com/";
 
@@ -914,6 +919,173 @@ public class RefServiceIT {
 			.isEqualTo(1);
 		assertThat(page.getContent().getFirst().getUrl())
 			.isEqualTo(URL);
+	}
+
+	@Test
+	void testGetPageRefSearchFuzzySubstring() {
+		var ref1 = new Ref();
+		ref1.setUrl(URL + "/pg-guide");
+		ref1.setTitle("PostgreSQL Trigram Guide");
+		ref1.setTags(List.of("public"));
+		refRepository.save(ref1);
+		var ref2 = new Ref();
+		ref2.setUrl(URL + "/other");
+		ref2.setTitle("Unrelated Article");
+		ref2.setComment("Notes on pg_trgm indexing");
+		ref2.setTags(List.of("public"));
+		refRepository.save(ref2);
+
+		var page = refService.page(
+			RefFilter.builder()
+				.search("postgr")
+				.rankedOrder(true)
+				.build(),
+			PageRequest.of(0, 10));
+
+		assertThat(page.getTotalElements()).isEqualTo(1);
+		assertThat(page.getContent().getFirst().getUrl()).isEqualTo(URL + "/pg-guide");
+
+		var commentPage = refService.page(
+			RefFilter.builder()
+				.search("trgm")
+				.rankedOrder(true)
+				.build(),
+			PageRequest.of(0, 10));
+
+		assertThat(commentPage.getTotalElements()).isEqualTo(1);
+		assertThat(commentPage.getContent().getFirst().getUrl()).isEqualTo(URL + "/other");
+	}
+
+	@Test
+	@jasper.DisabledOnSqlite
+	void testGetPageRefSearchFuzzyTypoPostgres() {
+		var ref1 = new Ref();
+		ref1.setUrl(URL + "/pg-guide");
+		ref1.setTitle("PostgreSQL Trigram Guide");
+		ref1.setTags(List.of("public"));
+		refRepository.save(ref1);
+		var ref2 = new Ref();
+		ref2.setUrl(URL + "/other");
+		ref2.setTitle("Unrelated Article");
+		ref2.setTags(List.of("public"));
+		refRepository.save(ref2);
+
+		var page = refService.page(
+			RefFilter.builder()
+				.search("postgreql")
+				.rankedOrder(true)
+				.build(),
+			PageRequest.of(0, 10));
+
+		assertThat(page.getTotalElements()).isEqualTo(1);
+		assertThat(page.getContent().getFirst().getUrl()).isEqualTo(URL + "/pg-guide");
+	}
+
+	@Test
+	void testGetPageRefSearchFuzzyDisabled() throws Exception {
+		var ref = new Ref();
+		ref.setUrl(URL + "/pg-guide");
+		ref.setTitle("PostgreSQL Trigram Guide");
+		ref.setTags(List.of("public"));
+		refRepository.save(ref);
+		var existing = templateRepository.findByTemplateAndOrigin("_config/server", "");
+		var server = existing.orElseGet(() -> {
+			var t = new Template();
+			t.setTag("_config/server");
+			t.setOrigin("");
+			return t;
+		});
+		var original = server.getConfig();
+		server.setConfig((ObjectNode) new ObjectMapper().readTree("{\"fuzzySearch\": false}"));
+		templateRepository.save(server);
+		configCache.clearTemplateCache();
+		try {
+			var page = refService.page(
+				RefFilter.builder()
+					.search("postgr")
+					.rankedOrder(true)
+					.build(),
+				PageRequest.of(0, 10));
+
+			assertThat(page.getTotalElements()).isZero();
+			assertThat(refService.count(RefFilter.builder().search("postgr").build())).isZero();
+			assertThat(refService.count(RefFilter.builder().search("trigram").build())).isEqualTo(1);
+		} finally {
+			if (existing.isPresent()) {
+				server.setConfig(original);
+				templateRepository.save(server);
+			} else {
+				templateRepository.delete(server);
+			}
+			configCache.clearTemplateCache();
+		}
+	}
+
+	@Test
+	void testGetPageRefSearchFuzzyInteriorSubstring() {
+		var ref1 = new Ref();
+		ref1.setUrl(URL + "/one");
+		ref1.setTitle("PostgreSQL");
+		ref1.setTags(List.of("public"));
+		refRepository.save(ref1);
+		var ref2 = new Ref();
+		ref2.setUrl(URL + "/two");
+		ref2.setTitle("Unrelated");
+		ref2.setTags(List.of("public"));
+		refRepository.save(ref2);
+
+		assertThat(refService.count(RefFilter.builder().search("gre").build())).isEqualTo(1);
+		assertThat(refService.count(RefFilter.builder().search("sql").build())).isEqualTo(1);
+		assertThat(refService.count(RefFilter.builder().search("e_q").build())).isZero();
+	}
+
+	@Test
+	void testGetPageRefSearchFulltextRanksAboveSubstring() {
+		var ref1 = new Ref();
+		ref1.setUrl(URL + "/one");
+		ref1.setTitle("Catalog");
+		ref1.setTags(List.of("public"));
+		refRepository.save(ref1);
+		var ref2 = new Ref();
+		ref2.setUrl(URL + "/two");
+		ref2.setTitle("Cat");
+		ref2.setTags(List.of("public"));
+		refRepository.save(ref2);
+
+		var page = refService.page(
+			RefFilter.builder()
+				.search("cat")
+				.rankedOrder(true)
+				.build(),
+			PageRequest.of(0, 10));
+
+		assertThat(page.getContent()).extracting("url").containsExactly(URL + "/two", URL + "/one");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"cat -dog", "cat\t-dog", "cat\n-dog"})
+	@jasper.DisabledOnSqlite
+	void testGetPageRefSearchWebsearchNegationPostgres(String search) {
+		var ref1 = new Ref();
+		ref1.setUrl(URL + "/cat");
+		ref1.setTitle("Cat Guide");
+		ref1.setTags(List.of("public"));
+		refRepository.save(ref1);
+		var ref2 = new Ref();
+		ref2.setUrl(URL + "/cat-dog");
+		ref2.setTitle("Cat and Dog Guide");
+		ref2.setTags(List.of("public"));
+		refRepository.save(ref2);
+
+		var page = refService.page(
+			RefFilter.builder()
+				.search(search)
+				.rankedOrder(true)
+				.build(),
+			PageRequest.of(0, 10));
+
+		assertThat(page.getTotalElements()).isEqualTo(1);
+		assertThat(page.getContent().getFirst().getUrl()).isEqualTo(URL + "/cat");
 	}
 
 	@Test

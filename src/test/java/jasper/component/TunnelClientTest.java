@@ -31,13 +31,15 @@ import java.net.NoRouteToHostException;
 import java.nio.channels.UnresolvedAddressException;
 import java.security.KeyPairGenerator;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 
-import static jasper.util.Crypto.writeRsaPrivatePem;
+import static jasper.util.Crypto.keyPair;
+import static jasper.util.Crypto.writeSshPrivateKey;
 import static org.apache.sshd.common.SshConstants.SSH2_DISCONNECT_BY_APPLICATION;
 import static org.apache.sshd.common.SshConstants.SSH2_DISCONNECT_CONNECTION_LOST;
 import static org.apache.sshd.common.SshConstants.SSH2_DISCONNECT_HOST_KEY_NOT_VERIFIABLE;
@@ -90,9 +92,7 @@ class TunnelClientTest {
 	@BeforeAll
 	static void setUpJackson() throws Exception {
 		ReflectionTestUtils.setField(JacksonConfiguration.class, "om", new ObjectMapper());
-		var kpg = KeyPairGenerator.getInstance("RSA");
-		kpg.initialize(2048);
-		key = writeRsaPrivatePem(kpg.generateKeyPair().getPrivate()).getBytes();
+		key = writeSshPrivateKey(keyPair("ed25519", null));
 	}
 
 	@BeforeEach
@@ -261,8 +261,20 @@ class TunnelClientTest {
 		assertThat(tunnelClient.cooldowns).isEmpty();
 	}
 
-	@Test
-	void requestErrorIsNotTunnelError() throws Exception {
+	static Stream<byte[]> privateKeys() throws Exception {
+		var kpg = KeyPairGenerator.getInstance("RSA");
+		kpg.initialize(2048);
+		// Legacy PKCS#8 PEM format stored by installations upgraded from RSA keygen
+		var legacyRsa = "-----BEGIN PRIVATE KEY-----\n"
+			+ Base64.getMimeEncoder(64, "\n".getBytes()).encodeToString(kpg.generateKeyPair().getPrivate().getEncoded())
+			+ "\n-----END PRIVATE KEY-----\n";
+		return Stream.of(key, legacyRsa.getBytes());
+	}
+
+	@ParameterizedTest
+	@MethodSource("privateKeys")
+	void requestErrorIsNotTunnelError(byte[] privateKey) throws Exception {
+		userRepository.findOneByQualifiedTag("+user/test").orElseThrow().setKey(privateKey);
 		var client = mock(SshClient.class, RETURNS_DEEP_STUBS);
 		when(client.connect(anyString(), anyString(), anyInt()).verify(anyLong(), any(TimeUnit.class)).getSession()
 			.createLocalPortForwardingTracker(anyInt(), any(SshdSocketAddress.class)).getBoundAddress().getPort())
