@@ -841,6 +841,22 @@ public class IngestIT {
 	}
 
 	@Test
+	void testPushWithoutValidationAddsSystemSeal() {
+		var ref = new Ref();
+		ref.setUrl(URL);
+		ref.setTags(new ArrayList<>(List.of("public", "_seal/user/tester", "_seal/system/20200101t000000z")));
+		var modified = Instant.now().minus(1, ChronoUnit.DAYS);
+		ref.setModified(modified);
+
+		ingest.push("", ref, false, false);
+
+		var fetched = refRepository.findOneByUrlAndOrigin(URL, "").get();
+		assertThat(fetched.getModified()).isEqualTo(modified);
+		assertThat(fetched.getTags()).hasSize(3).startsWith("public", "_seal/user/tester");
+		assertThat(fetched.getTags().get(2)).matches("_seal/system/\\d{8}t\\d{6}z").isNotEqualTo("_seal/system/20200101t000000z");
+	}
+
+	@Test
 	void testConcurrentPushUpdate_shouldResultInOneCurrentRef() {
 		var refOriginA = new Ref();
 		refOriginA.setUrl(URL);

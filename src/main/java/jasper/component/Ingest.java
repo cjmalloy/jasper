@@ -51,6 +51,9 @@ public class Ingest {
 	Validate validate;
 
 	@Autowired
+	Seal seal;
+
+	@Autowired
 	Meta meta;
 
 	@Autowired
@@ -134,7 +137,11 @@ public class Ingest {
 	@Timed(value = "jasper.ref", histogram = true)
 	public void push(String rootOrigin, Ref ref, boolean validation, boolean stripInvalidPlugins, boolean ignored) {
 		var generateMetadata = ref.getModified() == null || ref.getModified().isAfter(Instant.now().minus(5, ChronoUnit.MINUTES));
-		if (validation) validate.ref(rootOrigin, ref, stripInvalidPlugins);
+		if (validation) {
+			validate.ref(rootOrigin, ref, stripInvalidPlugins);
+		} else {
+			seal.audit(ref);
+		}
 		Ref maybeExisting = null;
 		if (generateMetadata) {
 			maybeExisting = refRepository.findOneByUrlAndOrigin(ref.getUrl(), ref.getOrigin()).orElse(null);

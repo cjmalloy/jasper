@@ -570,7 +570,7 @@ public class ValidateRefIT {
 	}
 
 	@Test
-	void testResponseValidationWithNoRoles() {
+	void testResponseValidationWithNoUserKeepsSeals() {
 		var ref = new Ref();
 		ref.setUrl(URL);
 		ref.setTitle("Response Ref");
@@ -578,10 +578,9 @@ public class ValidateRefIT {
 
 		validate.response("", ref);
 
-		// Without any roles, all mod and editor seals should be removed
+		// Without a user this is a system edit, which keeps all seals
 		assertThat(ref.getTags())
-			.contains("+user/tester")
-			.doesNotContain("seal", "+seal", "_seal", "_moderated", "plugin/qc");
+			.contains("+user/tester", "seal", "+seal", "_seal", "_moderated", "plugin/qc");
 	}
 
 	@Test

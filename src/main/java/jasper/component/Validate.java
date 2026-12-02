@@ -22,18 +22,13 @@ import jasper.errors.InvalidTemplateException;
 import jasper.errors.PublishDateException;
 import jasper.errors.ValidationErrors;
 import jasper.repository.RefRepository;
-import jasper.repository.spec.QualifiedTag;
 import jasper.security.Auth;
 import jasper.service.dto.TemplateDto;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.support.ScopeNotActiveException;
 import org.springframework.stereotype.Component;
 
-import java.time.Instant;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -42,21 +37,12 @@ import java.util.Objects;
 import static jasper.component.Meta.SYNC_SOURCES;
 import static jasper.component.Meta.expandTags;
 import static jasper.domain.proj.Tag.matchesTemplate;
-import static jasper.domain.proj.Tag.prefix;
-import static jasper.domain.proj.Tag.publicTag;
 import static jasper.domain.proj.Tag.urlForTag;
 import static jasper.repository.spec.QualifiedTag.qt;
-import static jasper.security.AuthoritiesConstants.ADMIN;
-import static jasper.security.AuthoritiesConstants.EDITOR;
-import static jasper.security.AuthoritiesConstants.MOD;
 
 @Component
 public class Validate {
 	private static final Logger logger = LoggerFactory.getLogger(Validate.class);
-	/**
-	 * Lowercase basic ISO-8601 so the timestamp is a valid tag, e.g. 20261202t121800z.
-	 */
-	private static final DateTimeFormatter SYSTEM_SEAL_FORMAT = DateTimeFormatter.ofPattern("uuuuMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC);
 
 	@Autowired
 	Auth auth;
@@ -73,6 +59,9 @@ public class Validate {
 	@Autowired
 	ConfigCache configs;
 
+	@Autowired
+	Seal seal;
+
 	@Timed("jasper.validate")
 	public void ref(String rootOrigin, Ref ref) {
 		ref(rootOrigin, ref, false);
@@ -81,15 +70,7 @@ public class Validate {
 	@Timed("jasper.validate")
 	public void ref(String rootOrigin, Ref ref, boolean stripOnError) {
 		var root = configs.root();
-		QualifiedTag editor = null;
-		try {
-			if (!auth.hasRole(MOD)) ref.removeTags(root.getModSeals());
-			if (!auth.hasRole(EDITOR)) ref.removeTags(root.getEditorSeals());
-			editor = auth.getUserTag();
-		} catch (ScopeNotActiveException e) {
-			// System edits keep all seals
-		}
-		if (editor != null && !auth.hasRole(ADMIN)) ref.removeTags(root.getCursorSeals());
+		seal.strip(ref);
 		tags(rootOrigin, ref);
 		plugins(rootOrigin, ref, stripOnError);
 		if (ref.hasTag("internal")) {
@@ -106,25 +87,12 @@ public class Validate {
 			// Only moving the published date forward can create a new conflict with a response
 			if (!Objects.equals(published, ref.getPublished())) responses(rootOrigin, ref, false, false);
 		}
-		if (ref.getTags() != null) ref.setTags(new ArrayList<>(ref.getTags()));
-		if (editor != null) {
-			ref.addTag(prefix("_seal", publicTag(editor.tag)));
-		} else {
-			ref.removeTag("_seal/system");
-			ref.addTag("_seal/system/" + SYSTEM_SEAL_FORMAT.format(Instant.now()).toLowerCase());
-		}
+		seal.audit(ref);
 	}
 
 	@Timed("jasper.validate")
 	public void response(String rootOrigin, Ref ref) {
-		var root = configs.root();
-		try {
-			if (!auth.hasRole(MOD)) ref.removeTags(root.getModSeals());
-			if (!auth.hasRole(ADMIN)) ref.removeTags(root.getCursorSeals());
-			if (!auth.hasRole(EDITOR)) ref.removeTags(root.getEditorSeals());
-		} catch (ScopeNotActiveException e) {
-			// System edits keep all seals
-		}
+		seal.strip(ref);
 		tags(rootOrigin, ref);
 		plugins(rootOrigin, ref, false);
 	}
