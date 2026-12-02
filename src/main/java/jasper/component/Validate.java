@@ -22,6 +22,7 @@ import jasper.errors.InvalidTemplateException;
 import jasper.errors.PublishDateException;
 import jasper.errors.ValidationErrors;
 import jasper.repository.RefRepository;
+import jasper.repository.spec.QualifiedTag;
 import jasper.security.Auth;
 import jasper.service.dto.TemplateDto;
 import org.slf4j.Logger;
@@ -30,7 +31,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.support.ScopeNotActiveException;
 import org.springframework.stereotype.Component;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -38,9 +38,9 @@ import java.util.Objects;
 
 import static jasper.component.Meta.SYNC_SOURCES;
 import static jasper.component.Meta.expandTags;
-import static jasper.domain.proj.HasTags.author;
-import static jasper.domain.proj.HasTags.prefix;
 import static jasper.domain.proj.Tag.matchesTemplate;
+import static jasper.domain.proj.Tag.prefix;
+import static jasper.domain.proj.Tag.publicTag;
 import static jasper.domain.proj.Tag.urlForTag;
 import static jasper.repository.spec.QualifiedTag.qt;
 import static jasper.security.AuthoritiesConstants.EDITOR;
@@ -68,22 +68,21 @@ public class Validate {
 	@Timed("jasper.validate")
 	public void refUpdate(String rootOrigin, Ref ref) {
 		var root = configs.root();
+		QualifiedTag editor = null;
 		try {
 			if (!auth.hasRole(MOD)) ref.removeTags(root.getModSeals());
 			if (!auth.hasRole(EDITOR)) ref.removeTags(root.getEditorSeals());
-			if (auth.isLoggedIn()) ref.removeTags(root.getCursorSeals());
+			editor = auth.getUserTag();
 		} catch (ScopeNotActiveException e) {
-			// TODO: do nothing on system task?
-//			ref.removeTags(root.getModSeals());
-//			ref.removeTags(root.getEditorSeals());
-			ref.addTag("_seal/system/" + Instant.now().toString());
+			ref.removeTags(root.getModSeals());
+			ref.removeTags(root.getEditorSeals());
 		}
 		ref.removeTags(root.getCursorSeals());
 		refPush(rootOrigin, ref, false);
-		if (ref.getTags() == null) return;
-		for (var i = ref.getTags().size() - 1; i >= 0; i--) {
-			var t = ref.getTags().get(i);
-			if (author(t)) ref.addTag(prefix("_seal", t));
+		if (editor != null) {
+			// Audit the last editor
+			if (ref.getTags() != null) ref.setTags(new ArrayList<>(ref.getTags()));
+			ref.addTag(prefix("_seal", publicTag(editor.tag)));
 		}
 	}
 

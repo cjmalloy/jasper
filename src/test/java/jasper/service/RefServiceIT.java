@@ -221,7 +221,7 @@ public class RefServiceIT {
 		assertThat(refRepository.existsByUrlAndOrigin(URL, ""))
 			.isTrue();
 		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").get().getTags())
-			.containsExactly("_secret");
+			.containsExactly("_secret", "_seal/user/tester");
 	}
 
 	@Test
@@ -238,6 +238,19 @@ public class RefServiceIT {
 			.containsExactly("+user/tester", "_seal/user/tester");
 		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").get().getExpandedTags())
 			.containsExactly("+user/tester", "_seal/user/tester", "_seal/user", "_seal", "+user");
+	}
+
+	@Test
+	@WithMockUser(value = "+user/tester", roles = "MOD")
+	void testCreateRefReplacesAuditSeal() {
+		var ref = new Ref();
+		ref.setUrl(URL);
+		ref.setTags(new ArrayList<>(List.of("public", "_seal/user/other", "seal")));
+
+		refService.create(ref);
+
+		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").get().getTags())
+			.containsExactly("public", "_seal/user/tester");
 	}
 
 	@Test

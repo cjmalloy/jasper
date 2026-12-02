@@ -218,7 +218,7 @@ public class RefServiceMTIT {
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
 			.isTrue();
 		assertThat(refRepository.findOneByUrlAndOrigin(URL, "@other").get().getTags())
-			.containsExactly("_secret");
+			.containsExactly("_secret", "_seal/user/tester");
 	}
 
 	@Test
