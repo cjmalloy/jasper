@@ -5,6 +5,7 @@ import jasper.errors.InvalidTunnelException;
 import jasper.errors.RetryableTunnelException;
 import jasper.errors.TunnelCooldownException;
 import jasper.repository.UserRepository;
+import jasper.util.SshMlDsa44Ed25519;
 import org.apache.sshd.client.SshClient;
 import org.apache.sshd.client.auth.keyboard.UserInteraction;
 import org.apache.sshd.client.keyverifier.ServerKeyVerifier;
@@ -21,7 +22,6 @@ import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -30,10 +30,12 @@ import java.security.KeyPair;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import static jasper.domain.proj.HasTags.authors;
 import static jasper.domain.proj.HasTags.hasMatchingTag;
@@ -41,16 +43,15 @@ import static jasper.domain.proj.Tag.defaultOrigin;
 import static jasper.domain.proj.Tag.reverseOrigin;
 import static jasper.plugin.Origin.getOrigin;
 import static jasper.plugin.Tunnel.getTunnel;
+import static jasper.util.Crypto.readSshPrivateKey;
 import static jasper.util.Logging.getMessage;
 import static org.apache.commons.lang3.StringUtils.isNotBlank;
 import static org.apache.commons.lang3.exception.ExceptionUtils.getThrowableList;
-import static org.apache.sshd.common.NamedResource.ofName;
 import static org.apache.sshd.common.SshConstants.SSH2_DISCONNECT_HOST_KEY_NOT_VERIFIABLE;
 import static org.apache.sshd.common.SshConstants.SSH2_DISCONNECT_ILLEGAL_USER_NAME;
 import static org.apache.sshd.common.SshConstants.SSH2_DISCONNECT_KEY_EXCHANGE_FAILED;
 import static org.apache.sshd.common.SshConstants.SSH2_DISCONNECT_NO_MORE_AUTH_METHODS_AVAILABLE;
 import static org.apache.sshd.common.SshConstants.SSH2_DISCONNECT_PROTOCOL_VERSION_NOT_SUPPORTED;
-import static org.apache.sshd.common.util.security.SecurityUtils.loadKeyPairIdentities;
 
 @Component
 public class TunnelClient {
@@ -275,7 +276,7 @@ public class TunnelClient {
 				}
 				Iterable<KeyPair> identities;
 				try {
-					identities = loadKeyPairIdentities(null, ofName(username), new ByteArrayInputStream(key), null);
+					identities = readSshPrivateKey(username, key);
 				} catch (IOException | GeneralSecurityException e) {
 					throw new InvalidTunnelException("Error loading tunnel private key", e);
 				}
@@ -283,6 +284,14 @@ public class TunnelClient {
 					throw new InvalidTunnelException("Tunnel private key could not be parsed");
 				}
 				var client = SshClient.setUpDefaultClient();
+				// Prefer the ML-KEM (FIPS 203) hybrids over sntrup761, as OpenSSH 10 does
+				client.setKeyExchangeFactories(client.getKeyExchangeFactories().stream()
+					.sorted(Comparator.comparing(f -> !f.getName().startsWith("mlkem")))
+					.toList());
+				if (SshMlDsa44Ed25519.registered()) {
+					// Last, so existing host fingerprints keep matching servers with several host keys
+					client.setSignatureFactories(Stream.concat(client.getSignatureFactories().stream(), Stream.of(SshMlDsa44Ed25519.SIGNATURE)).toList());
+				}
 				try {
 					final int[] httpPort = {38022};
 					client.setUserInteraction(new GetBanner() {

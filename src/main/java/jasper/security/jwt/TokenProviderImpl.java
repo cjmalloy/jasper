@@ -94,13 +94,13 @@ public class TokenProviderImpl extends AbstractTokenProvider implements TokenPro
 
 	JwtDecoder getDecoder(String origin) {
 		var generation = securityGeneration.get();
-		var decoder = jwtDecoders.computeIfAbsent(origin, o -> buildDecoder(configs.security(o)));
+		var decoder = jwtDecoders.computeIfAbsent(origin, o -> buildDecoder(o, configs.security(o)));
 		// Settings changed while building: removeIf may have missed the pending entry
 		if (generation != securityGeneration.get()) jwtDecoders.remove(origin, decoder);
 		return decoder;
 	}
 
-	private JwtDecoder buildDecoder(SecurityConfig security) {
+	private JwtDecoder buildDecoder(String origin, SecurityConfig security) {
 		switch (security.getMode()) {
 			case "jwt":
 				var secret = security.getSecretBytes();
@@ -116,6 +116,7 @@ public class TokenProviderImpl extends AbstractTokenProvider implements TokenPro
 					.withJwkSetUri(security.getJwksUri())
 					.restOperations(restTemplate)
 					.jwsAlgorithms(algs -> algs.addAll(List.of(SignatureAlgorithm.RS256, SignatureAlgorithm.RS384, SignatureAlgorithm.RS512)))
+					.jwtProcessorCustomizer(new MlDsaJwks(origin, security.getJwksUri(), restTemplate)::install)
 					.build());
 			default:
 				return null;
