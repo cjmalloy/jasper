@@ -281,13 +281,17 @@ class JwksRemoteIT {
 	}
 
 	static String akp(String kid, KeyPair pair) {
-		return akp(kid, pair, "");
+		return akp(kid, pair, "ML-DSA-65", "");
 	}
 
-	static String akp(String kid, KeyPair pair, String extra) {
+	static String akp(String kid, KeyPair pair, String alg) {
+		return akp(kid, pair, alg, "");
+	}
+
+	static String akp(String kid, KeyPair pair, String alg, String extra) {
 		// Strip the 22 byte X.509 SubjectPublicKeyInfo prefix to get the raw FIPS 204 public key
 		var raw = Arrays.copyOfRange(pair.getPublic().getEncoded(), 22, pair.getPublic().getEncoded().length);
-		return "{\"kty\":\"AKP\",\"alg\":\"ML-DSA-65\",\"kid\":\"" + kid + "\",\"pub\":\"" + Base64URL.encode(raw) + "\"" + extra + "}";
+		return "{\"kty\":\"AKP\",\"alg\":\"" + alg + "\",\"kid\":\"" + kid + "\",\"pub\":\"" + Base64URL.encode(raw) + "\"" + extra + "}";
 	}
 
 	static String signMlDsa(KeyPair signer, String alg, String kid, JWTClaimsSet claims) throws Exception {
@@ -348,12 +352,36 @@ class JwksRemoteIT {
 		var sign = KeyPairGenerator.getInstance("ML-DSA-65").generateKeyPair();
 		var empty = KeyPairGenerator.getInstance("ML-DSA-65").generateKeyPair();
 		jwks.put(path, "{\"keys\":["
-			+ akp("verify", verify, ",\"key_ops\":[\"verify\"]") + ","
-			+ akp("sign", sign, ",\"key_ops\":[\"sign\"]") + ","
-			+ akp("empty", empty, ",\"key_ops\":[]") + "]}");
+			+ akp("verify", verify, "ML-DSA-65", ",\"key_ops\":[\"verify\"]") + ","
+			+ akp("sign", sign, "ML-DSA-65", ",\"key_ops\":[\"sign\"]") + ","
+			+ akp("empty", empty, "ML-DSA-65", ",\"key_ops\":[]") + "]}");
 
 		assertThat(tokenProvider.validateToken(signMlDsa(verify, "ML-DSA-65", "verify", claims().build()), "@jwks.mldsa.ops")).isTrue();
 		assertThat(tokenProvider.validateToken(signMlDsa(sign, "ML-DSA-65", "sign", claims().build()), "@jwks.mldsa.ops")).isFalse();
 		assertThat(tokenProvider.validateToken(signMlDsa(empty, "ML-DSA-65", "empty", claims().build()), "@jwks.mldsa.ops")).isFalse();
+	}
+
+	@Test
+	void testMlDsa44And87TokensFromRemoteJwks() throws Exception {
+		var path = configure("@jwks.mldsa.sets");
+		var k44 = KeyPairGenerator.getInstance("ML-DSA-44").generateKeyPair();
+		var k87 = KeyPairGenerator.getInstance("ML-DSA-87").generateKeyPair();
+		jwks.put(path, "{\"keys\":[" + akp("k44", k44, "ML-DSA-44") + "," + akp("k87", k87, "ML-DSA-87") + "]}");
+
+		assertThat(tokenProvider.validateToken(signMlDsa(k44, "ML-DSA-44", "k44", claims().build()), "@jwks.mldsa.sets")).isTrue();
+		assertThat(tokenProvider.validateToken(signMlDsa(k87, "ML-DSA-87", "k87", claims().build()), "@jwks.mldsa.sets")).isTrue();
+		// Keys are not interchangeable between parameter sets
+		assertThat(tokenProvider.validateToken(signMlDsa(k44, "ML-DSA-87", "k87", claims().build()), "@jwks.mldsa.sets")).isFalse();
+	}
+
+	@Test
+	void testMlDsaMalformedEntryDoesNotDiscardKeySet() throws Exception {
+		var path = configure("@jwks.mldsa.bad");
+		var good = KeyPairGenerator.getInstance("ML-DSA-65").generateKeyPair();
+		jwks.put(path, "{\"keys\":["
+			+ "{\"kty\":\"AKP\",\"alg\":\"ML-DSA-65\",\"kid\":\"bad\",\"pub\":123},"
+			+ akp("good", good) + "]}");
+
+		assertThat(tokenProvider.validateToken(signMlDsa(good, "ML-DSA-65", "good", claims().build()), "@jwks.mldsa.bad")).isTrue();
 	}
 }

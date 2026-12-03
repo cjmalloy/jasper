@@ -13,6 +13,8 @@ import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jose.util.Base64URL;
 import com.nimbusds.jose.util.JSONObjectUtils;
 import com.nimbusds.jwt.proc.ConfigurableJWTProcessor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
@@ -23,6 +25,7 @@ import java.security.PublicKey;
 import java.security.Signature;
 import java.security.spec.X509EncodedKeySpec;
 import java.text.ParseException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -30,12 +33,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * ML-DSA (FIPS 204) JWS verification with <code>AKP</code> keys from a JWKS endpoint (RFC 9964).
  * Nimbus skips <code>AKP</code> keys, so they are downloaded and cached here, and verified with the JDK provider.
+ * Only one thread refreshes the key set at a time; the others keep validating with the cached keys.
  */
 public class MlDsaJwks {
+	private static final Logger logger = LoggerFactory.getLogger(MlDsaJwks.class);
+
 	static final Duration CACHE_TTL = Duration.ofMinutes(5);
 	static final Duration MIN_REFRESH = Duration.ofSeconds(30);
 
@@ -48,15 +55,25 @@ public class MlDsaJwks {
 
 	record AkpKey(String kid, JWSAlgorithm alg, PublicKey key) {}
 
+	record Cache(List<AkpKey> keys, Instant fetched) {}
+
+	private final String origin;
 	private final String jwksUri;
 	private final RestTemplate restTemplate;
-	private List<AkpKey> keys;
-	private Instant fetched = Instant.EPOCH;
+	private final Clock clock;
+	private final ReentrantLock refresh = new ReentrantLock();
+	private volatile Cache cache;
 	private Instant attempted = Instant.EPOCH;
 
-	public MlDsaJwks(String jwksUri, RestTemplate restTemplate) {
+	public MlDsaJwks(String origin, String jwksUri, RestTemplate restTemplate) {
+		this(origin, jwksUri, restTemplate, Clock.systemUTC());
+	}
+
+	MlDsaJwks(String origin, String jwksUri, RestTemplate restTemplate, Clock clock) {
+		this.origin = origin;
 		this.jwksUri = jwksUri;
 		this.restTemplate = restTemplate;
+		this.clock = clock;
 	}
 
 	/**
@@ -83,39 +100,62 @@ public class MlDsaJwks {
 			.toList();
 	}
 
-	private synchronized List<AkpKey> keys(boolean miss) throws KeySourceException {
-		var now = Instant.now();
-		if (keys != null && Duration.between(fetched, now).compareTo(miss ? MIN_REFRESH : CACHE_TTL) < 0) return keys;
-		if (Duration.between(attempted, now).compareTo(MIN_REFRESH) < 0) {
-			if (keys != null) return keys;
-			throw new KeySourceException("JWK set from URL " + jwksUri + " unavailable");
+	private boolean fresh(Cache cached, boolean miss) {
+		return cached != null && Duration.between(cached.fetched, clock.instant()).compareTo(miss ? MIN_REFRESH : CACHE_TTL) < 0;
+	}
+
+	private List<AkpKey> keys(boolean miss) throws KeySourceException {
+		var cached = cache;
+		if (fresh(cached, miss)) return cached.keys;
+		if (cached == null) {
+			// Nothing to serve yet: wait for the refresh in progress
+			refresh.lock();
+		} else if (!refresh.tryLock()) {
+			return cached.keys;
 		}
-		attempted = now;
 		try {
-			keys = parse(restTemplate.getForObject(jwksUri, String.class));
-			fetched = now;
-			return keys;
-		} catch (RestClientException | ParseException | GeneralSecurityException e) {
-			// Keep serving the cached keys during an outage
-			if (keys != null) return keys;
-			throw new KeySourceException("Couldn't retrieve JWK set from URL: " + e.getMessage(), e);
+			cached = cache;
+			if (fresh(cached, miss)) return cached.keys;
+			var now = clock.instant();
+			if (Duration.between(attempted, now).compareTo(MIN_REFRESH) < 0) {
+				if (cached != null) return cached.keys;
+				throw new KeySourceException("JWK set from URL " + jwksUri + " unavailable");
+			}
+			attempted = now;
+			try {
+				var keys = parse(origin, restTemplate.getForObject(jwksUri, String.class));
+				cache = new Cache(keys, now);
+				return keys;
+			} catch (RestClientException | ParseException e) {
+				logger.warn("{} Couldn't retrieve ML-DSA JWK set from URL {}: {}", origin, jwksUri, e.getMessage());
+				// Keep serving the cached keys during an outage
+				if (cached != null) return cached.keys;
+				throw new KeySourceException("Couldn't retrieve JWK set from URL: " + e.getMessage(), e);
+			}
+		} finally {
+			refresh.unlock();
 		}
 	}
 
-	static List<AkpKey> parse(String json) throws ParseException, GeneralSecurityException {
+	static List<AkpKey> parse(String origin, String json) throws ParseException {
 		var result = new ArrayList<AkpKey>();
 		var jwks = JSONObjectUtils.getJSONObjectArray(JSONObjectUtils.parse(Objects.requireNonNullElse(json, "")), "keys");
 		if (jwks == null) throw new ParseException("Missing required \"keys\" member", 0);
 		for (var jwk : jwks) {
-			if (!"AKP".equals(jwk.get("kty")) || !(jwk.get("alg") instanceof String name)) continue;
-			if (jwk.get("use") != null && !"sig".equals(jwk.get("use"))) continue;
-			if (jwk.containsKey("key_ops") && !(jwk.get("key_ops") instanceof List<?> ops && ops.contains("verify"))) continue;
-			var alg = new JWSAlgorithm(name);
-			var params = ALGORITHMS.get(alg);
-			if (params == null) continue;
-			var pub = JSONObjectUtils.getBase64URL(jwk, "pub");
-			if (pub == null || pub.decode().length != params.length) continue;
-			result.add(new AkpKey(JSONObjectUtils.getString(jwk, "kid"), alg, publicKey(alg, params, pub.decode())));
+			try {
+				if (!"AKP".equals(jwk.get("kty")) || !(jwk.get("alg") instanceof String name)) continue;
+				if (jwk.get("use") != null && !"sig".equals(jwk.get("use"))) continue;
+				if (jwk.containsKey("key_ops") && !(jwk.get("key_ops") instanceof List<?> ops && ops.contains("verify"))) continue;
+				var alg = new JWSAlgorithm(name);
+				var params = ALGORITHMS.get(alg);
+				if (params == null) continue;
+				var pub = JSONObjectUtils.getBase64URL(jwk, "pub");
+				if (pub == null || pub.decode().length != params.length) continue;
+				result.add(new AkpKey(JSONObjectUtils.getString(jwk, "kid"), alg, publicKey(alg, params, pub.decode())));
+			} catch (ParseException | GeneralSecurityException | RuntimeException e) {
+				// One bad entry must not discard the rest of the key set
+				logger.warn("{} Skipping malformed AKP key {}: {}", origin, jwk.get("kid") instanceof String kid ? kid : "(no kid)", e.getMessage());
+			}
 		}
 		return result;
 	}
