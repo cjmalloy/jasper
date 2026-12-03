@@ -185,7 +185,7 @@ jasper/
 ├── src/main/resources/config/   # application.yml + per-profile files (dev, prod, sqlite, ...) and liquibase/
 ├── src/test/java/            # *Test (unit) and *IT (Spring context) tests
 ├── src/test/resources/config/   # application.yml (test), application-sqlite.yml
-├── docker-compose.yaml       # web (dev,jwt,storage,scripts,proxy) + postgres:19 (POSTGRES_IMAGE=postgis/postgis:19-3.7 for PostGIS) + redis
+├── docker-compose.yaml       # web (dev,jwt,storage,scripts,proxy) + postgres:19 + redis
 ├── Dockerfile                # builder → test → deploy stages
 └── pom.xml
 ```

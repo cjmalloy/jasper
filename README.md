@@ -1286,7 +1286,7 @@ When playing on mutually replicating servers, each server is trusted to generate
 ## Developing
 Run a dev server with `docker compose up`.  
 Run a supporting dev database and cache with `docker compose up db redis -d`.  
-The dev database is plain PostgreSQL; on amd64 use `POSTGRES_IMAGE=postgis/postgis:19-3.7 docker compose up db` for PostGIS.
+The dev database is plain PostgreSQL, so spatial queries use the approximate fallback functions.
 
 ### Build
 
