@@ -8,6 +8,7 @@ import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.jose.util.Base64URL;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpServer;
@@ -31,6 +32,10 @@ import org.springframework.web.client.RestTemplate;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.Signature;
+import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
@@ -272,5 +277,44 @@ class JwksRemoteIT {
 		// Unchanged settings reuse the cached decoder and key set
 		assertThat(tokenProvider.validateToken(sign(otherKey, "k1", claims().build()), "@jwks.rotate")).isTrue();
 		assertThat(requests).containsExactly("GET " + path, "GET " + rotated);
+	}
+
+	static String akp(String kid, KeyPair pair) {
+		// Strip the 22 byte X.509 SubjectPublicKeyInfo prefix to get the raw FIPS 204 public key
+		var raw = Arrays.copyOfRange(pair.getPublic().getEncoded(), 22, pair.getPublic().getEncoded().length);
+		return "{\"kty\":\"AKP\",\"alg\":\"ML-DSA-65\",\"kid\":\"" + kid + "\",\"pub\":\"" + Base64URL.encode(raw) + "\"}";
+	}
+
+	static String signMlDsa(KeyPair signer, String alg, String kid, JWTClaimsSet claims) throws Exception {
+		var input = new JWSHeader.Builder(new JWSAlgorithm(alg)).keyID(kid).build().toBase64URL() + "." + Base64URL.encode(claims.toString());
+		var signature = Signature.getInstance("ML-DSA");
+		signature.initSign(signer.getPrivate());
+		signature.update(input.getBytes(StandardCharsets.US_ASCII));
+		return input + "." + Base64URL.encode(signature.sign());
+	}
+
+	@Test
+	void testMlDsaTokenFromRemoteJwks() throws Exception {
+		var path = configure("@jwks.mldsa");
+		var pq = KeyPairGenerator.getInstance("ML-DSA-65").generateKeyPair();
+		var other = KeyPairGenerator.getInstance("ML-DSA-65").generateKeyPair();
+		jwks.put(path, "{\"keys\":[" + key.toPublicJWK().toJSONString() + "," + akp("pq", pq) + "]}");
+		var invalidSignature = invalid("invalid-signature");
+		var unsupported = invalid("unsupported");
+
+		assertThat(tokenProvider.validateToken(signMlDsa(pq, "ML-DSA-65", "pq", claims().build()), "@jwks.mldsa")).isTrue();
+		var auth = tokenProvider.getAuthentication(signMlDsa(pq, "ML-DSA-65", "pq", claims().build()), "@jwks.mldsa");
+		assertThat(auth.getPrincipal()).isEqualTo("+user/alice@jwks.mldsa");
+		// RSA keys from the same key set still work
+		assertThat(tokenProvider.validateToken(sign(key, "k1", claims().build()), "@jwks.mldsa")).isTrue();
+
+		// Same kid, different key
+		assertThat(tokenProvider.validateToken(signMlDsa(other, "ML-DSA-65", "pq", claims().build()), "@jwks.mldsa")).isFalse();
+		assertThat(invalid("invalid-signature")).isEqualTo(invalidSignature + 1);
+		// The key is only used with the alg it was published for
+		assertThat(tokenProvider.validateToken(signMlDsa(pq, "ML-DSA-44", "pq", claims().build()), "@jwks.mldsa")).isFalse();
+		assertThat(invalid("unsupported")).isEqualTo(unsupported + 1);
+		// AKP keys are cached like the RSA key set: one download each
+		assertThat(requests).containsExactly("GET " + path, "GET " + path);
 	}
 }

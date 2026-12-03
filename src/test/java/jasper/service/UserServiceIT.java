@@ -23,7 +23,6 @@ import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.test.context.support.WithMockUser;
 
-import java.io.ByteArrayInputStream;
 import java.security.KeyPair;
 import java.security.PublicKey;
 import java.security.interfaces.ECPublicKey;
@@ -33,9 +32,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
+import static jasper.util.Crypto.readSshPrivateKey;
 import static jasper.util.Crypto.writeSshPublicKey;
-import static org.apache.sshd.common.NamedResource.ofName;
-import static org.apache.sshd.common.util.security.SecurityUtils.loadKeyPairIdentities;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.data.domain.Sort.by;
@@ -91,7 +89,7 @@ public class UserServiceIT {
 		var fetched = userRepository.findOneByQualifiedTag("+user/tester").get();
 		assertThat(new String(fetched.getKey()))
 			.startsWith("-----BEGIN OPENSSH PRIVATE KEY-----");
-		var keyPair = loadKeyPairIdentities(null, ofName("+user/tester"), new ByteArrayInputStream(fetched.getKey()), null).iterator().next();
+		var keyPair = readSshPrivateKey("+user/tester", fetched.getKey()).iterator().next();
 		assertThat(fetched.getPubKey())
 			.isEqualTo(writeSshPublicKey(keyPair.getPublic(), "+user/tester"));
 		assertThat(new String(fetched.getPubKey()))
@@ -145,7 +143,8 @@ public class UserServiceIT {
 			Arguments.of("ecdsa", 521, "ecdsa-sha2-nistp521 ", 521),
 			Arguments.of("rsa", null, "ssh-rsa ", 4096),
 			Arguments.of("rsa", 2048, "ssh-rsa ", 2048),
-			Arguments.of("rsa", 3072, "ssh-rsa ", 3072));
+			Arguments.of("rsa", 3072, "ssh-rsa ", 3072),
+			Arguments.of("mldsa44-ed25519", null, "ssh-mldsa44-ed25519 ", 256));
 	}
 
 	@ParameterizedTest

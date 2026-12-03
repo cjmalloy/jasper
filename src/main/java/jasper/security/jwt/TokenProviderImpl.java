@@ -116,6 +116,7 @@ public class TokenProviderImpl extends AbstractTokenProvider implements TokenPro
 					.withJwkSetUri(security.getJwksUri())
 					.restOperations(restTemplate)
 					.jwsAlgorithms(algs -> algs.addAll(List.of(SignatureAlgorithm.RS256, SignatureAlgorithm.RS384, SignatureAlgorithm.RS512)))
+					.jwtProcessorCustomizer(new MlDsaJwks(security.getJwksUri(), restTemplate)::install)
 					.build());
 			default:
 				return null;

@@ -287,6 +287,11 @@
 			<version>2.20.1</version>
 		</dependency>
 		<dependency>
+			<!-- Required by sshd for the post-quantum ML-KEM and sntrup761 key exchanges -->
+			<groupId>org.bouncycastle</groupId>
+			<artifactId>bcprov-jdk18on</artifactId>
+		</dependency>
+		<dependency>
 			<groupId>org.postgresql</groupId>
 			<artifactId>postgresql</artifactId>
 			<scope>runtime</scope>

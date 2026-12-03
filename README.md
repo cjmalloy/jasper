@@ -700,8 +700,8 @@ different nodes to run different workloads.
 | `editorSeals`              | List of tags that act as editor seals.                                                          | `["plugin/qc"]`                            |
 | `webOrigins`               | Whitelist of origins allowed web access. Supports wildcards.                                    | `[""]` (root origin only)                  |
 | `maxReplEntityBatch`       | Maximum batch size for the replicate controller.                                                | `500`                                      |
-| `sshOrigins`               | Whitelist of origins allowed to open SSH tunnels.                                               | `[""]` (root origin only)                  |
-| `keyType`                  | Type of generated SSH keys: `ed25519`, `ecdsa` or `rsa`.                                        | `"rsa"`                                    |
+| `sshOrigins`               | Whitelist of origins allowed to open SSH tunnels. Tunnels prefer ML-KEM key exchange.           | `[""]` (root origin only)                  |
+| `keyType`                  | Type of generated SSH keys: `ed25519`, `ecdsa`, `rsa` or `mldsa44-ed25519` (OpenSSH 10.4+).     | `"rsa"`                                    |
 | `keySize`                  | Bits for `ecdsa` (256, 384 or 521) and `rsa` keys.                                              | `256` (ecdsa), `4096` (rsa)                |
 | `maxPushEntityBatch`       | Maximum batch size for push replication.                                                        | `5000`                                     |
 | `maxPullEntityBatch`       | Maximum batch size for pull replication.                                                        | `5000`                                     |
@@ -730,7 +730,7 @@ values if it does not exist. Security settings are inherited from parent origins
 | `clientId`               | Client ID for OAuth2/JWT authentication.                                                         | `""`                                      |
 | `base64Secret`           | Base64 encoded secret for JWT validation.                                                        | `""`                                      |
 | `secret`                 | Plain text secret for JWT validation (alternative to base64Secret).                              | `""`                                      |
-| `jwksUri`                | URI to JWKS endpoint for token validation.                                                       | `""`                                      |
+| `jwksUri`                | URI to JWKS endpoint for token validation (`RS256/384/512` or `ML-DSA-44/65/87` AKP keys).       | `""`                                      |
 | `tokenEndpoint`          | OAuth2 token endpoint.                                                                           | `""`                                      |
 | `scimEndpoint`           | SCIM endpoint for user management.                                                               | `""`                                      |
 | `usernameClaim`          | JWT claim to use as the username.                                                                | `sub`                                     |
