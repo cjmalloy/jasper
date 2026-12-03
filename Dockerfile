@@ -44,7 +44,7 @@ CMD mvn -gs settings.xml test jacoco:report surefire-report:report; \
 		mkdir -p /reports/coverage && \
 		if [ -d target/site/jacoco ]; then cp -r target/site/jacoco/* /reports/coverage/; fi
 
-FROM azul/zulu-openjdk-debian:25.0.5-25.38-jre AS deploy
+FROM azul/zulu-openjdk:25.0.5.1.1-25.38-jre-crac AS deploy
 RUN apt-get update && apt-get upgrade -y \
     && apt-get install curl -y \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
@@ -84,6 +84,7 @@ RUN apt-get update && apt-get install -y \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /var/lib/jasper
 WORKDIR /app
+RUN mkdir -p /cr && chmod 755 /cr
 COPY --from=builder /app/layers/dependencies/ ./
 RUN true
 COPY --from=builder /app/layers/spring-boot-loader/ ./
@@ -92,4 +93,4 @@ COPY --from=builder /app/layers/snapshot-dependencies/ ./
 RUN true
 COPY --from=builder /app/layers/application/ ./
 COPY docker/entrypoint.sh .
-ENTRYPOINT ["sh", "entrypoint.sh"]
+ENTRYPOINT ["bash", "entrypoint.sh"]
