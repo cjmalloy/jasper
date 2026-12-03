@@ -7,6 +7,7 @@ import org.apache.sshd.common.session.SessionContext;
 import org.apache.sshd.common.util.buffer.ByteArrayBuffer;
 import org.apache.sshd.common.util.buffer.keys.BufferPublicKeyParser;
 import org.apache.sshd.server.SshServer;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.security.KeyPair;
@@ -26,6 +27,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SshMlDsa44Ed25519Test {
+
+	@BeforeAll
+	static void register() {
+		// Register the MINA key parser before any test reads a composite key
+		assertThat(SshMlDsa44Ed25519.registered()).isTrue();
+	}
 
 	@Test
 	void testWriteAndReadKey() throws Exception {

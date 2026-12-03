@@ -109,6 +109,7 @@ public class MlDsaJwks {
 		for (var jwk : jwks) {
 			if (!"AKP".equals(jwk.get("kty")) || !(jwk.get("alg") instanceof String name)) continue;
 			if (jwk.get("use") != null && !"sig".equals(jwk.get("use"))) continue;
+			if (jwk.containsKey("key_ops") && !(jwk.get("key_ops") instanceof List<?> ops && ops.contains("verify"))) continue;
 			var alg = new JWSAlgorithm(name);
 			var params = ALGORITHMS.get(alg);
 			if (params == null) continue;
@@ -147,6 +148,8 @@ public class MlDsaJwks {
 	record Verifier(PublicKey key) implements JWSVerifier {
 		@Override
 		public boolean verify(JWSHeader header, byte[] signingInput, Base64URL signature) throws JOSEException {
+			// No critical header extensions are supported
+			if (header.getCriticalParams() != null && !header.getCriticalParams().isEmpty()) return false;
 			try {
 				var verifier = Signature.getInstance(header.getAlgorithm().getName());
 				verifier.initVerify(key);
