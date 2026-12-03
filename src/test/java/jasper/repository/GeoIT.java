@@ -256,19 +256,24 @@ public class GeoIT {
 			"""
 			{"type":"Point","coordinates":[1e-200,1]}
 			""");
+		// Not the [0, 0] unset sentinel
+		saveRef("https://example.com/tiny-origin", "plugin/geo/tiny",
+			"""
+			{"type":"Point","coordinates":[1e-200,1e-200]}
+			""");
 		saveRef("https://example.com/tiny-polygon", "plugin/geo/tiny",
 			"""
 			{"type":"Polygon","coordinates":[[[1e-200,1e-200],[2e-200,1e-200],[2e-200,3e-200],[1e-200,1e-200]]]}
 			""");
 
-		assertThat(geoUrls("plugins->plugin/geo/tiny:geo/near/0;0;1000")).containsExactly("https://example.com/tiny-polygon");
+		assertThat(geoUrls("plugins->plugin/geo/tiny:geo/near/0;0;1000")).containsExactlyInAnyOrder("https://example.com/tiny-polygon", "https://example.com/tiny-origin");
 		assertThat(geoUrls("plugins->plugin/geo/tiny:geo/near/0.000000000000000000000000000001;1;1000")).containsExactly("https://example.com/tiny-point");
-		assertThat(geoUrls("plugins->plugin/geo/tiny:geo/bbox/-1;-1;0.000000000000000000000000000001;0.000000000000000000000000000001")).containsExactly("https://example.com/tiny-polygon");
+		assertThat(geoUrls("plugins->plugin/geo/tiny:geo/bbox/-1;-1;0.000000000000000000000000000001;0.000000000000000000000000000001")).containsExactlyInAnyOrder("https://example.com/tiny-polygon", "https://example.com/tiny-origin");
 		var sorted = refRepository.findAll(
 			RefSpec.sort(RefFilter.builder().build().spec(),
 				PageRequest.of(0, 10, Sort.by(Sort.Direction.ASC, "plugins->plugin/geo/tiny:geo(0;0)"))),
 			PageRequest.ofSize(10));
-		assertThat(sorted.getContent()).extracting(Ref::getUrl).containsExactly("https://example.com/tiny-polygon", "https://example.com/tiny-point");
+		assertThat(sorted.getContent()).extracting(Ref::getUrl).hasSize(3).endsWith("https://example.com/tiny-point");
 	}
 
 	@Test

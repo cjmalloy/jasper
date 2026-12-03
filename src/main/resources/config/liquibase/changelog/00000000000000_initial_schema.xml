@@ -432,8 +432,8 @@
 					type := node->>'type';
 				END IF;
 				IF type IN ('Point', 'LineString', 'Polygon', 'MultiPoint', 'MultiLineString', 'MultiPolygon', 'GeometryCollection') THEN
-					-- [0, 0] is the unset default of a Point
-					IF type = 'Point' AND geo_coord(node->'coordinates') = '[0, 0]' THEN
+					-- [0, 0] is the unset default of a Point, checked before geo_coord flushes tiny values to zero
+					IF type = 'Point' AND node->'coordinates'->0 = '0' AND node->'coordinates'->1 = '0' THEN
 						RETURN NULL;
 					END IF;
 					RETURN geo_extract(node, type);
