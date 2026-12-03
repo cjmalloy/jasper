@@ -298,6 +298,11 @@
 			planar in degrees and distances are great-circle on a sphere, an approximation of PostGIS.
 		-->
 		<sql splitStatements="false"><![CDATA[
+			-- PostgreSQL raises underflow when a nonzero product rounds to zero, so flush negligible values to zero
+			CREATE OR REPLACE FUNCTION geo_num(v double precision) RETURNS double precision AS $$
+				SELECT CASE WHEN abs(v) < 1e-50 THEN 0 ELSE v END
+			$$ LANGUAGE sql IMMUTABLE PARALLEL SAFE;
+
 			CREATE OR REPLACE FUNCTION geo_coord(c jsonb) RETURNS jsonb AS $$
 			BEGIN
 				IF jsonb_typeof(c) IS DISTINCT FROM 'array' THEN
@@ -309,29 +314,17 @@
 				IF (c->>0)::numeric NOT BETWEEN -180 AND 180 OR (c->>1)::numeric NOT BETWEEN -90 AND 90 THEN
 					RETURN NULL;
 				END IF;
-				RETURN jsonb_build_array((c->>0)::double precision, (c->>1)::double precision);
+				RETURN jsonb_build_array(geo_num((c->>0)::double precision), geo_num((c->>1)::double precision));
 			END;
 			$$ LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE;
 
+			-- NULL if any coordinate is invalid
 			CREATE OR REPLACE FUNCTION geo_coords(arr jsonb) RETURNS jsonb AS $$
-			DECLARE
-				c jsonb;
-				p jsonb;
-				result jsonb := '[]';
-			BEGIN
-				IF jsonb_typeof(arr) IS DISTINCT FROM 'array' THEN
-					RETURN NULL;
-				END IF;
-				FOR c IN SELECT jsonb_array_elements(arr) LOOP
-					p := geo_coord(c);
-					IF p IS NULL THEN
-						RETURN NULL;
-					END IF;
-					result := result || jsonb_build_array(p);
-				END LOOP;
-				RETURN result;
-			END;
-			$$ LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE;
+				SELECT CASE WHEN jsonb_typeof(arr) = 'array' THEN (
+					SELECT CASE WHEN count(*) = count(p) THEN COALESCE(jsonb_agg(p ORDER BY i), '[]') END
+					FROM (SELECT geo_coord(c) AS p, i FROM jsonb_array_elements(arr) WITH ORDINALITY e(c, i)) s
+				) END
+			$$ LANGUAGE sql IMMUTABLE PARALLEL SAFE;
 
 			CREATE OR REPLACE FUNCTION geo_merge(a jsonb, b jsonb) RETURNS jsonb AS $$
 				SELECT jsonb_build_object('p', (a->'p') || (b->'p'), 'l', (a->'l') || (b->'l'), 'a', (a->'a') || (b->'a'))
