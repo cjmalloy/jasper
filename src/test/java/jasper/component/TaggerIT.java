@@ -68,7 +68,7 @@ public class TaggerIT {
 		assertThat(tagger.getInternalResponse("plugin/script/feed", "", URL)).isEqualTo("\"abc\"");
 		var response = refRepository.findOneByUrlAndOrigin("tag:/plugin/script/feed?url=" + URL, "").get();
 		assertThat(response.getSources()).containsExactly(URL);
-		assertThat(response.getTags()).containsExactly("internal");
+		assertThat(response.getTags()).containsExactly("internal", "_seal/user/tester");
 		var fetched = refRepository.findOneByUrlAndOrigin(URL, "").get();
 		assertThat(fetched.getModified()).isEqualTo(modified);
 		assertThat(fetched.getTags()).isEqualTo(source.getTags());

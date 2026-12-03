@@ -27,7 +27,6 @@ import jasper.service.dto.TemplateDto;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.support.ScopeNotActiveException;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -40,8 +39,6 @@ import static jasper.component.Meta.expandTags;
 import static jasper.domain.proj.Tag.matchesTemplate;
 import static jasper.domain.proj.Tag.urlForTag;
 import static jasper.repository.spec.QualifiedTag.qt;
-import static jasper.security.AuthoritiesConstants.EDITOR;
-import static jasper.security.AuthoritiesConstants.MOD;
 
 @Component
 public class Validate {
@@ -62,6 +59,9 @@ public class Validate {
 	@Autowired
 	ConfigCache configs;
 
+	@Autowired
+	Seal seal;
+
 	@Timed("jasper.validate")
 	public void ref(String rootOrigin, Ref ref) {
 		ref(rootOrigin, ref, false);
@@ -70,13 +70,7 @@ public class Validate {
 	@Timed("jasper.validate")
 	public void ref(String rootOrigin, Ref ref, boolean stripOnError) {
 		var root = configs.root();
-		try {
-			if (!auth.hasRole(MOD)) ref.removeTags(root.getModSeals());
-			if (!auth.hasRole(EDITOR)) ref.removeTags(root.getEditorSeals());
-		} catch (ScopeNotActiveException e) {
-			ref.removeTags(root.getModSeals());
-			ref.removeTags(root.getEditorSeals());
-		}
+		seal.strip(ref);
 		tags(rootOrigin, ref);
 		plugins(rootOrigin, ref, stripOnError);
 		if (ref.hasTag("internal")) {
@@ -93,18 +87,12 @@ public class Validate {
 			// Only moving the published date forward can create a new conflict with a response
 			if (!Objects.equals(published, ref.getPublished())) responses(rootOrigin, ref, false, false);
 		}
+		seal.audit(ref);
 	}
 
 	@Timed("jasper.validate")
 	public void response(String rootOrigin, Ref ref) {
-		var root = configs.root();
-		try {
-			if (!auth.hasRole(MOD)) ref.removeTags(root.getModSeals());
-			if (!auth.hasRole(EDITOR)) ref.removeTags(root.getEditorSeals());
-		} catch (ScopeNotActiveException e) {
-			ref.removeTags(root.getModSeals());
-			ref.removeTags(root.getEditorSeals());
-		}
+		seal.strip(ref);
 		tags(rootOrigin, ref);
 		plugins(rootOrigin, ref, false);
 	}
