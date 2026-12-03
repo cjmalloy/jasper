@@ -1286,7 +1286,8 @@ When playing on mutually replicating servers, each server is trusted to generate
 ## Developing
 Run a dev server with `docker compose up`.  
 Run a supporting dev database and cache with `docker compose up db redis -d`.  
-The dev database is plain PostgreSQL, so spatial queries use the approximate fallback functions.
+The dev database is plain PostgreSQL, so spatial queries use the approximate fallback functions.  
+If your dev database volume was created with the old PostGIS image, reset it with `docker compose down -v` first.
 
 ### Build
 

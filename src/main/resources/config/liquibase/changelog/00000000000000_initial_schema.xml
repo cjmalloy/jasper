@@ -326,8 +326,30 @@
 				) END
 			$$ LANGUAGE sql IMMUTABLE PARALLEL SAFE;
 
-			CREATE OR REPLACE FUNCTION geo_merge(a jsonb, b jsonb) RETURNS jsonb AS $$
-				SELECT jsonb_build_object('p', (a->'p') || (b->'p'), 'l', (a->'l') || (b->'l'), 'a', (a->'a') || (b->'a'))
+			DROP FUNCTION IF EXISTS geo_merge(jsonb, jsonb);
+
+			-- Non-empty coordinate lists of each element, or NULL if any coordinate is invalid
+			CREATE OR REPLACE FUNCTION geo_lines(arr jsonb) RETURNS jsonb AS $$
+				SELECT CASE WHEN jsonb_typeof(arr) = 'array' THEN (
+					SELECT CASE WHEN count(*) = count(c) THEN COALESCE(jsonb_agg(c ORDER BY i) FILTER (WHERE jsonb_array_length(c) > 0), '[]') END
+					FROM (SELECT geo_coords(el) AS c, i FROM jsonb_array_elements(arr) WITH ORDINALITY e(el, i)) s
+				) END
+			$$ LANGUAGE sql IMMUTABLE PARALLEL SAFE;
+
+			-- Non-empty ring lists of each polygon, or NULL if any coordinate is invalid
+			CREATE OR REPLACE FUNCTION geo_polygons(arr jsonb) RETURNS jsonb AS $$
+				SELECT CASE WHEN jsonb_typeof(arr) = 'array' THEN (
+					SELECT CASE WHEN count(*) = count(c) THEN COALESCE(jsonb_agg(c ORDER BY i) FILTER (WHERE jsonb_array_length(c) > 0), '[]') END
+					FROM (SELECT geo_lines(el) AS c, i FROM jsonb_array_elements(arr) WITH ORDINALITY e(el, i)) s
+				) END
+			$$ LANGUAGE sql IMMUTABLE PARALLEL SAFE;
+
+			-- Concatenates parsed geometries in one pass, skipping NULLs
+			CREATE OR REPLACE FUNCTION geo_concat(parts jsonb[]) RETURNS jsonb AS $$
+				SELECT jsonb_build_object(
+					'p', COALESCE((SELECT jsonb_agg(x ORDER BY i, j) FROM unnest(parts) WITH ORDINALITY u(g, i), jsonb_array_elements(g->'p') WITH ORDINALITY e(x, j)), '[]'),
+					'l', COALESCE((SELECT jsonb_agg(x ORDER BY i, j) FROM unnest(parts) WITH ORDINALITY u(g, i), jsonb_array_elements(g->'l') WITH ORDINALITY e(x, j)), '[]'),
+					'a', COALESCE((SELECT jsonb_agg(x ORDER BY i, j) FROM unnest(parts) WITH ORDINALITY u(g, i), jsonb_array_elements(g->'a') WITH ORDINALITY e(x, j)), '[]'))
 			$$ LANGUAGE sql IMMUTABLE PARALLEL SAFE;
 
 			CREATE OR REPLACE FUNCTION geo_extract(node jsonb, type text) RETURNS jsonb AS $$
@@ -335,8 +357,7 @@
 				coords jsonb := node->'coordinates';
 				result jsonb := '{"p": [], "l": [], "a": []}';
 				part jsonb;
-				ring jsonb;
-				el jsonb;
+				parts jsonb[];
 			BEGIN
 				CASE type
 				WHEN 'Point' THEN
@@ -348,51 +369,28 @@
 					IF part IS NULL THEN RETURN NULL; END IF;
 					RETURN jsonb_set(result, '{p}', part);
 				WHEN 'LineString' THEN
-					part := geo_coords(coords);
+					part := geo_lines(jsonb_build_array(coords));
 					IF part IS NULL THEN RETURN NULL; END IF;
-					IF jsonb_array_length(part) > 0 THEN
-						result := jsonb_set(result, '{l}', jsonb_build_array(part));
-					END IF;
-					RETURN result;
+					RETURN jsonb_set(result, '{l}', part);
 				WHEN 'MultiLineString' THEN
-					IF jsonb_typeof(coords) IS DISTINCT FROM 'array' THEN RETURN NULL; END IF;
-					FOR el IN SELECT jsonb_array_elements(coords) LOOP
-						part := geo_coords(el);
-						IF part IS NULL THEN RETURN NULL; END IF;
-						IF jsonb_array_length(part) > 0 THEN
-							result := jsonb_set(result, '{l}', (result->'l') || jsonb_build_array(part));
-						END IF;
-					END LOOP;
-					RETURN result;
-				WHEN 'Polygon', 'MultiPolygon' THEN
-					IF jsonb_typeof(coords) IS DISTINCT FROM 'array' THEN RETURN NULL; END IF;
-					IF type = 'Polygon' THEN
-						coords := jsonb_build_array(coords);
-					END IF;
-					FOR el IN SELECT jsonb_array_elements(coords) LOOP
-						IF jsonb_typeof(el) IS DISTINCT FROM 'array' THEN RETURN NULL; END IF;
-						part := '[]';
-						FOR ring IN SELECT jsonb_array_elements(el) LOOP
-							ring := geo_coords(ring);
-							IF ring IS NULL THEN RETURN NULL; END IF;
-							IF jsonb_array_length(ring) > 0 THEN
-								part := part || jsonb_build_array(ring);
-							END IF;
-						END LOOP;
-						IF jsonb_array_length(part) > 0 THEN
-							result := jsonb_set(result, '{a}', (result->'a') || jsonb_build_array(part));
-						END IF;
-					END LOOP;
-					RETURN result;
+					part := geo_lines(coords);
+					IF part IS NULL THEN RETURN NULL; END IF;
+					RETURN jsonb_set(result, '{l}', part);
+				WHEN 'Polygon' THEN
+					part := geo_polygons(jsonb_build_array(coords));
+					IF part IS NULL THEN RETURN NULL; END IF;
+					RETURN jsonb_set(result, '{a}', part);
+				WHEN 'MultiPolygon' THEN
+					part := geo_polygons(coords);
+					IF part IS NULL THEN RETURN NULL; END IF;
+					RETURN jsonb_set(result, '{a}', part);
 				WHEN 'GeometryCollection' THEN
 					IF jsonb_typeof(node->'geometries') IS DISTINCT FROM 'array' THEN RETURN NULL; END IF;
-					FOR el IN SELECT jsonb_array_elements(node->'geometries') LOOP
-						IF jsonb_typeof(el) != 'object' THEN RETURN NULL; END IF;
-						part := geo_extract(el, el->>'type');
-						IF part IS NULL THEN RETURN NULL; END IF;
-						result := geo_merge(result, part);
-					END LOOP;
-					RETURN result;
+					parts := ARRAY(
+						SELECT CASE WHEN jsonb_typeof(el) = 'object' THEN geo_extract(el, el->>'type') END
+						FROM jsonb_array_elements(node->'geometries') WITH ORDINALITY e(el, i) ORDER BY i);
+					IF array_position(parts, NULL) IS NOT NULL THEN RETURN NULL; END IF;
+					RETURN geo_concat(parts);
 				ELSE
 					RETURN NULL;
 				END CASE;
@@ -404,7 +402,6 @@
 				type text;
 				result jsonb := '{"p": [], "l": [], "a": []}';
 				part jsonb;
-				f jsonb;
 				keys text[];
 			BEGIN
 				IF jsonb_typeof(node) IS DISTINCT FROM 'object' THEN
@@ -416,13 +413,7 @@
 						RETURN NULL;
 					END IF;
 					-- Like ST_Collect, skip features without a usable geometry
-					FOR f IN SELECT jsonb_array_elements(node->'features') LOOP
-						part := geo_parse(f);
-						IF part IS NOT NULL THEN
-							result := geo_merge(result, part);
-						END IF;
-					END LOOP;
-					RETURN result;
+					RETURN geo_concat(ARRAY(SELECT geo_parse(f) FROM jsonb_array_elements(node->'features') WITH ORDINALITY e(f, i) ORDER BY i));
 				END IF;
 				IF type = 'Feature' THEN
 					node := node->'geometry';
