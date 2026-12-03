@@ -152,7 +152,7 @@ docker compose up --build -d --wait && docker compose --profile ci run --rm play
 
 ## CI (`.github/workflows/`)
 
-- `test.yml` — builds the Docker image; test matrix: **postgres** (Docker `test` stage + Testcontainers) and **sqlite** (`./mvnw test surefire-report:report -Dspring.profiles.active=test,sqlite,scripts` with Java 25, `setup-bun`, Python 3). Posts a results/coverage comment on PRs.
+- `test.yml` — builds the Docker image; test matrix: **postgres** (Docker `test` stage + Testcontainers, PL/pgSQL spatial fallbacks), **postgis** (same on an amd64 runner with `SPRING_DATASOURCE_URL=jdbc:tc:postgis:19-3.7:///jasper`, since `postgis/postgis` is amd64 only) and **sqlite** (`./mvnw test surefire-report:report -Dspring.profiles.active=test,sqlite,scripts` with Java 25, `setup-bun`, Python 3). Posts a results/coverage comment on PRs.
 - `e2e.yml` — Playwright suite in `e2e/` against postgres and sqlite stacks; PR comment, step summary, reports to Pages (`latest-e2e`).
 - `gatling.yml` — SmokeTest, Regression, Capacity, Inferno, RateLimit against postgres (g1gc, parallel, zgc); sqlite (g1gc) skips Inferno and RateLimit. Regression is diffed per request against the `gatling-baseline-*` artifact from master (`gatling/report-stats.py`).
 - `codeql.yml`, `publish.yml` (GHCR images; native amd64/arm64 matrix pushed by digest, merged into one manifest by the `publish` job — copied from jasper-ui, keep them in sync), `release.yml` (draft releases with JARs), `pages.yml` (reports/docs), `cleanup.yml` (stale PR caches/artifacts).
@@ -176,7 +176,6 @@ jasper/
 ├── .github/workflows/        # CI pipelines (see above)
 ├── .m2/settings.xml          # Maven settings used by the Dockerfile (mirror commented out)
 ├── docker/entrypoint.sh      # Container entrypoint (heap/GC flags)
-├── docker/postgres/          # Compose db image: postgres:19 + PostGIS (build arg POSTGIS=false for plain)
 ├── docs/, _config.yml, _includes/  # GitHub Pages docs
 ├── e2e/                      # Playwright e2e tests (own package.json, Dockerfile and compose files)
 ├── gatling/                  # Separate Maven project for load tests (own Dockerfile and compose files)
@@ -186,7 +185,7 @@ jasper/
 ├── src/main/resources/config/   # application.yml + per-profile files (dev, prod, sqlite, ...) and liquibase/
 ├── src/test/java/            # *Test (unit) and *IT (Spring context) tests
 ├── src/test/resources/config/   # application.yml (test), application-sqlite.yml
-├── docker-compose.yaml       # web (dev,jwt,storage,scripts,proxy) + postgres:19/PostGIS + redis
+├── docker-compose.yaml       # web (dev,jwt,storage,scripts,proxy) + postgres:19 (POSTGRES_IMAGE=postgis/postgis:19-3.7 for PostGIS) + redis
 ├── Dockerfile                # builder → test → deploy stages
 └── pom.xml
 ```

@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Spatial query integration tests covering PostGIS (PostgreSQL) and Java UDF parity (SQLite).
+ * Spatial query integration tests covering PostGIS or the PL/pgSQL fallbacks (PostgreSQL) and Java UDFs (SQLite).
  */
 @IntegrationTest
 public class GeoIT {

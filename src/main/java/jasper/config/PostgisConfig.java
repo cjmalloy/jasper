@@ -1,6 +1,5 @@
 package jasper.config;
 
-import jasper.repository.spec.SortSpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.SmartInitializingSingleton;
@@ -29,10 +28,7 @@ public class PostgisConfig implements SmartInitializingSingleton {
 	public void afterSingletonsInstantiated() {
 		var jdbc = new JdbcTemplate(dataSource);
 		var postgis = !jdbc.queryForList("SELECT 1 FROM pg_proc WHERE proname = 'safe_geom'").isEmpty();
-		var fallback = !jdbc.queryForList("SELECT 1 FROM pg_proc WHERE proname = 'geo_bbox'").isEmpty();
-		if (!postgis && fallback) logger.warn("PostGIS is not installed, spatial queries use approximate unindexed functions");
-		if (!postgis && !fallback) logger.warn("PostGIS is not installed, spatial queries are disabled");
+		if (!postgis) logger.warn("PostGIS is not installed, spatial queries use approximate unindexed functions");
 		PostgreSQLDialect.setPostgis(postgis);
-		SortSpec.setGeoAvailable(postgis || fallback);
 	}
 }

@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @IntegrationTest
 public class IndexRepositoryIT {
@@ -831,7 +832,8 @@ public class IndexRepositoryIT {
 	@Test
 	@DisabledOnSqlite
 	@Transactional
-	void testHotPluginGeoIndexesUsedPostgres() {
+	void testHotPluginGeoIndexesUsedPostgis() {
+		assumeTrue(!jdbc.queryForList("SELECT 1 FROM pg_extension WHERE extname = 'postgis'").isEmpty(), "PostGIS is not installed");
 		var column = "plugins->plugin/geo:geo";
 		var geomIdx = IndexRepositoryImplPostgres.hotPluginIndexName(column);
 		var geogIdx = IndexRepositoryImplPostgres.hotPluginGeogIndexName(column);
