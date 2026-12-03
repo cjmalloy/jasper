@@ -31,7 +31,7 @@ public class SortSpec {
 
 	private static final Pattern ARRAY_INDEX_PATTERN = Pattern.compile("\\[(\\d+)]");
 	/**
-	 * False on PostgreSQL without PostGIS, where geo filters and sorts are rejected instead of failing in SQL.
+	 * False on PostgreSQL without PostGIS or the fallback functions, where geo filters and sorts are rejected instead of failing in SQL.
 	 */
 	private static volatile boolean geoAvailable = true;
 	private static final Pattern GEO_SORT_PATTERN = Pattern.compile(":geo\\((-?[0-9]{1,30}(?:\\.[0-9]{1,30})?);(-?[0-9]{1,30}(?:\\.[0-9]{1,30})?)\\)$");

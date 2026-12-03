@@ -194,9 +194,9 @@ Examples:
 Spatial columns (`:geo`) read GeoJSON geometries, `Feature` and `FeatureCollection` objects (such as the jasper-ui
 `plugin/geo/*` plugins), or `{lat, lng}` / `{lat, lon}` / `{latitude, longitude}` objects (WGS84, SRID 4326).
 A `Point` at `[0, 0]` is treated as unset, and invalid shapes such as unclosed rings are repaired. On PostgreSQL,
-PostGIS is enabled automatically when available (without it, spatial queries return 400), and `:geo` entries in
-`hotPlugins` (e.g. `"plugin/geo/point:geo"`) build GiST spatial indexes for `bbox`, `near`, and `:geo(lon;lat)`
-distance sorts. SQLite uses approximate unindexed in-process functions instead.
+PostGIS is enabled automatically when available, and `:geo` entries in `hotPlugins` (e.g. `"plugin/geo/point:geo"`)
+build GiST spatial indexes for `bbox`, `near`, and `:geo(lon;lat)` distance sorts. Without PostGIS, PostgreSQL uses
+approximate unindexed PL/pgSQL functions, and SQLite uses the same approximation as in-process functions.
 
 Filters and sorts on private plugins or tags (`_plugin/...`) need read access, otherwise filters are rejected with
 `403 Forbidden` and sorts are ignored.
