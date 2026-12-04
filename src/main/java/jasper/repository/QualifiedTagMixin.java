@@ -1,12 +1,14 @@
 package jasper.repository;
 
 import jasper.domain.proj.Tag;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import static jasper.domain.proj.Tag.localTag;
@@ -38,6 +40,14 @@ public interface QualifiedTagMixin<T extends Tag> extends JpaSpecificationExecut
 	 */
 	default boolean existsCurrent(String qualifiedTag) {
 		return existsByQualifiedTag(qualifiedTag);
+	}
+
+	/**
+	 * The current version of each matching item.
+	 * Archive repositories override this to skip older versions and tombstones.
+	 */
+	default List<T> findAllCurrent(Specification<T> spec) {
+		return findAll(spec);
 	}
 
 	boolean existsByTagAndOrigin(String tag, String origin);

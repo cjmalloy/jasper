@@ -14,6 +14,7 @@ import jasper.component.IngestUser;
 import jasper.component.Messages;
 import jasper.component.Meta;
 import jasper.component.Tagger;
+import jasper.component.channel.TunnelServer;
 import jasper.domain.Ext;
 import jasper.domain.External;
 import jasper.domain.Plugin;
@@ -29,6 +30,7 @@ import jasper.errors.NotFoundException;
 import jasper.errors.ValidationErrors;
 import jasper.repository.filter.RefFilter;
 import jasper.repository.filter.TagFilter;
+import jasper.repository.filter.TagQuery;
 import jasper.service.BackupService;
 import jasper.service.ExtService;
 import jasper.service.PluginService;
@@ -751,6 +753,44 @@ public class ArchiveIT {
 			.isEqualTo("Second");
 		assertThat(extRepository.findOneByQualifiedTag("test@missing"))
 			.isEmpty();
+	}
+
+	User user(String tag, Instant modified, String authorizedKeys) {
+		var user = new User();
+		user.setTag(tag);
+		user.setAuthorizedKeys(authorizedKeys);
+		user.setModified(modified);
+		return user;
+	}
+
+	@Test
+	void testAuthorizedKeysOnlyFromCurrentUsers() {
+		userRepository.save(user("+user/alice", now.minusSeconds(10), "ssh-ed25519 OLD"));
+		userRepository.save(user("+user/alice", now, "ssh-ed25519 NEW"));
+		userRepository.save(user("+user/bob", now.minusSeconds(5), "ssh-ed25519 BOB"));
+		userRepository.save(user("+user/bob", now.plusSeconds(5), null));
+
+		var keys = new TunnelServer() {
+			public void generateHostKey() {}
+			public void generateConfig() {}
+		}.authorizedKeys(List.of(""), userRepository);
+
+		assertThat(keys)
+			.contains("ssh-ed25519 NEW +user/alice")
+			.doesNotContain("OLD")
+			.doesNotContain("BOB");
+	}
+
+	@Test
+	void testExtFindAllCurrentSkipsOlderAndDeletedVersions() {
+		extRepository.save(ext("+user/alice", now.minusSeconds(10), "Old"));
+		extRepository.save(ext("+user/alice", now, "New"));
+		extRepository.save(ext("+user/bob", now.minusSeconds(5), "Bob"));
+		extRepository.save(ext("+user/bob", now.plusSeconds(5), null));
+
+		assertThat(extRepository.findAllCurrent(new TagQuery("+user/alice|+user/bob").spec()))
+			.extracting(Ext::getName)
+			.containsExactly("New");
 	}
 
 	@Test

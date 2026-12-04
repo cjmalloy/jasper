@@ -911,8 +911,8 @@ non-archive mode requires manually deleting old versions and restoring the origi
  * Concurrent local creates or updates of the same item are not serialized. Both may succeed; no data is lost.
  * Page and count results for Exts, Users, Plugins and Templates include older and deleted versions.
  * A regular server pulling from an archive stores blank versions as normal, empty items.
- * Do not serve SSH (tunnels) or user logins from an archive server, since older user versions, including
-   old authorized keys and roles, may be returned.
+ * User logins, SSH (tunnel) authorized keys and email recipients only use the current version of each User
+   or Ext, skipping deleted ones.
 
 ## Access Control
 Jasper uses a combination of simple roles and Tag Based Access Control (TBAC). There are five
