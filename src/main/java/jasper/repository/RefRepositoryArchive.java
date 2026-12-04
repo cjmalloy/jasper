@@ -83,6 +83,23 @@ public interface RefRepositoryArchive extends RefRepository {
 	List<String> findAllUserPluginTagsInResponses(String url, String origin);
 
 	/**
+	 * Older versions of a response are skipped, so a retracted or deleted user URL no longer counts.
+	 */
+	@Override
+	@Query("""
+		SELECT MAX(r.modified) FROM Ref r
+		WHERE r.url != :url
+			AND jsonb_exists(r.sources, :url) = true
+			AND (r.url IN ('tag:/user', 'tag:/+user', 'tag:/_user')
+				OR r.url LIKE 'tag:/user/%' OR r.url LIKE 'tag:/user?%'
+				OR r.url LIKE 'tag:/+user/%' OR r.url LIKE 'tag:/+user?%'
+				OR r.url LIKE 'tag:/\\_user/%' ESCAPE '\\' OR r.url LIKE 'tag:/\\_user?%' ESCAPE '\\'
+				OR (r.metadata IS NOT NULL AND COALESCE(jsonb_object_field_text(r.metadata, 'obsolete'), 'false') != 'true'))
+			AND NOT EXISTS (SELECT 1 FROM Ref n WHERE n.url = r.url AND n.origin = r.origin AND n.modified > r.modified)
+			AND (:origin = '' OR r.origin = :origin OR r.origin LIKE concat(:origin, '.%'))""")
+	Instant latestResponseModified(String url, String origin);
+
+	/**
 	 * Older versions of a user URL are skipped.
 	 */
 	@Override

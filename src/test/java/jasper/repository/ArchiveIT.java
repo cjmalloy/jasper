@@ -418,6 +418,20 @@ public class ArchiveIT {
 	}
 
 	@Test
+	void testLatestResponseModifiedSkipsRetractedUserUrl() {
+		push("", "Target", now.minusSeconds(20));
+		pushVote(now.minusSeconds(10), "plugin/user/vote/up");
+		var retracted = new Ref();
+		retracted.setUrl("tag:/+user/tester?url=" + URL);
+		retracted.setOrigin("");
+		retracted.setModified(now);
+		ingest.push("", retracted, false, false);
+
+		assertThat(refRepository.latestResponseModified(URL, ""))
+			.isNull();
+	}
+
+	@Test
 	void testRegenSkipsOlderUserUrlVersions() {
 		push("", "Target", now.minusSeconds(20));
 		pushVote(now.minusSeconds(10), "plugin/user/vote/up");
