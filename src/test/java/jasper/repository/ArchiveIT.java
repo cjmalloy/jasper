@@ -51,7 +51,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -87,8 +88,6 @@ import static org.springframework.test.util.ReflectionTestUtils.invokeMethod;
 
 @IntegrationTest
 @ActiveProfiles({"archive", "test"})
-// Use a separate database since the archive migration is one-way
-@TestPropertySource(properties = "spring.datasource.url=jdbc:tc:jasperpostgis:19:///jasper-archive?TC_TMPFS=/testtmpfs:rw")
 @DisabledIfSystemProperty(named = "spring.profiles.active", matches = ".*sqlite.*")
 @WithMockUser(value = "+user/tester", roles = "ADMIN")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -96,6 +95,16 @@ import static org.springframework.test.util.ReflectionTestUtils.invokeMethod;
 @DirtiesContext
 public class ArchiveIT {
 	static final String URL = "https://www.example.com/";
+
+	/**
+	 * Use a separate database since the archive migration is one-way. Keep the same image as the
+	 * default datasource, since PostGIS detection is static and would leak into cached contexts.
+	 */
+	@DynamicPropertySource
+	static void archiveDatabase(DynamicPropertyRegistry registry) {
+		var url = System.getenv().getOrDefault("SPRING_DATASOURCE_URL", "jdbc:tc:postgresql:19:///jasper?TC_TMPFS=/testtmpfs:rw");
+		registry.add("spring.datasource.url", () -> url.replace(":///jasper?", ":///jasper-archive?"));
+	}
 
 	@Autowired
 	Ingest ingest;
