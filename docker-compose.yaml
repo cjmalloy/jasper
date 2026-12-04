@@ -11,10 +11,7 @@ services:
     depends_on:
       - db
   db:
-    build:
-      context: docker/postgres
-      args:
-        POSTGIS: ${POSTGIS:-true}
+    image: postgres:19
     ports:
       - 5432:5432
     environment:

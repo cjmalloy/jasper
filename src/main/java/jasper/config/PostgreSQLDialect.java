@@ -6,6 +6,7 @@ import org.hibernate.metamodel.model.domain.ReturnableType;
 import org.hibernate.query.sqm.function.AbstractSqmSelfRenderingFunctionDescriptor;
 import org.hibernate.query.sqm.function.FunctionKind;
 import org.hibernate.query.sqm.function.SqmFunctionRegistry;
+import org.hibernate.query.sqm.produce.function.internal.PatternRenderer;
 import org.hibernate.sql.ast.SqlAstNodeRenderingMode;
 import org.hibernate.sql.ast.SqlAstTranslator;
 import org.hibernate.sql.ast.spi.SqlAppender;
@@ -20,6 +21,8 @@ import static org.hibernate.query.sqm.produce.function.StandardArgumentsValidato
 import static org.hibernate.query.sqm.produce.function.StandardFunctionReturnTypeResolvers.invariant;
 
 public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
+
+	private static volatile boolean postgis = true;
 
 	@Override
 	public void initializeFunctionRegistry(FunctionContributions functionContributions) {
@@ -98,10 +101,41 @@ public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
 		functionRegistry.registerPattern("ts_match_vq", "(?1 @@ ?2)", bool);
 		functionRegistry.registerPattern("trgm_match", "(?1 <% ?2 OR ?2 ILIKE ?3)", bool);
 		functionRegistry.registerPattern("trgm_rank", "COALESCE(word_similarity(?1, ?2), 0.0)", doubleType);
-		// PostGIS spatial functions (requires postgis extension and safe_geom(jsonb))
-		functionRegistry.registerPattern("geo_bbox", "ST_Intersects(safe_geom(?1), ST_MakeEnvelope(CAST(?2 AS double precision), CAST(?3 AS double precision), CAST(?4 AS double precision), CAST(?5 AS double precision), 4326))", bool);
-		functionRegistry.registerPattern("geo_near", "ST_DWithin((safe_geom(?1))::geography, ST_SetSRID(ST_MakePoint(CAST(?2 AS double precision), CAST(?3 AS double precision)), 4326)::geography, CAST(?4 AS double precision))", bool);
-		functionRegistry.registerPattern("geo_distance", "((safe_geom(?1))::geography <-> ST_SetSRID(ST_MakePoint(CAST(?2 AS double precision), CAST(?3 AS double precision)), 4326)::geography)", doubleType);
+		// PostGIS spatial functions (safe_geom(jsonb)), or the PL/pgSQL fallbacks without PostGIS
+		registerGeoFunction(functionRegistry, "geo_bbox", bool,
+			"ST_Intersects(safe_geom(?1), ST_MakeEnvelope(CAST(?2 AS double precision), CAST(?3 AS double precision), CAST(?4 AS double precision), CAST(?5 AS double precision), 4326))",
+			"geo_bbox(?1, CAST(?2 AS double precision), CAST(?3 AS double precision), CAST(?4 AS double precision), CAST(?5 AS double precision))");
+		registerGeoFunction(functionRegistry, "geo_near", bool,
+			"ST_DWithin((safe_geom(?1))::geography, ST_SetSRID(ST_MakePoint(CAST(?2 AS double precision), CAST(?3 AS double precision)), 4326)::geography, CAST(?4 AS double precision))",
+			"geo_near(?1, CAST(?2 AS double precision), CAST(?3 AS double precision), CAST(?4 AS double precision))");
+		registerGeoFunction(functionRegistry, "geo_distance", doubleType,
+			"((safe_geom(?1))::geography <-> ST_SetSRID(ST_MakePoint(CAST(?2 AS double precision), CAST(?3 AS double precision)), 4326)::geography)",
+			"geo_distance(?1, CAST(?2 AS double precision), CAST(?3 AS double precision))");
+	}
+
+	/**
+	 * Set by {@link PostgisConfig} once Liquibase has run. Spatial queries are rendered when they are executed,
+	 * so they use the fallbacks when PostGIS is missing.
+	 */
+	public static void setPostgis(boolean available) {
+		postgis = available;
+	}
+
+	private static void registerGeoFunction(SqmFunctionRegistry functionRegistry, String name, BasicType<?> type, String postgisPattern, String fallbackPattern) {
+		var postgisRenderer = new PatternRenderer(postgisPattern);
+		var fallbackRenderer = new PatternRenderer(fallbackPattern);
+		functionRegistry.register(name, new AbstractSqmSelfRenderingFunctionDescriptor(
+			name,
+			FunctionKind.NORMAL,
+			exactly(postgisRenderer.getParamCount()),
+			invariant(type),
+			null
+		) {
+			@Override
+			public void render(SqlAppender appender, List<? extends SqlAstNode> args, ReturnableType<?> type, SqlAstTranslator<?> translator) {
+				(postgis ? postgisRenderer : fallbackRenderer).render(appender, args, translator);
+			}
+		});
 	}
 
 	private static void registerTagValueFunction(SqmFunctionRegistry functionRegistry, String name, BasicType<?> type) {

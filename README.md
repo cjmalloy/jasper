@@ -194,9 +194,9 @@ Examples:
 Spatial columns (`:geo`) read GeoJSON geometries, `Feature` and `FeatureCollection` objects (such as the jasper-ui
 `plugin/geo/*` plugins), or `{lat, lng}` / `{lat, lon}` / `{latitude, longitude}` objects (WGS84, SRID 4326).
 A `Point` at `[0, 0]` is treated as unset, and invalid shapes such as unclosed rings are repaired. On PostgreSQL,
-PostGIS is enabled automatically when available (without it, spatial queries return 400), and `:geo` entries in
-`hotPlugins` (e.g. `"plugin/geo/point:geo"`) build GiST spatial indexes for `bbox`, `near`, and `:geo(lon;lat)`
-distance sorts. SQLite uses approximate unindexed in-process functions instead.
+PostGIS is enabled automatically when available, and `:geo` entries in `hotPlugins` (e.g. `"plugin/geo/point:geo"`)
+build GiST spatial indexes for `bbox`, `near`, and `:geo(lon;lat)` distance sorts. Without PostGIS, PostgreSQL uses
+approximate unindexed PL/pgSQL functions, and SQLite uses the same approximation as in-process functions.
 
 Filters and sorts on private plugins or tags (`_plugin/...`) need read access, otherwise filters are rejected with
 `403 Forbidden` and sorts are ignored.
@@ -1286,7 +1286,8 @@ When playing on mutually replicating servers, each server is trusted to generate
 ## Developing
 Run a dev server with `docker compose up`.  
 Run a supporting dev database and cache with `docker compose up db redis -d`.  
-The dev database includes PostGIS; use `POSTGIS=false docker compose up --build db` for plain PostgreSQL.
+The dev database is plain PostgreSQL, so spatial queries use the approximate fallback functions.  
+If your dev database volume was created with the old PostGIS image, reset it with `docker compose down -v` first.
 
 ### Build
 
