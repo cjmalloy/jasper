@@ -59,7 +59,7 @@ public class Tagger {
 	}
 
 	public Ref tag(boolean retry, boolean internal, String url, String origin, String ...tags) {
-		var maybeRef = refRepository.findOneByUrlAndOrigin(url, origin);
+		var maybeRef = refRepository.findCurrent(url, origin);
 		if (configs.getRemote(origin) != null) return maybeRef.orElse(null);
 		if (maybeRef.isEmpty()) {
 			var ref = from(url, origin, tags);
@@ -88,7 +88,7 @@ public class Tagger {
 	}
 
 	public Ref remove(String url, String origin, String ...tags) {
-		var maybeRef = refRepository.findOneByUrlAndOrigin(url, origin);
+		var maybeRef = refRepository.findCurrent(url, origin);
 		if (configs.getRemote(origin) != null) return maybeRef.orElse(null);
 		if (maybeRef.isEmpty()) return null;
 		var ref = maybeRef.get();
@@ -125,7 +125,7 @@ public class Tagger {
 	 * origin instead, see {@link #attachLogs(String, Ref, String, String)}.
 	 */
 	Ref silentPlugin(String url, String title, String origin, String tag, Object plugin, String ...tags) {
-		var maybeRef = refRepository.findOneByUrlAndOrigin(url, origin);
+		var maybeRef = refRepository.findCurrent(url, origin);
 		if (maybeRef.isEmpty()) {
 			var ref = from(url, origin, tags).setPlugin(tag, plugin);
 			ref.setTitle(title);
@@ -191,7 +191,7 @@ public class Tagger {
 	 */
 	boolean setProgress(String url, String origin, String progress) {
 		try {
-			var maybeRef = refRepository.findOneByUrlAndOrigin(url, origin);
+			var maybeRef = refRepository.findCurrent(url, origin);
 			if (maybeRef.isEmpty()) return false;
 			var ref = maybeRef.get();
 			if (progress == null ? !ref.hasTag("plugin/progress") : ref.hasTag(progress)) return false;
@@ -211,7 +211,7 @@ public class Tagger {
 	 */
 	Ref initPlugin(String source, String url, String origin, String tag, Object plugin, String ...tags) {
 		for (var attempt = 0; attempt < INIT_PLUGIN_RETRIES; attempt++) {
-			var maybeRef = refRepository.findOneByUrlAndOrigin(url, origin);
+			var maybeRef = refRepository.findCurrent(url, origin);
 			if (configs.getRemote(origin) != null) return maybeRef.orElse(null);
 			if (maybeRef.isEmpty()) {
 				var ref = from(url, origin, tags).setPlugin(tag, plugin).addSource(source);
@@ -239,11 +239,11 @@ public class Tagger {
 			return ref;
 		}
 		logger.warn("{} Gave up initializing {} on {} after {} conflicts", origin, tag, url, INIT_PLUGIN_RETRIES);
-		return refRepository.findOneByUrlAndOrigin(url, origin).orElse(null);
+		return refRepository.findCurrent(url, origin).orElse(null);
 	}
 
 	Ref plugin(boolean retry, String url, String origin, String title, String tag, Object plugin, String ...tags) {
-		var maybeRef = refRepository.findOneByUrlAndOrigin(url, origin);
+		var maybeRef = refRepository.findCurrent(url, origin);
 		if (configs.getRemote(origin) != null) return maybeRef.orElse(null);
 		if (maybeRef.isEmpty()) {
 			var ref = from(url, origin, tags).setPlugin(tag, plugin);
@@ -376,7 +376,7 @@ public class Tagger {
 	@Timed(value = "jasper.tagger", histogram = true)
 	public Ref getResponseRef(String user, String origin, String url) {
 		var userUrl = urlForTag(url, user);
-		return refRepository.findOneByUrlAndOrigin(userUrl, origin).map(ref -> {
+		return refRepository.findCurrent(userUrl, origin).map(ref -> {
 			if (isNotBlank(url) && (ref.getSources() == null || !ref.getSources().contains(url))) {
 				ref.setSources(new ArrayList<>(List.of(url)));
 			}
@@ -402,7 +402,7 @@ public class Tagger {
 	 * The internal tag hides the response from users.
 	 */
 	public String getInternalResponse(String tag, String origin, String url) {
-		return refRepository.findOneByUrlAndOrigin(responseUrlForTag(url, tag), origin)
+		return refRepository.findCurrent(responseUrlForTag(url, tag), origin)
 			.map(Ref::getComment)
 			.orElse(null);
 	}
@@ -416,7 +416,7 @@ public class Tagger {
 	@Timed(value = "jasper.tagger", histogram = true)
 	public boolean internalResponse(String tag, String origin, String url, String comment) {
 		var responseUrl = responseUrlForTag(url, tag);
-		var maybeRef = refRepository.findOneByUrlAndOrigin(responseUrl, origin);
+		var maybeRef = refRepository.findCurrent(responseUrl, origin);
 		if (maybeRef.isPresent() && Objects.equals(maybeRef.get().getComment(), comment)) return true;
 		var ref = maybeRef.orElseGet(() -> from(responseUrl, origin, "internal"));
 		ref.setSources(new ArrayList<>(List.of(url)));

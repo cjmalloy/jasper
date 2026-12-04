@@ -18,7 +18,9 @@ import jasper.security.Auth;
 import jasper.service.dto.DtoMapper;
 import jasper.service.dto.RolesDto;
 import jasper.service.dto.UserDto;
+import jasper.util.Archive;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.data.domain.Page;
@@ -33,6 +35,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.time.Instant;
 
+import static jasper.component.Replicator.deletedTag;
+import static jasper.component.Replicator.isDeletorTag;
 import static jasper.domain.proj.Tag.localTag;
 import static jasper.domain.proj.Tag.tagOrigin;
 import static jasper.repository.spec.SortSpec.sortTags;
@@ -72,6 +76,9 @@ public class UserService {
 	@Autowired
 	ObjectMapper objectMapper;
 
+	@Value("#{environment.matchesProfiles('archive')}")
+	boolean archive;
+
 	@PreAuthorize("@auth.canWriteUser(#user)")
 	@Timed(value = "jasper.service", extraTags = {"service", "user"}, histogram = true)
 	public Instant create(User user) {
@@ -87,7 +94,10 @@ public class UserService {
 			user.setAuthorizedKeys(new String(user.getPubKey(), StandardCharsets.UTF_8));
 		}
 		var maybeExisting = userRepository.findOneByQualifiedTag(user.getQualifiedTag());
-		if (maybeExisting.isPresent()) {
+		// In archive mode a blank version is a tombstone, so keep it blank,
+		// and an older version is history, so keep the received values
+		if (maybeExisting.isPresent() && !(archive && (Archive.isBlank(user)
+			|| user.getModified() != null && user.getModified().isBefore(maybeExisting.get().getModified())))) {
 			if (user.getKey() == null) user.setKey(maybeExisting.get().getKey());
 			if (user.getPubKey() == null) user.setPubKey(maybeExisting.get().getPubKey());
 			if (user.getExternal() == null) user.setExternal(maybeExisting.get().getExternal());
@@ -101,7 +111,7 @@ public class UserService {
 	@Cacheable(value = "user-dto-cache", key = "#qualifiedTag", condition = "@auth.hasRole('MOD')")
 	@Timed(value = "jasper.service", extraTags = {"service", "user"}, histogram = true)
 	public UserDto get(String qualifiedTag) {
-		return userRepository.findOneByQualifiedTag(qualifiedTag)
+		return userRepository.findCurrent(qualifiedTag)
 							 .map(mapper::domainToDto)
 							 .map(auth::filterUser)
 							 .orElseThrow(() -> new NotFoundException("User " + qualifiedTag));
@@ -133,7 +143,7 @@ public class UserService {
 	@PreAuthorize("@auth.canWriteUser(#user)")
 	@Timed(value = "jasper.service", extraTags = {"service", "user"}, histogram = true)
 	public Instant update(User user) {
-		var maybeExisting = userRepository.findOneByQualifiedTag(user.getQualifiedTag());
+		var maybeExisting = userRepository.findCurrent(user.getQualifiedTag());
 		if (maybeExisting.isEmpty()) throw new NotFoundException("User " + user.getQualifiedTag());
 		var existing = maybeExisting.get();
 		user.addReadAccess(auth.hiddenTags(existing.getReadAccess()));
@@ -149,7 +159,7 @@ public class UserService {
 	@Timed(value = "jasper.service", extraTags = {"service", "user"}, histogram = true)
 	public Instant patch(String qualifiedTag, Instant cursor, Patch patch) {
 		var created = false;
-		var user = userRepository.findOneByQualifiedTag(qualifiedTag).orElse(null);
+		var user = userRepository.findCurrent(qualifiedTag).orElse(null);
 		if (user == null) {
 			created = true;
 			user = new User();
@@ -175,7 +185,7 @@ public class UserService {
 	@PreAuthorize("@auth.canWriteUserTag(#qualifiedTag)")
 	@Timed(value = "jasper.service", extraTags = {"service", "user"}, histogram = true)
 	public Instant keygen(String qualifiedTag) throws GeneralSecurityException, IOException {
-		var maybeExisting = userRepository.findOneByQualifiedTag(qualifiedTag);
+		var maybeExisting = userRepository.findCurrent(qualifiedTag);
 		if (maybeExisting.isEmpty()) throw new NotFoundException("User " + qualifiedTag);
 		var user = maybeExisting.get();
 		var kp = keyPair(configs.root().getKeyType(), configs.root().getKeySize());
@@ -185,10 +195,14 @@ public class UserService {
 		return user.getModified();
 	}
 
-	@Transactional
 	@PreAuthorize("@auth.canWriteUserTag(#qualifiedTag) or @auth.subOrigin(#qualifiedTag) and @auth.hasRole('MOD')")
 	@Timed(value = "jasper.service", extraTags = {"service", "user"}, histogram = true)
 	public void delete(String qualifiedTag) {
+		if (archive && isDeletorTag(qualifiedTag)) {
+			// In archive mode deleting a deletor tag prunes the tag it deletes
+			var parent = deletedTag(qualifiedTag);
+			if (!auth.canWriteUserTag(parent) && !(auth.subOrigin(parent) && auth.hasRole(MOD))) throw new AccessDeniedException("Cannot delete " + parent);
+		}
 		try {
 			ingest.delete(qualifiedTag);
 		} catch (EmptyResultDataAccessException e) {

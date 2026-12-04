@@ -3,6 +3,7 @@ package jasper.repository.spec;
 import jasper.domain.proj.Tag;
 import org.springframework.data.jpa.domain.Specification;
 
+import java.time.Instant;
 import java.util.List;
 
 import static jasper.domain.proj.Tag.isPublicTag;
@@ -10,6 +11,21 @@ import static jasper.domain.proj.Tag.publicTag;
 import static org.springframework.data.jpa.domain.Specification.unrestricted;
 
 public class TagSpec {
+
+	/**
+	 * Only the latest version of each (tag, origin). In archive mode multiple versions may exist.
+	 */
+	public static <T extends Tag> Specification<T> isLatest() {
+		return (root, query, cb) -> {
+			var newer = query.subquery(Integer.class);
+			var n = newer.from(root.getJavaType());
+			newer.select(cb.literal(1)).where(
+				cb.equal(n.get("tag"), root.get("tag")),
+				cb.equal(n.get("origin"), root.get("origin")),
+				cb.greaterThan(n.get("modified"), root.<Instant>get("modified")));
+			return cb.not(cb.exists(newer));
+		};
+	}
 
 	public static <T extends Tag> Specification<T> searchTagOrName(String search) {
 		var searchLower = search.toLowerCase();
