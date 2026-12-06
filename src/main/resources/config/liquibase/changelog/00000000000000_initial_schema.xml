@@ -291,4 +291,334 @@
 		]]></sql>
 	</changeSet>
 
+	<changeSet author="chris" id="00000000000006" dbms="postgresql" runOnChange="true">
+		<!--
+			Spatial fallbacks for PostgreSQL without PostGIS, matching the SQLite functions in SQLiteConfig.
+			Geometries are parsed like safe_geom into {"p": points, "l": lines, "a": polygons}. Containment is
+			planar in degrees and distances are great-circle on a sphere, an approximation of PostGIS.
+		-->
+		<sql splitStatements="false"><![CDATA[
+			-- PostgreSQL raises underflow when a nonzero product rounds to zero, so flush negligible values to zero
+			CREATE OR REPLACE FUNCTION geo_num(v double precision) RETURNS double precision AS $$
+				SELECT CASE WHEN abs(v) < 1e-50 THEN 0 ELSE v END
+			$$ LANGUAGE sql IMMUTABLE PARALLEL SAFE;
+
+			CREATE OR REPLACE FUNCTION geo_coord(c jsonb) RETURNS jsonb AS $$
+			BEGIN
+				IF jsonb_typeof(c) IS DISTINCT FROM 'array' THEN
+					RETURN NULL;
+				END IF;
+				IF jsonb_typeof(c->0) IS DISTINCT FROM 'number' OR jsonb_typeof(c->1) IS DISTINCT FROM 'number' THEN
+					RETURN NULL;
+				END IF;
+				IF (c->>0)::numeric NOT BETWEEN -180 AND 180 OR (c->>1)::numeric NOT BETWEEN -90 AND 90 THEN
+					RETURN NULL;
+				END IF;
+				RETURN jsonb_build_array(geo_num((c->>0)::double precision), geo_num((c->>1)::double precision));
+			END;
+			$$ LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE;
+
+			-- NULL if any coordinate is invalid
+			CREATE OR REPLACE FUNCTION geo_coords(arr jsonb) RETURNS jsonb AS $$
+				SELECT CASE WHEN jsonb_typeof(arr) = 'array' THEN (
+					SELECT CASE WHEN count(*) = count(p) THEN COALESCE(jsonb_agg(p ORDER BY i), '[]') END
+					FROM (SELECT geo_coord(c) AS p, i FROM jsonb_array_elements(arr) WITH ORDINALITY e(c, i)) s
+				) END
+			$$ LANGUAGE sql IMMUTABLE PARALLEL SAFE;
+
+			DROP FUNCTION IF EXISTS geo_merge(jsonb, jsonb);
+
+			-- Non-empty coordinate lists of each element, or NULL if any coordinate is invalid
+			CREATE OR REPLACE FUNCTION geo_lines(arr jsonb) RETURNS jsonb AS $$
+				SELECT CASE WHEN jsonb_typeof(arr) = 'array' THEN (
+					SELECT CASE WHEN count(*) = count(c) THEN COALESCE(jsonb_agg(c ORDER BY i) FILTER (WHERE jsonb_array_length(c) > 0), '[]') END
+					FROM (SELECT geo_coords(el) AS c, i FROM jsonb_array_elements(arr) WITH ORDINALITY e(el, i)) s
+				) END
+			$$ LANGUAGE sql IMMUTABLE PARALLEL SAFE;
+
+			-- Non-empty ring lists of each polygon, or NULL if any coordinate is invalid
+			CREATE OR REPLACE FUNCTION geo_polygons(arr jsonb) RETURNS jsonb AS $$
+				SELECT CASE WHEN jsonb_typeof(arr) = 'array' THEN (
+					SELECT CASE WHEN count(*) = count(c) THEN COALESCE(jsonb_agg(c ORDER BY i) FILTER (WHERE jsonb_array_length(c) > 0), '[]') END
+					FROM (SELECT geo_lines(el) AS c, i FROM jsonb_array_elements(arr) WITH ORDINALITY e(el, i)) s
+				) END
+			$$ LANGUAGE sql IMMUTABLE PARALLEL SAFE;
+
+			-- Concatenates parsed geometries in one pass, skipping NULLs
+			CREATE OR REPLACE FUNCTION geo_concat(parts jsonb[]) RETURNS jsonb AS $$
+				SELECT jsonb_build_object(
+					'p', COALESCE((SELECT jsonb_agg(x ORDER BY i, j) FROM unnest(parts) WITH ORDINALITY u(g, i), jsonb_array_elements(g->'p') WITH ORDINALITY e(x, j)), '[]'),
+					'l', COALESCE((SELECT jsonb_agg(x ORDER BY i, j) FROM unnest(parts) WITH ORDINALITY u(g, i), jsonb_array_elements(g->'l') WITH ORDINALITY e(x, j)), '[]'),
+					'a', COALESCE((SELECT jsonb_agg(x ORDER BY i, j) FROM unnest(parts) WITH ORDINALITY u(g, i), jsonb_array_elements(g->'a') WITH ORDINALITY e(x, j)), '[]'))
+			$$ LANGUAGE sql IMMUTABLE PARALLEL SAFE;
+
+			CREATE OR REPLACE FUNCTION geo_extract(node jsonb, type text) RETURNS jsonb AS $$
+			DECLARE
+				coords jsonb := node->'coordinates';
+				result jsonb := '{"p": [], "l": [], "a": []}';
+				part jsonb;
+				parts jsonb[];
+			BEGIN
+				CASE type
+				WHEN 'Point' THEN
+					part := geo_coord(coords);
+					IF part IS NULL THEN RETURN NULL; END IF;
+					RETURN jsonb_set(result, '{p}', jsonb_build_array(part));
+				WHEN 'MultiPoint' THEN
+					part := geo_coords(coords);
+					IF part IS NULL THEN RETURN NULL; END IF;
+					RETURN jsonb_set(result, '{p}', part);
+				WHEN 'LineString' THEN
+					part := geo_lines(jsonb_build_array(coords));
+					IF part IS NULL THEN RETURN NULL; END IF;
+					RETURN jsonb_set(result, '{l}', part);
+				WHEN 'MultiLineString' THEN
+					part := geo_lines(coords);
+					IF part IS NULL THEN RETURN NULL; END IF;
+					RETURN jsonb_set(result, '{l}', part);
+				WHEN 'Polygon' THEN
+					part := geo_polygons(jsonb_build_array(coords));
+					IF part IS NULL THEN RETURN NULL; END IF;
+					RETURN jsonb_set(result, '{a}', part);
+				WHEN 'MultiPolygon' THEN
+					part := geo_polygons(coords);
+					IF part IS NULL THEN RETURN NULL; END IF;
+					RETURN jsonb_set(result, '{a}', part);
+				WHEN 'GeometryCollection' THEN
+					IF jsonb_typeof(node->'geometries') IS DISTINCT FROM 'array' THEN RETURN NULL; END IF;
+					parts := ARRAY(
+						SELECT CASE WHEN jsonb_typeof(el) = 'object' THEN geo_extract(el, el->>'type') END
+						FROM jsonb_array_elements(node->'geometries') WITH ORDINALITY e(el, i) ORDER BY i);
+					IF array_position(parts, NULL) IS NOT NULL THEN RETURN NULL; END IF;
+					RETURN geo_concat(parts);
+				ELSE
+					RETURN NULL;
+				END CASE;
+			END;
+			$$ LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE;
+
+			CREATE OR REPLACE FUNCTION geo_parse(node jsonb) RETURNS jsonb AS $$
+			DECLARE
+				type text;
+				result jsonb := '{"p": [], "l": [], "a": []}';
+				part jsonb;
+				keys text[];
+			BEGIN
+				IF jsonb_typeof(node) IS DISTINCT FROM 'object' THEN
+					RETURN NULL;
+				END IF;
+				type := node->>'type';
+				IF type = 'FeatureCollection' THEN
+					IF jsonb_typeof(node->'features') IS DISTINCT FROM 'array' THEN
+						RETURN NULL;
+					END IF;
+					-- Like ST_Collect, skip features without a usable geometry
+					RETURN geo_concat(ARRAY(SELECT geo_parse(f) FROM jsonb_array_elements(node->'features') WITH ORDINALITY e(f, i) ORDER BY i));
+				END IF;
+				IF type = 'Feature' THEN
+					node := node->'geometry';
+					IF jsonb_typeof(node) IS DISTINCT FROM 'object' THEN
+						RETURN NULL;
+					END IF;
+					type := node->>'type';
+				END IF;
+				IF type IN ('Point', 'LineString', 'Polygon', 'MultiPoint', 'MultiLineString', 'MultiPolygon', 'GeometryCollection') THEN
+					-- [0, 0] is the unset default of a Point, checked before geo_coord flushes tiny values to zero
+					IF type = 'Point' AND node->'coordinates'->0 = '0' AND node->'coordinates'->1 = '0' THEN
+						RETURN NULL;
+					END IF;
+					RETURN geo_extract(node, type);
+				END IF;
+				-- First fully numeric pair, in the same order as safe_geom
+				FOREACH keys SLICE 1 IN ARRAY ARRAY[['lat', 'lng'], ['lat', 'lon'], ['latitude', 'longitude']] LOOP
+					IF jsonb_typeof(node->keys[1]) = 'number' AND jsonb_typeof(node->keys[2]) = 'number' THEN
+						part := geo_coord(jsonb_build_array(node->keys[2], node->keys[1]));
+						IF part IS NULL THEN RETURN NULL; END IF;
+						RETURN jsonb_set(result, '{p}', jsonb_build_array(part));
+					END IF;
+				END LOOP;
+				RETURN NULL;
+			END;
+			$$ LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE;
+
+			CREATE OR REPLACE FUNCTION geo_unit(lon double precision, lat double precision) RETURNS double precision[] AS $$
+				SELECT ARRAY[cos(radians(lat)) * cos(radians(lon)), cos(radians(lat)) * sin(radians(lon)), sin(radians(lat))]
+			$$ LANGUAGE sql IMMUTABLE PARALLEL SAFE;
+
+			CREATE OR REPLACE FUNCTION geo_cross(a double precision[], b double precision[]) RETURNS double precision[] AS $$
+				SELECT ARRAY[a[2] * b[3] - a[3] * b[2], a[3] * b[1] - a[1] * b[3], a[1] * b[2] - a[2] * b[1]]
+			$$ LANGUAGE sql IMMUTABLE PARALLEL SAFE;
+
+			CREATE OR REPLACE FUNCTION geo_dot(a double precision[], b double precision[]) RETURNS double precision AS $$
+				SELECT a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
+			$$ LANGUAGE sql IMMUTABLE PARALLEL SAFE;
+
+			-- Central angle between unit vectors
+			CREATE OR REPLACE FUNCTION geo_angle(a double precision[], b double precision[]) RETURNS double precision AS $$
+				SELECT atan2(sqrt(geo_dot(geo_cross(a, b), geo_cross(a, b))), geo_dot(a, b))
+			$$ LANGUAGE sql IMMUTABLE PARALLEL SAFE;
+
+			-- Central angle from p to the great-circle arc a-b
+			CREATE OR REPLACE FUNCTION geo_segment_angle(p double precision[], a jsonb, b jsonb) RETURNS double precision AS $$
+			DECLARE
+				ua double precision[] := geo_unit((a->>0)::double precision, (a->>1)::double precision);
+				ub double precision[] := geo_unit((b->>0)::double precision, (b->>1)::double precision);
+				endpoints double precision := least(geo_angle(p, ua), geo_angle(p, ub));
+				n double precision[] := geo_cross(ua, ub);
+				len double precision := sqrt(geo_dot(n, n));
+			BEGIN
+				IF len < 1e-15 THEN
+					RETURN endpoints;
+				END IF;
+				-- p projects inside the arc when it lies between the planes through a and b perpendicular to the arc
+				IF geo_dot(geo_cross(ua, p), n) < 0 OR geo_dot(geo_cross(p, ub), n) < 0 THEN
+					RETURN endpoints;
+				END IF;
+				RETURN least(endpoints, abs(asin(greatest(-1, least(1, geo_dot(p, n) / len)))));
+			END;
+			$$ LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE;
+
+			CREATE OR REPLACE FUNCTION geo_in_ring(x double precision, y double precision, ring jsonb) RETURNS boolean AS $$
+			DECLARE
+				inside boolean := false;
+				n int := jsonb_array_length(ring);
+				xi double precision;
+				yi double precision;
+				xj double precision := (ring->(n - 1)->>0)::double precision;
+				yj double precision := (ring->(n - 1)->>1)::double precision;
+			BEGIN
+				FOR i IN 0..n - 1 LOOP
+					xi := (ring->i->>0)::double precision;
+					yi := (ring->i->>1)::double precision;
+					IF ((yi > y) != (yj > y)) AND (x < (xj - xi) * (y - yi) / (yj - yi) + xi) THEN
+						inside := NOT inside;
+					END IF;
+					xj := xi;
+					yj := yi;
+				END LOOP;
+				RETURN inside;
+			END;
+			$$ LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE;
+
+			-- Inside the exterior ring and outside every hole
+			CREATE OR REPLACE FUNCTION geo_in_polygon(x double precision, y double precision, polygon jsonb) RETURNS boolean AS $$
+				SELECT geo_in_ring(x, y, polygon->0)
+					AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(polygon) WITH ORDINALITY h(ring, i) WHERE i > 1 AND geo_in_ring(x, y, ring))
+			$$ LANGUAGE sql IMMUTABLE PARALLEL SAFE;
+
+			-- Liang-Barsky clipping of segment a-b against the box
+			CREATE OR REPLACE FUNCTION geo_segment_box(a jsonb, b jsonb, min_lon double precision, min_lat double precision, max_lon double precision, max_lat double precision) RETURNS boolean AS $$
+			DECLARE
+				ax double precision := (a->>0)::double precision;
+				ay double precision := (a->>1)::double precision;
+				dx double precision := (b->>0)::double precision - ax;
+				dy double precision := (b->>1)::double precision - ay;
+				p double precision[] := ARRAY[-dx, dx, -dy, dy];
+				q double precision[] := ARRAY[ax - min_lon, max_lon - ax, ay - min_lat, max_lat - ay];
+				t0 double precision := 0;
+				t1 double precision := 1;
+				t double precision;
+			BEGIN
+				FOR i IN 1..4 LOOP
+					IF p[i] = 0 THEN
+						IF q[i] < 0 THEN RETURN false; END IF;
+					ELSE
+						t := q[i] / p[i];
+						IF p[i] < 0 THEN t0 := greatest(t0, t); ELSE t1 := least(t1, t); END IF;
+						IF t0 > t1 THEN RETURN false; END IF;
+					END IF;
+				END LOOP;
+				RETURN true;
+			END;
+			$$ LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE;
+
+			CREATE OR REPLACE FUNCTION geo_bbox(val jsonb, min_lon double precision, min_lat double precision, max_lon double precision, max_lat double precision) RETURNS boolean AS $$
+			DECLARE
+				g jsonb := geo_parse(val);
+				el jsonb;
+				ring jsonb;
+				n int;
+			BEGIN
+				IF g IS NULL THEN
+					RETURN false;
+				END IF;
+				FOR el IN SELECT jsonb_array_elements(g->'p') LOOP
+					IF (el->>0)::double precision BETWEEN min_lon AND max_lon AND (el->>1)::double precision BETWEEN min_lat AND max_lat THEN
+						RETURN true;
+					END IF;
+				END LOOP;
+				FOR el IN SELECT jsonb_array_elements(g->'l') LOOP
+					IF (el->0->>0)::double precision BETWEEN min_lon AND max_lon AND (el->0->>1)::double precision BETWEEN min_lat AND max_lat THEN
+						RETURN true;
+					END IF;
+					FOR i IN 1..jsonb_array_length(el) - 1 LOOP
+						IF geo_segment_box(el->(i - 1), el->i, min_lon, min_lat, max_lon, max_lat) THEN
+							RETURN true;
+						END IF;
+					END LOOP;
+				END LOOP;
+				FOR el IN SELECT jsonb_array_elements(g->'a') LOOP
+					FOR ring IN SELECT jsonb_array_elements(el) LOOP
+						n := jsonb_array_length(ring);
+						FOR i IN 0..n - 1 LOOP
+							IF geo_segment_box(ring->((i + n - 1) % n), ring->i, min_lon, min_lat, max_lon, max_lat) THEN
+								RETURN true;
+							END IF;
+						END LOOP;
+					END LOOP;
+					IF geo_in_polygon(min_lon, min_lat, el) THEN
+						RETURN true;
+					END IF;
+				END LOOP;
+				RETURN false;
+			END;
+			$$ LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE;
+
+			CREATE OR REPLACE FUNCTION geo_distance(val jsonb, lon double precision, lat double precision) RETURNS double precision AS $$
+			DECLARE
+				g jsonb := geo_parse(val);
+				p double precision[] := geo_unit(lon, lat);
+				result double precision := 'Infinity';
+				el jsonb;
+				ring jsonb;
+				n int;
+			BEGIN
+				IF g IS NULL OR (g->'p' = '[]' AND g->'l' = '[]' AND g->'a' = '[]') THEN
+					RETURN NULL;
+				END IF;
+				FOR el IN SELECT jsonb_array_elements(g->'a') LOOP
+					IF geo_in_polygon(lon, lat, el) THEN
+						RETURN 0.0;
+					END IF;
+				END LOOP;
+				FOR el IN SELECT jsonb_array_elements(g->'p') LOOP
+					result := least(result, geo_angle(p, geo_unit((el->>0)::double precision, (el->>1)::double precision)));
+				END LOOP;
+				FOR el IN SELECT jsonb_array_elements(g->'l') LOOP
+					IF jsonb_array_length(el) = 1 THEN
+						result := least(result, geo_angle(p, geo_unit((el->0->>0)::double precision, (el->0->>1)::double precision)));
+					END IF;
+					FOR i IN 1..jsonb_array_length(el) - 1 LOOP
+						result := least(result, geo_segment_angle(p, el->(i - 1), el->i));
+					END LOOP;
+				END LOOP;
+				FOR el IN SELECT jsonb_array_elements(g->'a') LOOP
+					FOR ring IN SELECT jsonb_array_elements(el) LOOP
+						n := jsonb_array_length(ring);
+						FOR i IN 0..n - 1 LOOP
+							result := least(result, geo_segment_angle(p, ring->((i + n - 1) % n), ring->i));
+						END LOOP;
+					END LOOP;
+				END LOOP;
+				-- PostGIS sphere (WGS84 mean radius)
+				RETURN result * 6371008.7714;
+			END;
+			$$ LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE;
+
+			CREATE OR REPLACE FUNCTION geo_near(val jsonb, lon double precision, lat double precision, meters double precision) RETURNS boolean AS $$
+				SELECT COALESCE(geo_distance(val, lon, lat) <= meters, false)
+			$$ LANGUAGE sql IMMUTABLE PARALLEL SAFE;
+		]]></sql>
+	</changeSet>
+
 </databaseChangeLog>
