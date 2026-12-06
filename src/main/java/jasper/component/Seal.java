@@ -40,7 +40,7 @@ public class Seal {
 	public void strip(Ref ref) {
 		var root = configs.root();
 		try {
-			if (auth.getUserTag() == null) return;
+			if (auth.getAuthentication() == null) return;
 			if (!auth.hasRole(MOD)) ref.removeTags(root.getModSeals());
 			if (!auth.hasRole(EDITOR)) ref.removeTags(root.getEditorSeals());
 			if (!auth.hasRole(ADMIN)) ref.removeTags(root.getCursorSeals());
