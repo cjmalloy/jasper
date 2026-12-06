@@ -95,6 +95,7 @@ public class Validate {
 		seal.strip(ref);
 		tags(rootOrigin, ref);
 		plugins(rootOrigin, ref, false);
+		seal.audit(ref);
 	}
 
 	@Timed("jasper.validate")

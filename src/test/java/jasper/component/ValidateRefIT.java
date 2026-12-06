@@ -18,6 +18,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.test.context.support.WithAnonymousUser;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -595,8 +596,41 @@ public class ValidateRefIT {
 
 		// With USER role (not MOD or EDITOR), all mod and editor seals should be removed
 		assertThat(ref.getTags())
-			.contains("+user/tester")
+			.contains("+user/tester", "_seal/user/tester")
 			.doesNotContain("seal", "+seal", "_seal", "_moderated", "plugin/qc");
+	}
+
+	@Test
+	@WithAnonymousUser
+	void testAnonymousEditStripsSealsWithoutAudit() {
+		var ref = new Ref();
+		ref.setUrl(URL);
+		ref.setTags(new ArrayList<>(Arrays.asList("public", "seal", "_seal/user/other", "_seal/system/20200101t000000z")));
+
+		validate.ref("", ref);
+
+		assertThat(ref.getTags()).containsExactly("public");
+	}
+
+	static final String LONG_USER = "+user/abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuv";
+
+	@Test
+	@WithMockUser(value = LONG_USER, roles = {"USER"})
+	void testLongUserTagAuditSealFitsTagLength() {
+		assertThat(LONG_USER).hasSize(Tag.TAG_LEN);
+		var ref = new Ref();
+		ref.setUrl(URL);
+		ref.setTags(new ArrayList<>(List.of("public")));
+
+		validate.ref("", ref);
+
+		assertThat(ref.getTags()).hasSize(2);
+		assertThat(ref.getTags().get(1))
+			.startsWith("_seal/user/abcdefghijklmnopqrstuvwxyz")
+			.hasSizeLessThanOrEqualTo(Tag.TAG_LEN)
+			.matches(Tag.REGEX)
+			.isEqualTo(Seal.userSeal(LONG_USER))
+			.isNotEqualTo(Seal.userSeal(LONG_USER.substring(0, Tag.TAG_LEN - 1) + "x"));
 	}
 
 	@Test

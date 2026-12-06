@@ -12,11 +12,13 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 
+import static jasper.domain.proj.Tag.TAG_LEN;
 import static jasper.domain.proj.Tag.prefix;
 import static jasper.domain.proj.Tag.publicTag;
 import static jasper.security.AuthoritiesConstants.ADMIN;
 import static jasper.security.AuthoritiesConstants.EDITOR;
 import static jasper.security.AuthoritiesConstants.MOD;
+import static org.apache.commons.codec.digest.DigestUtils.sha256Hex;
 
 @Component
 public class Seal {
@@ -56,14 +58,30 @@ public class Seal {
 	public void audit(Ref ref) {
 		QualifiedTag editor = null;
 		try {
-			editor = auth.getUserTag();
+			if (auth.getAuthentication() != null) {
+				editor = auth.getUserTag();
+				// Anonymous user edits are not attributable
+				if (editor == null) return;
+			}
 		} catch (ScopeNotActiveException ignored) { }
 		if (ref.getTags() != null) ref.setTags(new ArrayList<>(ref.getTags()));
 		if (editor != null) {
-			ref.addTag(prefix("_seal", publicTag(editor.tag)));
+			ref.addTag(userSeal(editor.tag));
 		} else {
 			ref.removeTag("_seal/system");
 			ref.addTag("_seal/system/" + SYSTEM_SEAL_FORMAT.format(Instant.now()).toLowerCase());
 		}
+	}
+
+	/**
+	 * Audit seal for a user tag. User tags may be up to TAG_LEN long, so long
+	 * seals are truncated and suffixed with a hash of the full user tag to avoid collisions.
+	 */
+	static String userSeal(String userTag) {
+		var seal = prefix("_seal", publicTag(userTag));
+		if (seal.length() <= TAG_LEN) return seal;
+		var hash = sha256Hex(userTag).substring(0, 8);
+		var truncated = seal.substring(0, TAG_LEN - hash.length() - 1).replaceAll("[./]+$", "");
+		return truncated + "." + hash;
 	}
 }
