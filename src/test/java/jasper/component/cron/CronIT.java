@@ -47,8 +47,9 @@ public class CronIT {
 	void testRegeneratesStaleRunMetadata() throws Exception {
 		// Simulate a lost decrement: the count is left over but the run response is gone
 		var feed = refRepository.findOneByUrlAndOrigin(URL, "").orElseThrow();
+		var cursor = feed.getMetadata().getModified();
 		feed.getMetadata().addPlugins(List.of("+plugin/user/run"), null, true);
-		refRepository.updateMetadata(URL, "", feed.getMetadata());
+		refRepository.updateMetadata(URL, "", cursor, feed.getMetadata());
 
 		cron.runSchedule(URL, "");
 

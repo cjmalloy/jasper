@@ -2,7 +2,6 @@ package jasper.component.cron;
 
 import jakarta.annotation.PostConstruct;
 import jasper.component.ConfigCache;
-import jasper.component.Messages;
 import jasper.component.Meta;
 import jasper.component.ScriptExecutorFactory;
 import jasper.component.Tagger;
@@ -55,9 +54,6 @@ public class Cron {
 
 	@Autowired
 	Meta meta;
-
-	@Autowired
-	Messages messages;
 
 	Map<String, ScheduledFuture<?>> tasks = new ConcurrentHashMap<>();
 	Map<String, CompletableFuture<?>> refs = new ConcurrentHashMap<>();
@@ -238,9 +234,10 @@ public class Cron {
 			}
 			// Concurrent metadata writes lost the decrement, so no run response is left to remove
 			logger.warn("{} Regenerating stale run metadata {}", origin, url);
-			meta.regen(origin, ref);
-			refRepository.updateMetadata(url, origin, ref.getMetadata());
-			messages.updateMetadata(ref);
+			meta.updateMetadata(origin, ref, r -> {
+				meta.regen(origin, r);
+				return true;
+			});
 		}
 		var ran = new HashSet<CronRunner>();
 		tags.forEach((tag, v) -> {

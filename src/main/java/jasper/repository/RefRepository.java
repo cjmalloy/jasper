@@ -41,9 +41,44 @@ public interface RefRepository extends JpaRepository<Ref, RefId>, JpaSpecificati
 		WHERE
 			url = :url AND
 			origin = :origin AND
-			modified = :cursor""")
+			modified = :cursor AND
+			COALESCE(jsonb_object_field_text(metadata, 'modified'), :metadataCursor) = :metadataCursor""")
 	int optimisticUpdate(
 		Instant cursor,
+		String metadataCursor,
+		String url,
+		String origin,
+		String title,
+		String comment,
+		List<String> tags,
+		List<String> sources,
+		List<String> alternateUrls,
+		ObjectNode plugins,
+		Metadata metadata,
+		Instant published,
+		Instant modified);
+
+	/**
+	 * Silent writes keep the given modified date, so only the metadata is checked.
+	 */
+	@Modifying
+	@Query("""
+		UPDATE Ref SET
+			title = :title,
+			comment = :comment,
+			tags = :tags,
+			sources = :sources,
+			alternateUrls = :alternateUrls,
+			plugins = :plugins,
+			metadata = :metadata,
+			published = :published,
+			modified = :modified
+		WHERE
+			url = :url AND
+			origin = :origin AND
+			COALESCE(jsonb_object_field_text(metadata, 'modified'), :metadataCursor) = :metadataCursor""")
+	int silentUpdate(
+		String metadataCursor,
 		String url,
 		String origin,
 		String title,
@@ -71,8 +106,10 @@ public interface RefRepository extends JpaRepository<Ref, RefId>, JpaSpecificati
 			modified = :modified
 		WHERE
 			url = :url AND
-			origin = :origin""")
+			origin = :origin AND
+			(:metadataCursor IS NULL OR COALESCE(jsonb_object_field_text(metadata, 'modified'), :metadataCursor) = :metadataCursor)""")
 	int pushAsyncMetadata(
+		String metadataCursor,
 		String url,
 		String origin,
 		String title,
@@ -303,17 +340,33 @@ public interface RefRepository extends JpaRepository<Ref, RefId>, JpaSpecificati
 					AND (:origin = '' OR t.origin = :origin OR t.origin LIKE concat(:origin, '.%')))""")
 	int regenTag(String origin, String tag);
 
-	// Latest wins: metadata is server-generated and recomputed by cascade/regen.
-	// Concurrent delta writes (addResponse/removePlugins on a stale copy) can lose
-	// an update; the next cascade/regen recompute fixes it.
+	/**
+	 * Optimistic metadata write: metadata.modified is the version, so every write must change it.
+	 * @param cursor the metadata.modified that was read, or blank if missing
+	 * @return 0 if the metadata was modified since it was read
+	 */
 	@Modifying
 	@Transactional
 	@Query("""
 		UPDATE Ref r
 		SET r.metadata = :metadata
 		WHERE r.url = :url
+			AND r.origin = :origin
+			AND COALESCE(jsonb_object_field_text(r.metadata, 'modified'), :cursor) = :cursor""")
+	int updateMetadata(String url, String origin, String cursor, Metadata metadata);
+
+	/**
+	 * Mark a Ref for backfill after repeated metadata conflicts.
+	 * @param patch sets regen and a new metadata.modified version
+	 */
+	@Modifying
+	@Transactional
+	@Query("""
+		UPDATE Ref r
+		SET r.metadata = jsonb_concat(COALESCE(r.metadata, cast_to_jsonb('{}')), :patch)
+		WHERE r.url = :url
 			AND r.origin = :origin""")
-	int updateMetadata(String url, String origin, Metadata metadata);
+	int markRegen(String url, String origin, Metadata patch);
 
 	@Modifying
 	@Transactional

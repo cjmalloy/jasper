@@ -306,8 +306,10 @@ public class IngestIT {
 		for (var i = 0; i < 100; i++) {
 			var ref = refRepository.getRefBackfill("").orElse(null);
 			if (ref == null) return;
-			meta.regen("", ref);
-			refRepository.updateMetadata(ref.getUrl(), ref.getOrigin(), ref.getMetadata());
+			meta.updateMetadata("", ref, r -> {
+				meta.regen("", r);
+				return true;
+			});
 		}
 	}
 

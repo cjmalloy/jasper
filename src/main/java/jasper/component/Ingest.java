@@ -28,8 +28,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.function.Consumer;
 
 import static jasper.component.Meta.expandTags;
+import static jasper.domain.Metadata.cursor;
+import static jasper.domain.Metadata.next;
 import static jasper.util.DbConstraint.isPkViolation;
 import static jasper.util.DbConstraint.isUniqueModifiedOriginViolation;
 import static jasper.util.Transactions.afterCommit;
@@ -91,7 +94,7 @@ public class Ingest {
 		validate.ref(rootOrigin, ref);
 		rng.update(rootOrigin, ref, maybeExisting.get());
 		meta.update(rootOrigin, ref, maybeExisting.get());
-		ensureUpdateUniqueModified(ref);
+		ensureUpdateUniqueModified(ref, maybeExisting.get(), existing -> meta.update(rootOrigin, ref, existing));
 		meta.sources(rootOrigin, ref, maybeExisting.get(), syncSources);
 		messages.updateRef(ref);
 	}
@@ -103,7 +106,7 @@ public class Ingest {
 		validate.response(rootOrigin, ref);
 		rng.update(rootOrigin, ref, maybeExisting.get());
 		meta.response(rootOrigin, ref);
-		ensureUpdateUniqueModified(ref);
+		ensureUpdateUniqueModified(ref, maybeExisting.get(), existing -> meta.response(rootOrigin, ref));
 		meta.responseSource(rootOrigin, ref, maybeExisting.get());
 		messages.updateRef(ref);
 	}
@@ -114,11 +117,14 @@ public class Ingest {
 		var maybeExisting = refRepository.findOneByUrlAndOrigin(ref.getUrl(), ref.getOrigin());
 		if (maybeExisting.isEmpty()) {
 			meta.ref(rootOrigin, ref);
+			ref.getMetadata().setIgnored(ignored);
+			ensureSilentUniqueModified(ref);
 		} else {
-			meta.update(rootOrigin, ref, maybeExisting.get());
+			silentUpdate(ref, maybeExisting.get(), existing -> {
+				meta.update(rootOrigin, ref, existing);
+				ref.getMetadata().setIgnored(ignored);
+			});
 		}
-		ref.getMetadata().setIgnored(ignored);
-		ensureSilentUniqueModified(ref);
 		meta.sources(rootOrigin, ref, maybeExisting.orElse(null));
 		messages.updateSilentRef(ref);
 	}
@@ -147,13 +153,20 @@ public class Ingest {
 		} else {
 			ref.setMetadata(Metadata
 				.builder()
-				.modified(null)
+				.modified(next(null))
 				.regen(true)
 				.expandedTags(expandTags(ref.getTags()))
 				.build());
 		}
 		ref.getMetadata().setIgnored(ignored);
-		pushUniqueModified(ref);
+		if (generateMetadata && maybeExisting != null) {
+			pushUniqueModified(ref, maybeExisting, existing -> {
+				meta.update(rootOrigin, ref, existing);
+				ref.getMetadata().setIgnored(ignored);
+			});
+		} else {
+			pushUniqueModified(ref, null, null);
+		}
 		if (generateMetadata) meta.sources(rootOrigin, ref, maybeExisting);
 		messages.updateRef(ref);
 	}
@@ -216,16 +229,22 @@ public class Ingest {
 		}
 	}
 
-	void ensureUpdateUniqueModified(Ref ref) {
+	/**
+	 * @param metadata regenerate the metadata of the Ref from a fresh copy after a metadata conflict
+	 */
+	void ensureUpdateUniqueModified(Ref ref, Ref existing, Consumer<Ref> metadata) {
 		var cursor = ref.getModified();
 		var count = 0;
+		var conflicts = 0;
 		while (true) {
 			try {
 				count++;
-				new TransactionTemplate(transactionManager).execute(status -> {
+				var metadataCursor = cursor(existing.getMetadata());
+				var updated = new TransactionTemplate(transactionManager).execute(status -> {
 					ref.setModified(Instant.now(ensureUniqueModifiedClock));
-					var updated = refRepository.optimisticUpdate(
+					return refRepository.optimisticUpdate(
 						cursor,
+						metadataCursor,
 						ref.getUrl(),
 						ref.getOrigin(),
 						ref.getTitle(),
@@ -237,11 +256,14 @@ public class Ingest {
 						ref.getMetadata(),
 						ref.getPublished(),
 						ref.getModified());
-					if (updated == 0) {
-						throw new ModifiedException("Ref");
-					}
-					return null;
 				});
+				if (updated == 0) {
+					var fresh = metadataConflict(existing, cursor);
+					if (fresh == null || conflicts++ >= props.getIngestMaxRetry()) throw new ModifiedException("Ref");
+					existing = fresh;
+					metadata.accept(existing);
+					continue;
+				}
 				break;
 			} catch (DataIntegrityViolationException | PersistenceException | JpaSystemException e) {
 				if (isUniqueModifiedOriginViolation(e, "ref")) {
@@ -253,22 +275,106 @@ public class Ingest {
 		}
 	}
 
-	void pushUniqueModified(Ref ref) {
+	/**
+	 * Re-read a Ref after a failed optimistic write.
+	 * @param modified only a metadata conflict if the Ref was not modified, or null to skip the check
+	 * @return the fresh Ref if only the metadata was modified concurrently, otherwise null
+	 */
+	private Ref metadataConflict(Ref existing, Instant modified) {
+		if (em.contains(existing)) em.detach(existing);
+		var fresh = refRepository.findOneByUrlAndOrigin(existing.getUrl(), existing.getOrigin()).orElse(null);
+		if (fresh == null) return null;
+		if (em.contains(fresh)) em.detach(fresh);
+		if (modified != null && !modified.equals(fresh.getModified())) return null;
+		return fresh;
+	}
+
+	/**
+	 * Silent writes keep the modified date of the Ref, but metadata is still optimistic.
+	 * @param metadata regenerate the metadata of the Ref from a fresh copy after a metadata conflict
+	 */
+	void silentUpdate(Ref ref, Ref existing, Consumer<Ref> metadata) {
+		if (em.contains(ref)) em.detach(ref);
+		metadata.accept(existing);
+		var cursor = ref.getModified();
+		var count = 0;
+		var conflicts = 0;
+		while (true) {
+			try {
+				count++;
+				var metadataCursor = cursor(existing.getMetadata());
+				var updated = new TransactionTemplate(transactionManager).execute(status -> refRepository.silentUpdate(
+					metadataCursor,
+					ref.getUrl(),
+					ref.getOrigin(),
+					ref.getTitle(),
+					ref.getComment(),
+					ref.getTags(),
+					ref.getSources(),
+					ref.getAlternateUrls(),
+					ref.getPlugins(),
+					ref.getMetadata(),
+					ref.getPublished(),
+					ref.getModified()));
+				if (updated == 0) {
+					var fresh = metadataConflict(existing, null);
+					if (fresh == null) {
+						// Deleted concurrently
+						ensureSilentUniqueModified(ref);
+						return;
+					}
+					if (conflicts++ >= props.getIngestMaxRetry()) throw new ModifiedException("Ref");
+					existing = fresh;
+					metadata.accept(existing);
+					continue;
+				}
+				break;
+			} catch (DataIntegrityViolationException | PersistenceException | JpaSystemException e) {
+				if (!isUniqueModifiedOriginViolation(e, "ref")) throw e;
+				if (count > props.getIngestMaxRetry()) {
+					count = 0;
+					cursor = cursor.minusNanos((long) (1000 * Math.random()));
+					ref.setModified(cursor);
+				} else {
+					ref.setModified(ref.getModified().minusMillis(1));
+				}
+			}
+		}
+	}
+
+	/**
+	 * @param existing the Ref being replaced if metadata was generated, otherwise null to merge without checking
+	 * @param metadata regenerate the metadata of the Ref from a fresh copy after a metadata conflict
+	 */
+	void pushUniqueModified(Ref ref, Ref existing, Consumer<Ref> metadata) {
+		var conflicts = 0;
 		try {
-			var updated = refRepository.pushAsyncMetadata(
-				ref.getUrl(),
-				ref.getOrigin(),
-				ref.getTitle(),
-				ref.getComment(),
-				ref.getTags(),
-				ref.getSources(),
-				ref.getAlternateUrls(),
-				ref.getPlugins(),
-				ref.getMetadata(),
-				ref.getPublished(),
-				ref.getModified());
-			if (updated == 0) {
+			while (true) {
+				var updated = refRepository.pushAsyncMetadata(
+					existing == null ? null : cursor(existing.getMetadata()),
+					ref.getUrl(),
+					ref.getOrigin(),
+					ref.getTitle(),
+					ref.getComment(),
+					ref.getTags(),
+					ref.getSources(),
+					ref.getAlternateUrls(),
+					ref.getPlugins(),
+					ref.getMetadata(),
+					ref.getPublished(),
+					ref.getModified());
+				if (updated > 0) return;
+				if (existing != null) {
+					var fresh = metadataConflict(existing, null);
+					if (fresh != null) {
+						if (conflicts++ >= props.getIngestMaxRetry()) throw new ModifiedException("Ref");
+						existing = fresh;
+						metadata.accept(existing);
+						continue;
+					}
+				}
 				refRepository.save(ref);
+				return;
 			}
 		} catch (DataIntegrityViolationException | PersistenceException | JpaSystemException e) {
 			if (e instanceof EntityExistsException) throw new AlreadyExistsException();

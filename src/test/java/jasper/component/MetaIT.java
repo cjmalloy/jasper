@@ -390,7 +390,7 @@ public class MetaIT {
 
 		meta.regen("", ref);
 
-		assertThat(ref.getMetadata().getModified()).isEqualTo("2026-01-01T00:00:00Z");
+		assertThat(ref.getMetadata().getModified()).isNotEqualTo("2026-01-01T00:00:00Z");
 		assertThat(ref.getMetadata().getNewResponse()).isEqualTo("2026-01-02T00:00:00Z");
 		assertThat(ref.getMetadata().getNewReaction()).isEqualTo("2026-01-03T00:00:00Z");
 	}
@@ -573,7 +573,7 @@ public class MetaIT {
 		assertThat(saved.getMetadata().isCascade()).isTrue();
 		assertThat(saved.getMetadata().isRegen()).isFalse();
 		assertThat(saved.getMetadata().isObsolete()).isFalse();
-		assertThat(saved.getMetadata().getModified()).isEqualTo("2026-01-02T00:00:00Z");
+		assertThat(saved.getMetadata().getModified()).isNotEqualTo("2026-01-02T00:00:00Z");
 		assertThat(saved.getMetadata().getExpandedTags()).containsExactly("+user/tester", "+user");
 		verify(mockMessages).updateMetadata(argThat(r -> r.getUrl().equals(URL + "child") && r.getOrigin().equals("@sub")));
 
@@ -854,7 +854,7 @@ public class MetaIT {
 
 		meta.update("", ref, existing);
 
-		assertThat(ref.getMetadata().getModified()).isEqualTo("2026-01-01T00:00:00Z");
+		assertThat(ref.getMetadata().getModified()).isNotEqualTo("2026-01-01T00:00:00Z");
 		assertThat(ref.getMetadata().getExpandedTags()).containsExactly("new/child", "new");
 		assertThat(ref.getMetadata().getResponses()).containsExactly(URL + "response");
 		assertThat(ref.getMetadata().getInternalResponses()).containsExactly(URL + "internal");
