@@ -3,6 +3,7 @@ package jasper.component;
 import io.micrometer.core.annotation.Timed;
 import jakarta.persistence.EntityManager;
 import jasper.domain.Metadata;
+import jasper.domain.MetadataPatch;
 import jasper.domain.Ref;
 import jasper.repository.RefRepository;
 import jasper.repository.RefRepositoryCustom;
@@ -16,7 +17,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 
 import static jasper.domain.Metadata.timestamp;
@@ -349,44 +349,27 @@ public class Meta {
 			.toList();
 		if (!sources.isEmpty()) for (var source : refRepository.findAll(isUrls(sources).and(isNotObsolete()).and(isUnderOrigin(rootOrigin)))) {
 			detach(source);
-			var metadata = source.getMetadata();
-			if (metadata == null) {
-				logger.debug("Ref missing metadata: {}", ref.getUrl());
-				metadata = Metadata
-					.builder()
-					.responses(new ArrayList<>())
-					.internalResponses(new ArrayList<>())
-					.plugins(new HashMap<>())
-					.remotePlugins(new HashMap<>())
-					.build();
-			}
-			metadata.setNewResponse(newResponse(rootOrigin, source, metadata.getNewResponse()));
-			if (ref.hasTag("internal")) {
-				metadata.addInternalResponse(ref.getUrl());
-			} else {
-				metadata.addResponse(ref.getUrl());
+			if (source.getMetadata() == null) logger.debug("{} Ref missing metadata: {}", rootOrigin, source.getUrl());
+			var patch = new MetadataPatch()
+				.addResponse(ref.getUrl(), ref.hasTag("internal"));
+			if (source.getMetadata() == null || source.getMetadata().getNewResponse() == null || source.getMetadata().getNewResponse().isBlank()) {
+				patch.newResponseDefault(newResponse(rootOrigin, source, null));
 			}
 			if (existing != null) {
-				metadata.removePlugins(existing.getExpandedTags().stream()
+				patch.removePlugins(existing.getExpandedTags().stream()
 						.filter(tag -> matchesTemplate("plugin", tag))
 						.toList(),
 					rootUserUrl(rootOrigin, existing.getUrl(), existing.getOrigin()),
 					existing.getOrigin().equals(source.getOrigin()));
 			}
-			metadata.addPlugins(ref.getExpandedTags().stream()
+			patch.addPlugins(ref.getExpandedTags().stream()
 				.filter(tag -> matchesTemplate("plugin", tag))
 				.toList(),
 				rootUserUrl(rootOrigin, ref.getUrl(), ref.getOrigin()),
 				ref.getOrigin().equals(source.getOrigin()));
-			metadata.setNewReaction(timestamp);
-			if (newResponse) metadata.setNewResponse(timestamp);
-			source.setMetadata(metadata);
-			try {
-				refRepository.updateMetadata(source.getUrl(), source.getOrigin(), metadata);
-				messages.updateMetadata(source);
-			} catch (DataAccessException e) {
-logger.error("{} Error updating source metadata for ({}) {}", rootOrigin, ref.getOrigin(), ref.getUrl(), e);
-			}
+			patch.newReaction(timestamp);
+			if (newResponse) patch.newResponse(timestamp);
+			patchMetadata(rootOrigin, source, patch);
 		}
 
 		if (existing != null && existing.getSources() != null) {
@@ -417,20 +400,24 @@ logger.error("{} Error updating source metadata for ({}) {}", rootOrigin, ref.ge
 	}
 
 	private void removeSource(String rootOrigin, String url, Ref source, Ref existing) {
-		var metadata = source.getMetadata();
-		if (metadata == null) return;
+		if (source.getMetadata() == null) return;
 		detach(source);
-		metadata.remove(url);
+		var patch = new MetadataPatch().removeResponse(url);
 		if (existing != null) {
-			metadata.removePlugins(existing.getExpandedTags().stream()
+			patch.removePlugins(existing.getExpandedTags().stream()
 					.filter(tag -> matchesTemplate("plugin", tag))
 					.toList(),
 				rootUserUrl(rootOrigin, url, existing.getOrigin()),
 				existing.getOrigin().equals(source.getOrigin()));
 		}
-		source.setMetadata(metadata);
+		patchMetadata(rootOrigin, source, patch);
+	}
+
+	private void patchMetadata(String rootOrigin, Ref source, MetadataPatch patch) {
 		try {
-			refRepository.updateMetadata(source.getUrl(), source.getOrigin(), metadata);
+			var metadata = refRepositoryCustom.patchMetadata(source.getUrl(), source.getOrigin(), patch);
+			if (metadata == null) return;
+			source.setMetadata(metadata);
 			messages.updateMetadata(source);
 		} catch (DataAccessException e) {
 			logger.error("{} Error updating source metadata for {} {}",

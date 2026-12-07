@@ -1020,7 +1020,7 @@ public class MetaIT {
 		meta.sources("", userUrl("", "internal", "+user/tester"), existing);
 
 		var parent = refRepository.findOneByUrlAndOrigin(URL, "").orElseThrow();
-		assertThat(parent.getMetadata().getUserUrls().get("+plugin/user/run")).isNullOrEmpty();
+		assertThat(parent.getMetadata().getUserUrls()).isNullOrEmpty();
 	}
 
 	Ref saveSourceInOrigin(String url, String origin) {

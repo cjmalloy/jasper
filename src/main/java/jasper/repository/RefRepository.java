@@ -304,8 +304,7 @@ public interface RefRepository extends JpaRepository<Ref, RefId>, JpaSpecificati
 	int regenTag(String origin, String tag);
 
 	// Latest wins: metadata is server-generated and recomputed by cascade/regen.
-	// Concurrent delta writes (addResponse/removePlugins on a stale copy) can lose
-	// an update; the next cascade/regen recompute fixes it.
+	// Use RefRepositoryCustom.patchMetadata for response and count deltas.
 	@Modifying
 	@Transactional
 	@Query("""

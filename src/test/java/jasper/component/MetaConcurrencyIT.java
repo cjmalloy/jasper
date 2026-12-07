@@ -18,6 +18,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -166,6 +168,41 @@ public class MetaConcurrencyIT {
 		assertThat(edited.get()).isNotNull();
 		assertEdited(edited.get(), "");
 		assertThat(find(edited.get(), "").getMetadata().getResponses()).containsExactly(URL + "child");
+	}
+
+	@Test
+	void testConcurrentResponsesKeepAllCounts() throws Exception {
+		saveSource(URL + "a");
+		var children = new ArrayList<Ref>();
+		for (var i = 0; i < 20; i++) {
+			var child = new Ref();
+			child.setUrl(URL + "child" + i);
+			child.setSources(List.of(URL + "a"));
+			child.setTags(List.of("+user/tester", "plugin/comment"));
+			child.setMetadata(Metadata.builder().build());
+			children.add(refRepository.save(child));
+		}
+
+		var start = new CountDownLatch(1);
+		try (var executor = Executors.newFixedThreadPool(children.size())) {
+			var futures = children.stream()
+				.map(child -> CompletableFuture.runAsync(() -> {
+					try {
+						start.await();
+					} catch (InterruptedException e) {
+						throw new RuntimeException(e);
+					}
+					meta.sources("", child, null);
+				}, executor))
+				.toArray(CompletableFuture[]::new);
+			start.countDown();
+			CompletableFuture.allOf(futures).get(30, SECONDS);
+		}
+
+		var metadata = find(URL + "a", "").getMetadata();
+		assertThat(metadata.getResponses()).containsExactlyInAnyOrderElementsOf(children.stream().map(Ref::getUrl).toList());
+		assertThat(metadata.getPlugins()).containsEntry("plugin/comment", 20L);
+		assertThat(metadata.getRemotePlugins()).containsEntry("plugin/comment", 20L);
 	}
 
 	@Test
