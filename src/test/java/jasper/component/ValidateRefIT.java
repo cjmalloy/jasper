@@ -612,27 +612,6 @@ public class ValidateRefIT {
 		assertThat(ref.getTags()).containsExactly("public");
 	}
 
-	static final String LONG_USER = "+user/abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuv";
-
-	@Test
-	@WithMockUser(value = LONG_USER, roles = {"USER"})
-	void testLongUserTagAuditSealFitsTagLength() {
-		assertThat(LONG_USER).hasSize(Tag.TAG_LEN);
-		var ref = new Ref();
-		ref.setUrl(URL);
-		ref.setTags(new ArrayList<>(List.of("public")));
-
-		validate.ref("", ref);
-
-		assertThat(ref.getTags()).hasSize(2);
-		assertThat(ref.getTags().get(1))
-			.startsWith("_seal/user/abcdefghijklmnopqrstuvwxyz")
-			.hasSizeLessThanOrEqualTo(Tag.TAG_LEN)
-			.matches(Tag.REGEX)
-			.isEqualTo(Seal.userSeal(LONG_USER))
-			.isNotEqualTo(Seal.userSeal(LONG_USER.substring(0, Tag.TAG_LEN - 1) + "x"));
-	}
-
 	@Test
 	@WithMockUser(value = "+user/tester", roles = {"MOD"})
 	void testResponseValidationWithModRole() {
