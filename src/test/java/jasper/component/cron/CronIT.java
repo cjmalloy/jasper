@@ -2,6 +2,7 @@ package jasper.component.cron;
 
 import jasper.IntegrationTest;
 import jasper.component.Ingest;
+import jasper.component.Meta;
 import jasper.domain.Ref;
 import jasper.repository.RefRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,6 +27,9 @@ public class CronIT {
 
 	@Autowired
 	Ingest ingest;
+
+	@Autowired
+	Meta meta;
 
 	@Autowired
 	RefRepository refRepository;
@@ -53,6 +57,54 @@ public class CronIT {
 		cron.runSchedule(URL, "");
 
 		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").orElseThrow().hasPluginResponse("+plugin/user/run")).isFalse();
+		assertThat(ran.get(10, SECONDS).getUrl()).isEqualTo(URL);
+	}
+
+	@Test
+	void testCancelsSameOriginStuckRunWithoutRunning() throws Exception {
+		var runUrl = "https://www.example.com/run";
+		var run = new Ref();
+		run.setUrl(runUrl);
+		run.setOrigin("");
+		run.setSources(new ArrayList<>(List.of(URL)));
+		run.setTags(new ArrayList<>(List.of("+plugin/user/run")));
+		meta.response("", run);
+		refRepository.save(run);
+		var feed = refRepository.findOneByUrlAndOrigin(URL, "").orElseThrow();
+		feed.getMetadata().addPlugins(List.of("+plugin/user/run"), null, true);
+		refRepository.updateMetadata(URL, "", feed.getMetadata());
+
+		cron.runSchedule(URL, "");
+
+		var deadline = System.nanoTime() + SECONDS.toNanos(10);
+		while (System.nanoTime() < deadline &&
+			(refRepository.findOneByUrlAndOrigin(runUrl, "").orElseThrow().hasTag("+plugin/user/run") ||
+				refRepository.findOneByUrlAndOrigin(URL, "").orElseThrow().hasPluginResponse("+plugin/user/run"))) {
+			Thread.sleep(20);
+		}
+		assertThat(refRepository.findOneByUrlAndOrigin(runUrl, "").orElseThrow().hasTag("+plugin/user/run")).isFalse();
+		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").orElseThrow().hasPluginResponse("+plugin/user/run")).isFalse();
+		assertThat(ran).isNotDone();
+	}
+
+	@Test
+	void testRegeneratesStaleRunMetadataWhenOnlySubOriginHasRunResponse() throws Exception {
+		var runUrl = "https://www.example.com/remote-run";
+		var remoteRun = new Ref();
+		remoteRun.setUrl(runUrl);
+		remoteRun.setOrigin("@sub");
+		remoteRun.setSources(new ArrayList<>(List.of(URL)));
+		remoteRun.setTags(new ArrayList<>(List.of("+plugin/user/run")));
+		meta.response("", remoteRun);
+		refRepository.save(remoteRun);
+		var feed = refRepository.findOneByUrlAndOrigin(URL, "").orElseThrow();
+		feed.getMetadata().addPlugins(List.of("+plugin/user/run"), null, true);
+		refRepository.updateMetadata(URL, "", feed.getMetadata());
+
+		cron.runSchedule(URL, "");
+
+		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").orElseThrow().hasPluginResponse("+plugin/user/run")).isFalse();
+		assertThat(refRepository.findOneByUrlAndOrigin(runUrl, "@sub").orElseThrow().hasTag("+plugin/user/run")).isTrue();
 		assertThat(ran.get(10, SECONDS).getUrl()).isEqualTo(URL);
 	}
 }
