@@ -41,44 +41,9 @@ public interface RefRepository extends JpaRepository<Ref, RefId>, JpaSpecificati
 		WHERE
 			url = :url AND
 			origin = :origin AND
-			modified = :cursor AND
-			COALESCE(jsonb_object_field_text(metadata, 'modified'), :metadataCursor) = :metadataCursor""")
+			modified = :cursor""")
 	int optimisticUpdate(
 		Instant cursor,
-		String metadataCursor,
-		String url,
-		String origin,
-		String title,
-		String comment,
-		List<String> tags,
-		List<String> sources,
-		List<String> alternateUrls,
-		ObjectNode plugins,
-		Metadata metadata,
-		Instant published,
-		Instant modified);
-
-	/**
-	 * Silent writes keep the given modified date, so only the metadata is checked.
-	 */
-	@Modifying
-	@Query("""
-		UPDATE Ref SET
-			title = :title,
-			comment = :comment,
-			tags = :tags,
-			sources = :sources,
-			alternateUrls = :alternateUrls,
-			plugins = :plugins,
-			metadata = :metadata,
-			published = :published,
-			modified = :modified
-		WHERE
-			url = :url AND
-			origin = :origin AND
-			COALESCE(jsonb_object_field_text(metadata, 'modified'), :metadataCursor) = :metadataCursor""")
-	int silentUpdate(
-		String metadataCursor,
 		String url,
 		String origin,
 		String title,
@@ -106,10 +71,8 @@ public interface RefRepository extends JpaRepository<Ref, RefId>, JpaSpecificati
 			modified = :modified
 		WHERE
 			url = :url AND
-			origin = :origin AND
-			(:metadataCursor IS NULL OR COALESCE(jsonb_object_field_text(metadata, 'modified'), :metadataCursor) = :metadataCursor)""")
+			origin = :origin""")
 	int pushAsyncMetadata(
-		String metadataCursor,
 		String url,
 		String origin,
 		String title,

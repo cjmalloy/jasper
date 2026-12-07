@@ -2,7 +2,6 @@ package jasper.component.cron;
 
 import jakarta.annotation.PostConstruct;
 import jasper.component.ConfigCache;
-import jasper.component.Meta;
 import jasper.component.ScriptExecutorFactory;
 import jasper.component.Tagger;
 import jasper.component.channel.Watch;
@@ -51,9 +50,6 @@ public class Cron {
 
 	@Autowired
 	Watch watch;
-
-	@Autowired
-	Meta meta;
 
 	Map<String, ScheduledFuture<?>> tasks = new ConcurrentHashMap<>();
 	Map<String, CompletableFuture<?>> refs = new ConcurrentHashMap<>();
@@ -212,7 +208,7 @@ public class Cron {
 		return origin + ":" + url;
 	}
 
-	void runSchedule(String url, String origin) {
+	private void runSchedule(String url, String origin) {
 		var ref = refRepository.findOneByUrlAndOrigin(url, origin).orElse(null);
 		if (ref == null) {
 			var key = origin + ":" + url;
@@ -224,20 +220,12 @@ public class Cron {
 			return;
 		}
 		if (ref.hasPluginResponse("+plugin/user/run")) {
-			if (refRepository.findAllResponseIdsWithTag(url, origin, "+plugin/user/run").stream().anyMatch(id -> id.getOrigin().equals(origin))) {
-				// Remove tag in case script had failed
-				logger.warn("{} Cancelled possibly stuck run {}:", origin, url);
-				tagger.removeAllResponses(url, origin, "+plugin/user/run");
-				tagger.attachLogs(url, origin, "Cancelled possibly stuck run");
-				// Skip scheduled run since we are running manually
-				return;
-			}
-			// Concurrent metadata writes lost the decrement, so no run response is left to remove
-			logger.warn("{} Regenerating stale run metadata {}", origin, url);
-			meta.updateMetadata(origin, ref, r -> {
-				meta.regen(origin, r);
-				return true;
-			});
+			// Remove tag in case script had failed
+			logger.warn("{} Cancelled possibly stuck run {}:", origin, url);
+			tagger.removeAllResponses(url, origin, "+plugin/user/run");
+			tagger.attachLogs(url, origin, "Cancelled possibly stuck run");
+			// Skip scheduled run since we are running manually
+			return;
 		}
 		var ran = new HashSet<CronRunner>();
 		tags.forEach((tag, v) -> {

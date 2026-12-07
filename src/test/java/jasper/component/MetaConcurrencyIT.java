@@ -44,9 +44,6 @@ public class MetaConcurrencyIT {
 	Cascade cascade;
 
 	@Autowired
-	Ingest ingest;
-
-	@Autowired
 	RefRepository refRepository;
 
 	@Autowired
@@ -54,8 +51,6 @@ public class MetaConcurrencyIT {
 
 	Messages messages;
 	Messages mockMessages;
-	Rng rng;
-	Rng mockRng;
 
 	static final String URL = "https://www.example.com/";
 	static final Instant EDITED = Instant.parse("2030-01-01T00:00:00Z");
@@ -66,17 +61,12 @@ public class MetaConcurrencyIT {
 		Meta target = getTargetObject(meta);
 		messages = (Messages) getField(target, "messages");
 		setField(target, "messages", mockMessages = mock(Messages.class));
-		Ingest ingestTarget = getTargetObject(ingest);
-		rng = (Rng) getField(ingestTarget, "rng");
-		setField(ingestTarget, "rng", mockRng = mock(Rng.class));
 	}
 
 	@AfterEach
 	void cleanup() {
 		Meta target = getTargetObject(meta);
 		setField(target, "messages", messages);
-		Ingest ingestTarget = getTargetObject(ingest);
-		setField(ingestTarget, "rng", rng);
 		refRepository.deleteAll();
 	}
 
@@ -293,13 +283,6 @@ public class MetaConcurrencyIT {
 		assertThat(find(cascaded.getFirst(), "").getMetadata().getResponses()).containsExactly(URL + "child");
 	}
 
-	void assertKeptResponse(String url) {
-		var saved = find(url, "");
-		assertThat(saved.getTitle()).isEqualTo("Edited");
-		assertThat(saved.getMetadata().getResponses()).containsExactly(URL + "child");
-		assertThat(saved.getMetadata().getPlugins()).containsEntry("plugin/comment", 1L);
-	}
-
 	@Test
 	void testMetadataDeltaKeepsConcurrentResponse() {
 		saveSource(URL + "a");
@@ -313,37 +296,5 @@ public class MetaConcurrencyIT {
 
 		assertThat(find(URL + "a", "").getMetadata().getResponses()).containsExactlyInAnyOrder(URL + "child", URL + "other");
 		assertThat(find(URL + "a", "").getMetadata().getPlugins()).containsEntry("plugin/comment", 1L);
-	}
-
-	@Test
-	void testUpdateKeepsConcurrentResponse() {
-		saveSource(URL + "a");
-		var ref = find(URL + "a", "");
-		ref.setTitle("Edited");
-		var responded = new AtomicBoolean();
-		// Respond after the Ref was read but before it is written
-		doAnswer(invocation -> {
-			if (!responded.getAndSet(true)) meta.sources("", saveChild(URL + "a"), null);
-			return null;
-		}).when(mockRng).update(any(), any(), any());
-
-		ingest.update("", ref);
-
-		assertThat(responded).isTrue();
-		assertKeptResponse(URL + "a");
-	}
-
-	@Test
-	void testSilentKeepsConcurrentResponse() {
-		saveSource(URL + "a");
-		var existing = find(URL + "a", "");
-		var ref = find(URL + "a", "");
-		ref.setTitle("Edited");
-		meta.sources("", saveChild(URL + "a"), null);
-
-		ingest.silentUpdate(ref, existing, e -> meta.update("", ref, e));
-
-		assertKeptResponse(URL + "a");
-		assertThat(find(URL + "a", "").getModified()).isEqualTo(existing.getModified());
 	}
 }
