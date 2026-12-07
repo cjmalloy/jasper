@@ -841,6 +841,18 @@ public class IngestIT {
 	}
 
 	@Test
+	void testCreateRefWithLongTag() {
+		var tag = "_seal/user/" + "a".repeat(100);
+		var ref = new Ref();
+		ref.setUrl(URL);
+		ref.setTags(new ArrayList<>(List.of(tag)));
+
+		ingest.create("", ref);
+
+		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").get().getTags()).contains(tag);
+	}
+
+	@Test
 	void testPushWithoutValidationAddsSystemSeal() {
 		var ref = new Ref();
 		ref.setUrl(URL);

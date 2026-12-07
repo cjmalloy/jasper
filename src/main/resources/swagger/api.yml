@@ -2973,6 +2973,16 @@ components:
       description: Tag
       example: 'tag'
       maxLength: 65
+    tag-unbounded:
+      type: string
+      pattern: '^[_+]?[a-z0-9]+(?:[./][a-z0-9]+)*$'
+      description: Tag
+      example: 'tag'
+    qtag-unbounded:
+      type: string
+      pattern: '^[_+]?[a-z0-9]+(?:[./][a-z0-9]+)*(?:@|(?:@[a-z0-9]+(?:[.][a-z0-9]+)*)?)$'
+      description: Optionally Qualified Tag
+      example: 'tag@origin'
     qtag:
       type: string
       pattern: '^[_+]?[a-z0-9]+(?:[./][a-z0-9]+)*(?:@|(?:@[a-z0-9]+(?:[.][a-z0-9]+)*)?)$'
@@ -3067,7 +3077,7 @@ components:
         tags:
           type: array
           items:
-            $ref: '#/components/schemas/tag'
+            $ref: '#/components/schemas/tag-unbounded'
         sources:
           type: array
           items:
@@ -3246,19 +3256,19 @@ components:
         readAccess:
           type: array
           items:
-            $ref: '#/components/schemas/qtag'
+            $ref: '#/components/schemas/qtag-unbounded'
         writeAccess:
           type: array
           items:
-            $ref: '#/components/schemas/qtag'
+            $ref: '#/components/schemas/qtag-unbounded'
         tagReadAccess:
           type: array
           items:
-            $ref: '#/components/schemas/qtag'
+            $ref: '#/components/schemas/qtag-unbounded'
         tagWriteAccess:
           type: array
           items:
-            $ref: '#/components/schemas/qtag'
+            $ref: '#/components/schemas/qtag-unbounded'
         modified:
           type: string
           format: date-time
