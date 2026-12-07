@@ -32,6 +32,7 @@ import java.util.Objects;
 
 import static jasper.component.Meta.expandTags;
 import static jasper.config.JacksonConfiguration.om;
+import static jasper.domain.proj.Tag.TAG_LIST_LEN;
 import static jasper.domain.proj.Tag.matchesTag;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 
@@ -64,7 +65,7 @@ public class Ref implements HasTags {
 	private String comment;
 
 	@JdbcTypeCode(SqlTypes.JSON)
-	private List<@NotBlank @Pattern(regexp = Tag.REGEX) String> tags;
+	private List<@NotBlank @Length(max = TAG_LIST_LEN) @Pattern(regexp = Tag.REGEX) String> tags;
 
 	@JdbcTypeCode(SqlTypes.JSON)
 	private List<@NotBlank @Length(max = URL_LEN) @Pattern(regexp = REGEX) String> sources;

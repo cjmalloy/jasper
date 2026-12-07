@@ -853,6 +853,15 @@ public class IngestIT {
 	}
 
 	@Test
+	void testCreateRefWithTooLongTag() {
+		var ref = new Ref();
+		ref.setUrl(URL);
+		ref.setTags(new ArrayList<>(List.of("_seal/user/" + "a".repeat(118))));
+
+		assertThatThrownBy(() -> ingest.create("", ref));
+	}
+
+	@Test
 	void testPushWithoutValidationAddsSystemSeal() {
 		var ref = new Ref();
 		ref.setUrl(URL);

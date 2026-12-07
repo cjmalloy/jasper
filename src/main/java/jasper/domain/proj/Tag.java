@@ -9,6 +9,7 @@ public interface Tag extends Cursor {
 	String QTAG_REGEX = REGEX + "(?:@|" + HasOrigin.REGEX + ")";
 	String ADD_REMOVE_REGEX = "[-]?" + REGEX;
 	int TAG_LEN = 64;
+	int TAG_LIST_LEN = TAG_LEN * 2;
 	int QTAG_LEN = TAG_LEN + ORIGIN_LEN + 1;
 
 	String getTag();
