@@ -51,11 +51,9 @@ public class Backfill {
 			if (ref == null) return;
 			logger.trace("{} Backfilling ref ({}) {}: {}",
 				origin, ref.getOrigin(), ref.getTitle(), ref.getUrl());
+			meta.regen(origin, ref);
 			try {
-				if (!meta.updateMetadata(origin, ref, r -> {
-					meta.regen(origin, r);
-					return true;
-				})) return;
+				refRepository.updateMetadata(ref.getUrl(), ref.getOrigin(), ref.getMetadata());
 			} catch (Exception e) {
 				logger.error("{} Error backfilling: {}", origin, ref.getUrl(), e);
 				return;

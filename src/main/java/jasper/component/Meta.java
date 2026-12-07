@@ -18,10 +18,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.function.Predicate;
 
-import static jasper.domain.Metadata.cursor;
-import static jasper.domain.Metadata.next;
 import static jasper.domain.Metadata.timestamp;
 import static jasper.domain.proj.Tag.matchesTemplate;
 import static jasper.domain.proj.Tag.qualifiedUserUrl;
@@ -46,10 +43,6 @@ public class Meta {
 	 */
 	public static final int SYNC_SOURCES = 2;
 	private static final Duration NEW_TOLERANCE = Duration.ofSeconds(5);
-	/**
-	 * Metadata conflicts retried before marking the Ref for backfill.
-	 */
-	private static final int METADATA_RETRY = 10;
 
 	@Autowired
 	RefRepository refRepository;
@@ -107,7 +100,6 @@ public class Meta {
 		}
 		if (ref == null) return;
 		ref.setMetadata(existing.getMetadata().toBuilder()
-			.modified(next(existing.getMetadata().getModified()))
 			.expandedTags(expandTags(ref.getTags()))
 			.newResponse(newResponse(rootOrigin, existing, existing.getMetadata().getNewResponse()))
 			.newReaction(newReaction(rootOrigin, existing, existing.getMetadata().getNewReaction()))
@@ -153,12 +145,16 @@ public class Meta {
 			.distinct()
 			.toList();
 		if (!sources.isEmpty()) for (var source : refRepository.findAll(isUrls(sources).and(isNotObsolete()).and(isUnderOrigin(rootOrigin)))) {
-			updateMetadata(rootOrigin, source, s -> {
-				if (s.getMetadata() == null) return false;
-				s.getMetadata().setNewResponse(newResponse(rootOrigin, s, s.getMetadata().getNewResponse()));
-				s.getMetadata().setNewReaction(timestamp);
-				return true;
-			});
+			if (source.getMetadata() == null) continue;
+			detach(source);
+			source.getMetadata().setNewResponse(newResponse(rootOrigin, source, source.getMetadata().getNewResponse()));
+			source.getMetadata().setNewReaction(timestamp);
+			try {
+				refRepository.updateMetadata(source.getUrl(), source.getOrigin(), source.getMetadata());
+				messages.updateMetadata(source);
+			} catch (DataAccessException e) {
+				logger.error("{} Error updating source metadata for ({}) {}", rootOrigin, ref.getOrigin(), ref.getUrl(), e);
+			}
 		}
 		if (ref.getSources() != null && ref.getSources().size() > SYNC_SOURCES) {
 			ref.getMetadata().setCascade(true);
@@ -185,7 +181,7 @@ public class Meta {
 	public void regen(String rootOrigin, Ref ref) {
 		var original = ref.getMetadata();
 		ref(rootOrigin, ref);
-		ref.getMetadata().setModified(next(original == null ? null : original.getModified()));
+		ref.getMetadata().setModified(original == null ? now().toString() : original.getModified());
 		ref.getMetadata().setNewResponse(newResponse(rootOrigin, ref, original == null ? null : original.getNewResponse()));
 		ref.getMetadata().setNewReaction(newReaction(rootOrigin, ref, original == null ? null : original.getNewReaction()));
 		keepOtherOriginUserUrls(rootOrigin, original, ref.getMetadata());
@@ -206,15 +202,10 @@ public class Meta {
 	}
 
 	public void cascadeSource(String rootOrigin, Ref ref, Ref source) {
-		updateMetadata(rootOrigin, source, s -> {
-			recomputeSource(rootOrigin, ref, s);
-			return true;
-		});
-	}
-
-	private void recomputeSource(String rootOrigin, Ref ref, Ref source) {
+		detach(source);
 		var original = source.getMetadata();
 		ref(rootOrigin, source);
+		source.getMetadata().setModified(original == null ? now().toString() : original.getModified());
 		source.getMetadata().setNewResponse(newResponse(rootOrigin, source, original == null ? null : original.getNewResponse()));
 		source.getMetadata().setNewReaction(newReaction(rootOrigin, source, original == null ? null : original.getNewReaction()));
 		if (original != null) {
@@ -227,37 +218,11 @@ public class Meta {
 			source.getMetadata().setNewReaction(latest(source.getMetadata().getNewReaction(), ref.getModified()));
 			if (!userUrl(ref.getUrl()) && isNew(ref)) source.getMetadata().setNewResponse(latest(source.getMetadata().getNewResponse(), ref.getCreated()));
 		}
-	}
-
-	/**
-	 * Optimistic metadata write. On a conflict the update is applied again to a fresh copy,
-	 * after {@link #METADATA_RETRY} conflicts the Ref is marked for backfill instead.
-	 * @param update mutates the metadata of the Ref, returns false to skip writing
-	 * @return true if the metadata was written
-	 */
-	public boolean updateMetadata(String rootOrigin, Ref ref, Predicate<Ref> update) {
-		for (var i = 0; ; i++) {
-			detach(ref);
-			var cursor = cursor(ref.getMetadata());
-			if (!update.test(ref)) return false;
-			ref.getMetadata().setModified(next(cursor));
-			try {
-				if (refRepository.updateMetadata(ref.getUrl(), ref.getOrigin(), cursor, ref.getMetadata()) > 0) {
-					messages.updateMetadata(ref);
-					return true;
-				}
-			} catch (DataAccessException e) {
-				logger.error("{} Error updating metadata for ({}) {}", rootOrigin, ref.getOrigin(), ref.getUrl(), e);
-				return false;
-			}
-			if (i >= METADATA_RETRY) {
-				logger.warn("{} Metadata conflict, marking for backfill ({}) {}", rootOrigin, ref.getOrigin(), ref.getUrl());
-				refRepository.markRegen(ref.getUrl(), ref.getOrigin(), Metadata.builder().modified(next(null)).regen(true).build());
-				return false;
-			}
-			var fresh = refRepository.findOneByUrlAndOrigin(ref.getUrl(), ref.getOrigin());
-			if (fresh.isEmpty()) return false;
-			ref = fresh.get();
+		try {
+			refRepository.updateMetadata(source.getUrl(), source.getOrigin(), source.getMetadata());
+			messages.updateMetadata(source);
+		} catch (DataAccessException e) {
+			logger.error("Error updating source metadata for {} {}", ref.getOrigin(), ref.getUrl(), e);
 		}
 	}
 
@@ -324,14 +289,16 @@ public class Meta {
 				.max(comparingInt((Ref r) -> rank(rootOrigin, r)).thenComparing(Ref::getModified));
 			if (maybeLatest.isPresent()) {
 				// Deleting make a shadowed Ref visible
-				updateMetadata(rootOrigin, maybeLatest.get(), latest -> {
-					if (latest.getMetadata() != null && existing.getMetadata() != null) {
-						latest.getMetadata().setNewResponse(existing.getMetadata().getNewResponse());
-						latest.getMetadata().setNewReaction(existing.getMetadata().getNewReaction());
-					}
-					regen(rootOrigin, latest);
-					return true;
-				});
+				var latest = maybeLatest.get();
+				detach(latest);
+				if (latest.getMetadata() != null && existing.getMetadata() != null) {
+					latest.getMetadata().setModified(existing.getMetadata().getModified());
+					latest.getMetadata().setNewResponse(existing.getMetadata().getNewResponse());
+					latest.getMetadata().setNewReaction(existing.getMetadata().getNewReaction());
+				}
+				regen(rootOrigin, latest);
+				refRepository.updateMetadata(latest.getUrl(), latest.getOrigin(), latest.getMetadata());
+				messages.updateMetadata(latest);
 			} else {
 				try (var stream = refRepository.findRemovedSources(existing.getUrl(), rootOrigin)) {
 					stream.forEach(source -> removeSource(rootOrigin, existing.getUrl(), source, existing));
@@ -380,8 +347,9 @@ public class Meta {
 			.filter(s -> !s.equals(ref.getUrl()))
 			.distinct()
 			.toList();
-		if (!sources.isEmpty()) for (var source : refRepository.findAll(isUrls(sources).and(isNotObsolete()).and(isUnderOrigin(rootOrigin)))) updateMetadata(rootOrigin, source, s -> {
-			var metadata = s.getMetadata();
+		if (!sources.isEmpty()) for (var source : refRepository.findAll(isUrls(sources).and(isNotObsolete()).and(isUnderOrigin(rootOrigin)))) {
+			detach(source);
+			var metadata = source.getMetadata();
 			if (metadata == null) {
 				logger.debug("Ref missing metadata: {}", ref.getUrl());
 				metadata = Metadata
@@ -392,7 +360,7 @@ public class Meta {
 					.remotePlugins(new HashMap<>())
 					.build();
 			}
-			metadata.setNewResponse(newResponse(rootOrigin, s, metadata.getNewResponse()));
+			metadata.setNewResponse(newResponse(rootOrigin, source, metadata.getNewResponse()));
 			if (ref.hasTag("internal")) {
 				metadata.addInternalResponse(ref.getUrl());
 			} else {
@@ -403,18 +371,23 @@ public class Meta {
 						.filter(tag -> matchesTemplate("plugin", tag))
 						.toList(),
 					rootUserUrl(rootOrigin, existing.getUrl(), existing.getOrigin()),
-					existing.getOrigin().equals(s.getOrigin()));
+					existing.getOrigin().equals(source.getOrigin()));
 			}
 			metadata.addPlugins(ref.getExpandedTags().stream()
 				.filter(tag -> matchesTemplate("plugin", tag))
 				.toList(),
 				rootUserUrl(rootOrigin, ref.getUrl(), ref.getOrigin()),
-				ref.getOrigin().equals(s.getOrigin()));
+				ref.getOrigin().equals(source.getOrigin()));
 			metadata.setNewReaction(timestamp);
 			if (newResponse) metadata.setNewResponse(timestamp);
-			s.setMetadata(metadata);
-			return true;
-		});
+			source.setMetadata(metadata);
+			try {
+				refRepository.updateMetadata(source.getUrl(), source.getOrigin(), metadata);
+				messages.updateMetadata(source);
+			} catch (DataAccessException e) {
+logger.error("{} Error updating source metadata for ({}) {}", rootOrigin, ref.getOrigin(), ref.getUrl(), e);
+			}
+		}
 
 		if (existing != null && existing.getSources() != null) {
 			// Updating
@@ -444,18 +417,25 @@ public class Meta {
 	}
 
 	private void removeSource(String rootOrigin, String url, Ref source, Ref existing) {
-		updateMetadata(rootOrigin, source, s -> {
-			if (s.getMetadata() == null) return false;
-			s.getMetadata().remove(url);
-			if (existing != null) {
-				s.getMetadata().removePlugins(existing.getExpandedTags().stream()
-						.filter(tag -> matchesTemplate("plugin", tag))
-						.toList(),
-					rootUserUrl(rootOrigin, url, existing.getOrigin()),
-					existing.getOrigin().equals(s.getOrigin()));
-			}
-			return true;
-		});
+		var metadata = source.getMetadata();
+		if (metadata == null) return;
+		detach(source);
+		metadata.remove(url);
+		if (existing != null) {
+			metadata.removePlugins(existing.getExpandedTags().stream()
+					.filter(tag -> matchesTemplate("plugin", tag))
+					.toList(),
+				rootUserUrl(rootOrigin, url, existing.getOrigin()),
+				existing.getOrigin().equals(source.getOrigin()));
+		}
+		source.setMetadata(metadata);
+		try {
+			refRepository.updateMetadata(source.getUrl(), source.getOrigin(), metadata);
+			messages.updateMetadata(source);
+		} catch (DataAccessException e) {
+			logger.error("{} Error updating source metadata for {} {}",
+				rootOrigin, source.getOrigin(), source.getUrl(), e);
+		}
 	}
 
 	// Regen only rebuilds the user URLs of the root origin, tenants in other origins keep theirs

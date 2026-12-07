@@ -228,7 +228,7 @@ public class MetaConcurrencyIT {
 		var saved = find(URL + "child", "@sub");
 		assertThat(saved.getMetadata().isCascade()).isTrue();
 		assertThat(saved.getMetadata().isRegen()).isFalse();
-		assertThat(saved.getMetadata().getModified()).isNotEqualTo("2026-01-02T00:00:00Z");
+		assertThat(saved.getMetadata().getModified()).isEqualTo("2026-01-02T00:00:00Z");
 	}
 
 	@Test
@@ -281,20 +281,5 @@ public class MetaConcurrencyIT {
 		assertThat(failure.get()).isNull();
 		assertEdited(cascaded.getFirst(), "");
 		assertThat(find(cascaded.getFirst(), "").getMetadata().getResponses()).containsExactly(URL + "child");
-	}
-
-	@Test
-	void testMetadataDeltaKeepsConcurrentResponse() {
-		saveSource(URL + "a");
-		var stale = find(URL + "a", "");
-		meta.sources("", saveChild(URL + "a"), null);
-
-		meta.updateMetadata("", stale, r -> {
-			r.getMetadata().addResponse(URL + "other");
-			return true;
-		});
-
-		assertThat(find(URL + "a", "").getMetadata().getResponses()).containsExactlyInAnyOrder(URL + "child", URL + "other");
-		assertThat(find(URL + "a", "").getMetadata().getPlugins()).containsEntry("plugin/comment", 1L);
 	}
 }

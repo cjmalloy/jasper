@@ -219,9 +219,6 @@ jasper/
 **Replicated origins:**
 - Pulled origins only get silent plugin data writes, new Refs marked `ignored` so they don't count in the pull cursor, are never replicated until a pulled batch has a newer Ref (`Tagger.silentPlugin`); pulled Refs are also ingested as `ignored` and the whole batch is cleared in one update only after it is fully ingested, so a failed batch never moves the cursor; logs stamped `now` go to the origin owning the `+plugin/origin` Ref (`Tagger.attachLogs`). See "Logs and errors on replicated origins" in `README.md`.
 
-**Metadata writes:**
-- `metadata.modified` is an optimistic lock version: every metadata write must change it and be conditioned on the value read. Write through `Meta.updateMetadata(rootOrigin, ref, update)`, which retries on a fresh copy and marks the Ref for backfill after repeated conflicts; never write a stale copy unconditionally.
-
 ## Truncated PR comments
 
 PR comments shown in the task prompt are often cut off (e.g. ending in `...`). Never guess the rest and never ask the author to re-post. ALWAYS fetch the full text before acting:

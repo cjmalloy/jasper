@@ -197,9 +197,6 @@ class PatchRoundTripIT {
 		var actual = after.deepCopy();
 		actual.remove("modified");
 		actual.remove(field);
-		// Every metadata write bumps the metadata version
-		if (expected.get("metadata") instanceof ObjectNode m) m.remove("modified");
-		if (actual.get("metadata") instanceof ObjectNode m) m.remove("modified");
 		assertThat(actual).isEqualTo(expected);
 		return after;
 	}

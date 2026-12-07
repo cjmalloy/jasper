@@ -10,7 +10,6 @@ import lombok.Setter;
 import java.io.Serializable;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -155,25 +154,6 @@ public class Metadata implements Serializable {
 			modified = Instant.now().toString();
 			internalResponses.remove(url);
 		}
-	}
-
-	/**
-	 * Next metadata version, always different from the previous one so optimistic writes conflict.
-	 */
-	public static String next(String previous) {
-		var now = Instant.now();
-		try {
-			var prev = Instant.parse(previous);
-			if (!now.isAfter(prev)) return prev.plusNanos(1).toString();
-		} catch (NullPointerException | DateTimeParseException ignored) { }
-		return now.toString();
-	}
-
-	/**
-	 * Optimistic lock cursor for metadata writes. Rows without a stored version match any cursor.
-	 */
-	public static String cursor(Metadata metadata) {
-		return metadata == null || metadata.getModified() == null ? "" : metadata.getModified();
 	}
 
 	/**
