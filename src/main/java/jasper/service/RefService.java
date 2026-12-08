@@ -14,6 +14,7 @@ import jasper.errors.InvalidPatchException;
 import jasper.errors.MaxSourcesException;
 import jasper.errors.NotFoundException;
 import jasper.repository.RefRepository;
+import jasper.repository.RefRepositoryCustom;
 import jasper.repository.filter.RefFilter;
 import jasper.security.Auth;
 import jasper.service.dto.DtoMapper;
@@ -36,6 +37,7 @@ import java.util.LinkedHashSet;
 
 import static jasper.component.Meta.expandTags;
 import static jasper.repository.spec.OriginSpec.isOrigin;
+import static jasper.repository.spec.RefSpec.canUseFuzzy;
 import static jasper.repository.spec.RefSpec.isNotObsolete;
 import static jasper.repository.spec.RefSpec.isUrl;
 import static jasper.repository.spec.RefSpec.sort;
@@ -45,9 +47,13 @@ import static org.springframework.data.domain.PageRequest.ofSize;
 @Service
 public class RefService {
 	private static final Logger logger = LoggerFactory.getLogger(RefService.class);
+	static final int FUZZY_CANDIDATE_LIMIT = 3000;
 
 	@Autowired
 	RefRepository refRepository;
+
+	@Autowired
+	RefRepositoryCustom refRepositoryCustom;
 
 	@Autowired
 	Ingest ingest;
@@ -109,24 +115,36 @@ public class RefService {
 	@PreAuthorize("@auth.canReadQuery(#filter)")
 	@Timed(value = "jasper.service", extraTags = {"service", "ref"}, histogram = true)
 	public Page<RefDto> page(RefFilter filter, Pageable pageable) {
-		return refRepository
-			.findAll(
-				sort(
-					auth.refReadSpec()
-						.and(filter.spec(auth.isLoggedIn() ? auth.getUserTag().tag : null, auth.getOrigin(), configs.root().isFuzzySearch())),
-					auth.pageable(pageable)),
-				of(pageable.getPageNumber(), pageable.getPageSize()))
-			.map(mapper::domainToDto);
+		var user = auth.isLoggedIn() ? auth.getUserTag().tag : null;
+		var origin = auth.getOrigin();
+		var readSpec = auth.refReadSpec();
+		var fuzzyCandidate = configs.root().isFuzzySearch() && filter.isFuzzy() && canUseFuzzy(filter.getSearch());
+		var fuzzy = fuzzyCandidate
+			&& refRepositoryCustom.countAtMost(readSpec.and(filter.preSearchSpec(user, origin)), FUZZY_CANDIDATE_LIMIT) < FUZZY_CANDIDATE_LIMIT;
+		var authPageable = auth.pageable(pageable);
+		var pageRequest = of(pageable.getPageNumber(), pageable.getPageSize());
+		var page = refRepository.findAll(sort(readSpec.and(filter.spec(user, origin, fuzzy)), authPageable), pageRequest);
+		if (fuzzyCandidate && !fuzzy && pageable.getPageNumber() == 0 && page.isEmpty()) {
+			page = refRepository.findAll(sort(readSpec.and(filter.spec(user, origin, true)), authPageable), pageRequest);
+		}
+		return page.map(mapper::domainToDto);
 	}
 
 	@Transactional(readOnly = true)
 	@PreAuthorize("@auth.canReadQuery(#filter)")
 	@Timed(value = "jasper.service", extraTags = {"service", "ref"}, histogram = true)
 	public long count(RefFilter filter) {
-		return refRepository
-			.count(
-				auth.refReadSpec()
-					.and(filter.spec(auth.isLoggedIn() ? auth.getUserTag().tag : null, auth.getOrigin(), configs.root().isFuzzySearch())));
+		var user = auth.isLoggedIn() ? auth.getUserTag().tag : null;
+		var origin = auth.getOrigin();
+		var readSpec = auth.refReadSpec();
+		var fuzzyCandidate = configs.root().isFuzzySearch() && filter.isFuzzy() && canUseFuzzy(filter.getSearch());
+		var fuzzy = fuzzyCandidate
+			&& refRepositoryCustom.countAtMost(readSpec.and(filter.preSearchSpec(user, origin)), FUZZY_CANDIDATE_LIMIT) < FUZZY_CANDIDATE_LIMIT;
+		var total = refRepository.count(readSpec.and(filter.spec(user, origin, fuzzy)));
+		if (fuzzyCandidate && !fuzzy && total == 0) {
+			total = refRepository.count(readSpec.and(filter.spec(user, origin, true)));
+		}
+		return total;
 	}
 
 	@PreAuthorize("@auth.canWriteRef(#ref)")

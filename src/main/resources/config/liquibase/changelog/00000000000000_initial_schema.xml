@@ -621,4 +621,18 @@
 		]]></sql>
 	</changeSet>
 
+	<changeSet author="chris" id="00000000000007" dbms="postgresql">
+		<sql>
+			DROP INDEX IF EXISTS ref_comment_trgm_index;
+			DROP INDEX IF EXISTS ref_fulltext_index;
+			ALTER TABLE ref DROP COLUMN IF EXISTS textsearch_en;
+			ALTER TABLE ref
+				ADD COLUMN textsearch_en tsvector
+					GENERATED ALWAYS AS (setweight(to_tsvector('english', coalesce(title, '')), 'A') ||
+										 setweight(to_tsvector('english', left(coalesce(comment, ''), 15000)), 'B') ||
+										 setweight(to_tsvector('english', url), 'C')) STORED;
+			CREATE INDEX ref_fulltext_index ON ref USING GIN(textsearch_en);
+		</sql>
+	</changeSet>
+
 </databaseChangeLog>

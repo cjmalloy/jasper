@@ -99,7 +99,7 @@ public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
 		functionRegistry.registerPattern("jsonb_array_append", "(?1 || to_jsonb(CAST(?2 AS text)))", jsonb);
 		// pg_trgm word similarity match (?1 <% ?2 uses GIN gin_trgm_ops index) and ranking
 		functionRegistry.registerPattern("ts_match_vq", "(?1 @@ ?2)", bool);
-		functionRegistry.registerPattern("trgm_match", "(?1 <% ?2 OR ?2 ILIKE ?3)", bool);
+		functionRegistry.registerPattern("trgm_match", "(?1 <% ?2)", bool);
 		functionRegistry.registerPattern("trgm_rank", "COALESCE(word_similarity(?1, ?2), 0.0)", doubleType);
 		// PostGIS spatial functions (safe_geom(jsonb)), or the PL/pgSQL fallbacks without PostGIS
 		registerGeoFunction(functionRegistry, "geo_bbox", bool,

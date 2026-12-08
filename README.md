@@ -773,7 +773,7 @@ and each disabled index is dropped.
 | `responses`          | GIN index on responses metadata (PostgreSQL only), and an index for sorting and filtering by `metadata->responses`.                        | `true`        |
 | `internalResponses`  | GIN index on internal responses metadata (PostgreSQL only), and an index for sorting and filtering by `metadata->internalResponses`.       | `true`        |
 | `fulltext`           | Full text search index.                                                                                                                    | `true`        |
-| `fuzzy`              | Fuzzy and substring search indices: `pg_trgm` GIN on Ref title/comment/URL and Ext/User/Plugin/Template tag/name (PostgreSQL only).        | `true`        |
+| `fuzzy`              | Fuzzy and substring search indices: `pg_trgm` GIN on Ref title/URL and Ext/User/Plugin/Template tag/name (PostgreSQL only).                | `true`        |
 | `published`          | Index on the published date.                                                                                                               | `true`        |
 | `modified`           | Index on the modified date.                                                                                                                | `true`        |
 | `created`            | Index on the created date, used when sorting and filtering by `created`.                                                                   | `true`        |

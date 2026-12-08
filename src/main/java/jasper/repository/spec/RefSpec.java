@@ -35,32 +35,26 @@ public class RefSpec {
 		return WEBSEARCH_OPERATORS.matcher(search).find();
 	}
 
-	private static String likeContains(String search) {
-		return "%" + search.trim()
-			.replace("\\", "\\\\")
-			.replace("%", "\\%")
-			.replace("_", "\\_") + "%";
+	public static boolean canUseFuzzy(String search) {
+		return search != null && search.trim().length() >= 3 && !hasWebsearchOperators(search);
 	}
 
 	public static Specification<Ref> fulltextEn(String search, boolean rankedOrder, boolean fuzzy) {
 		return (root, query, cb) -> {
 			var searchQuery = cb.function("websearch_to_tsquery", Object.class, cb.literal(search));
 			var searchLiteral = cb.literal(search);
-			var searchPattern = cb.literal(likeContains(search));
 			var fulltextMatch = cb.isTrue(
 				cb.function("ts_match_vq", Boolean.class,
 					root.get(Ref_.textsearchEn),
 					searchQuery));
-			var useFuzzy = fuzzy && search.trim().length() >= 3 && !hasWebsearchOperators(search);
+			var useFuzzy = fuzzy && canUseFuzzy(search);
 			if (rankedOrder && query.getResultType() != Long.class && query.getResultType() != long.class) {
 				var tsRank = cb.function("ts_rank_cd", Double.class,
 					root.get(Ref_.textsearchEn),
 					searchQuery);
 				if (useFuzzy) {
 					var fuzzyRank = cb.sum(
-						cb.sum(
-							cb.prod(cb.literal(1.0), cb.function("trgm_rank", Double.class, searchLiteral, root.get(Ref_.title))),
-							cb.prod(cb.literal(0.4), cb.function("trgm_rank", Double.class, searchLiteral, root.get(Ref_.comment)))),
+						cb.prod(cb.literal(1.0), cb.function("trgm_rank", Double.class, searchLiteral, root.get(Ref_.title))),
 						cb.prod(cb.literal(0.2), cb.function("trgm_rank", Double.class, searchLiteral, root.get(Ref_.url))));
 					query.orderBy(cb.desc(cb.sum(tsRank, fuzzyRank)));
 				} else {
@@ -72,9 +66,8 @@ public class RefSpec {
 			}
 			return cb.or(
 				fulltextMatch,
-				cb.isTrue(cb.function("trgm_match", Boolean.class, searchLiteral, root.get(Ref_.title), searchPattern)),
-				cb.isTrue(cb.function("trgm_match", Boolean.class, searchLiteral, root.get(Ref_.comment), searchPattern)),
-				cb.isTrue(cb.function("trgm_match", Boolean.class, searchLiteral, root.get(Ref_.url), searchPattern))
+				cb.isTrue(cb.function("trgm_match", Boolean.class, searchLiteral, root.get(Ref_.title))),
+				cb.isTrue(cb.function("trgm_match", Boolean.class, searchLiteral, root.get(Ref_.url)))
 			);
 		};
 	}

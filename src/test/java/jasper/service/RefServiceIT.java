@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.github.fge.jsonpatch.JsonPatch;
 import jasper.IntegrationTest;
+import jasper.SqlCapture;
 import jasper.component.ConfigCache;
 import jasper.component.Ingest;
 import jasper.domain.Metadata;
@@ -29,8 +30,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -67,6 +70,12 @@ public class RefServiceIT {
 
 	@Autowired
 	TemplateRepository templateRepository;
+
+	@Autowired
+	JdbcTemplate jdbc;
+
+	@Autowired
+	TransactionTemplate transactionTemplate;
 
 	static final String URL = "https://www.example.com/";
 
@@ -945,15 +954,28 @@ public class RefServiceIT {
 		assertThat(page.getTotalElements()).isEqualTo(1);
 		assertThat(page.getContent().getFirst().getUrl()).isEqualTo(URL + "/pg-guide");
 
-		var commentPage = refService.page(
+		var urlPage = refService.page(
 			RefFilter.builder()
-				.search("trgm")
+				.search("pg-gui")
 				.rankedOrder(true)
 				.build(),
 			PageRequest.of(0, 10));
 
-		assertThat(commentPage.getTotalElements()).isEqualTo(1);
-		assertThat(commentPage.getContent().getFirst().getUrl()).isEqualTo(URL + "/other");
+		assertThat(urlPage.getTotalElements()).isEqualTo(1);
+		assertThat(urlPage.getContent().getFirst().getUrl()).isEqualTo(URL + "/pg-guide");
+
+		// Comments use full-text search only, not fuzzy/substring matching
+		assertThat(refService.count(RefFilter.builder().search("indexi").build())).isZero();
+
+		var commentFulltextPage = refService.page(
+			RefFilter.builder()
+				.search("indexing")
+				.rankedOrder(true)
+				.build(),
+			PageRequest.of(0, 10));
+
+		assertThat(commentFulltextPage.getTotalElements()).isEqualTo(1);
+		assertThat(commentFulltextPage.getContent().getFirst().getUrl()).isEqualTo(URL + "/other");
 	}
 
 	@Test
@@ -1022,7 +1044,7 @@ public class RefServiceIT {
 	}
 
 	@Test
-	void testGetPageRefSearchFuzzyInteriorSubstring() {
+	void testGetPageRefSearchFuzzyWordSimilarity() {
 		var ref1 = new Ref();
 		ref1.setUrl(URL + "/one");
 		ref1.setTitle("PostgreSQL");
@@ -1034,9 +1056,107 @@ public class RefServiceIT {
 		ref2.setTags(List.of("public"));
 		refRepository.save(ref2);
 
-		assertThat(refService.count(RefFilter.builder().search("gre").build())).isEqualTo(1);
-		assertThat(refService.count(RefFilter.builder().search("sql").build())).isEqualTo(1);
+		assertThat(refService.count(RefFilter.builder().search("postgr").build())).isEqualTo(1);
+		assertThat(refService.count(RefFilter.builder().search("gresql").build())).isEqualTo(1);
 		assertThat(refService.count(RefFilter.builder().search("e_q").build())).isZero();
+	}
+
+	@Test
+	void testGetPageRefSearchFuzzyCandidateGate() {
+		var isPostgres = Boolean.TRUE.equals(jdbc.execute((java.sql.Connection c) ->
+			c.getMetaData().getDatabaseProductName().toLowerCase().contains("postgresql")));
+		var base = Instant.now().minus(1, ChronoUnit.DAYS);
+		transactionTemplate.executeWithoutResult(status -> {
+			if (isPostgres) {
+				jdbc.update("""
+					INSERT INTO ref (url, origin, title, comment, tags, metadata, published, created, modified)
+					SELECT 'https://www.example.com/bulk/' || i, '', 'Bulk Item ' || i, '', '["public","broad"]'::jsonb,
+						'{"expandedTags":["public","broad"]}'::jsonb,
+						?::timestamp + (i || ' milliseconds')::interval,
+						?::timestamp + (i || ' milliseconds')::interval,
+						?::timestamp + (i || ' milliseconds')::interval
+					FROM generate_series(1, ?) AS s(i)""",
+					java.sql.Timestamp.from(base), java.sql.Timestamp.from(base), java.sql.Timestamp.from(base),
+					RefService.FUZZY_CANDIDATE_LIMIT);
+			} else {
+				var rows = new ArrayList<Object[]>(RefService.FUZZY_CANDIDATE_LIMIT);
+				for (int i = 1; i <= RefService.FUZZY_CANDIDATE_LIMIT; i++) {
+					var ts = base.plusMillis(i).toString();
+					rows.add(new Object[]{
+						"https://www.example.com/bulk/" + i, "", "Bulk Item " + i, "",
+						"[\"public\",\"broad\"]", "{\"expandedTags\":[\"public\",\"broad\"]}", ts, ts, ts
+					});
+				}
+				jdbc.batchUpdate("""
+					INSERT INTO ref (url, origin, title, comment, tags, metadata, published, created, modified)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""", rows);
+			}
+		});
+
+		var exact = new Ref();
+		exact.setUrl(URL + "/pg-guide");
+		exact.setTitle("PostgreSQL Trigram Guide");
+		exact.setTags(List.of("public", "broad", "narrow"));
+		exact.setMetadata(Metadata.builder().expandedTags(List.of("public", "broad", "narrow")).build());
+		refRepository.save(exact);
+
+		var fuzzyOnly = new Ref();
+		fuzzyOnly.setUrl(URL + "/fuzzy-only");
+		fuzzyOnly.setTitle("Trigramx Notes");
+		fuzzyOnly.setTags(List.of("public", "broad", "narrow"));
+		fuzzyOnly.setMetadata(Metadata.builder().expandedTags(List.of("public", "broad", "narrow")).build());
+		refRepository.save(fuzzyOnly);
+
+		assertThat(refRepository.count()).isEqualTo(RefService.FUZZY_CANDIDATE_LIMIT + 2);
+		assertThat(refService.count(RefFilter.builder().query("broad").build())).isEqualTo(RefService.FUZZY_CANDIDATE_LIMIT + 2);
+
+		// Narrow scope (< 3000 candidates): fuzzy active -> returns both exact full-text and fuzzy-only matches
+		var narrowSql = SqlCapture.capture(() -> {
+			var page = refService.page(
+				RefFilter.builder().query("narrow").search("trigram").rankedOrder(true).build(),
+				PageRequest.of(0, 10));
+			assertThat(page.getContent()).extracting("url")
+				.containsExactlyInAnyOrder(URL + "/pg-guide", URL + "/fuzzy-only");
+		});
+		assertThat(narrowSql).anySatisfy(s -> assertThat(s).containsIgnoringCase(isPostgres ? "<%" : "instr(lower("));
+
+		// Broad scope (>= 3000 candidates): fuzzy skipped when full-text has hits -> returns only exact full-text match
+		var broadPage = new org.springframework.data.domain.Page[1];
+		var broadSql = SqlCapture.capture(() -> {
+			broadPage[0] = refService.page(
+				RefFilter.builder().query("broad").search("trigram").rankedOrder(true).build(),
+				PageRequest.of(0, 10));
+		});
+		assertThat(broadSql).noneSatisfy(s -> assertThat(s).containsIgnoringCase(isPostgres ? "<%" : "instr(lower("));
+		assertThat(broadPage[0].getContent()).extracting("url")
+			.containsExactly(URL + "/pg-guide");
+
+		// Zero-hit safety net on page 0 when broad scope full-text returns 0 results
+		var fallbackPage = refService.page(
+			RefFilter.builder().query("broad").search("postgr").rankedOrder(true).build(),
+			PageRequest.of(0, 10));
+		assertThat(fallbackPage.getContent()).extracting("url")
+			.containsExactly(URL + "/pg-guide");
+
+		// No fallback on page > 0
+		var page1 = refService.page(
+			RefFilter.builder().query("broad").search("postgr").rankedOrder(true).build(),
+			PageRequest.of(1, 10));
+		assertThat(page1.getContent()).isEmpty();
+	}
+
+	@Test
+	@jasper.DisabledOnSqlite
+	void testGetPageRefSearchCommentTrimmedPostgres() {
+		var ref = new Ref();
+		ref.setUrl(URL + "/long-comment");
+		ref.setTitle("Long Comment");
+		ref.setComment("withinlimit " + "a".repeat(15000) + " beyondfifteenk");
+		ref.setTags(List.of("public"));
+		refRepository.save(ref);
+
+		assertThat(refService.count(RefFilter.builder().search("withinlimit").build())).isEqualTo(1);
+		assertThat(refService.count(RefFilter.builder().search("beyondfifteenk").build())).isZero();
 	}
 
 	@Test

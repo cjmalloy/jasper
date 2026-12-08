@@ -2,7 +2,9 @@ package jasper.repository;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import jasper.domain.Ref;
 import org.springframework.context.annotation.Profile;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -71,5 +73,10 @@ public class RefRepositoryImplPostgres implements RefRepositoryCustom {
 			.setParameter("url", url)
 			.setParameter("origin", origin)
 			.getResultList();
+	}
+
+	@Override
+	public int countAtMost(Specification<Ref> spec, int limit) {
+		return RefRepositoryCustom.countAtMost(em, spec, limit);
 	}
 }
