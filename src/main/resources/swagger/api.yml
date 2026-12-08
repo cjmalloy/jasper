@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Jasper Protocol
   description: REST API for the Jasper Protocol
-  version: 1.5.3
+  version: 1.5.4
   license:
     name: MIT License
     url: 'https://github.com/cjmalloy/jasper/blob/master/LICENSE'
@@ -2294,12 +2294,19 @@ paths:
       tags:
         - Backup
       operationId: regen
+      description: Regenerate metadata for the origin and sub-origins. With a url, only flag that Ref for regen by the background backfill.
       parameters:
         - name: origin
           in: query
           required: false
           schema:
             $ref: '#/components/schemas/origin'
+        - name: url
+          in: query
+          description: Only flag Refs with this URL for regen
+          required: false
+          schema:
+            $ref: '#/components/schemas/url'
       responses:
         '204':
           description: No Content

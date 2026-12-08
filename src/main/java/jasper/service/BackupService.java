@@ -138,8 +138,12 @@ public class BackupService {
 
 	@PreAuthorize("@auth.subOrigin(#origin) and @auth.hasRole('MOD')")
 	@Timed(value = "jasper.service", extraTags = {"service", "backup"}, histogram = true)
-	public void regen(String origin) {
-		backup.regen(origin);
+	public void regen(String origin, String url) {
+		if (isBlank(url)) {
+			backup.regen(origin);
+		} else {
+			backup.regen(origin, url);
+		}
 	}
 
 	@PreAuthorize("@auth.subOrigin(#origin) and @auth.hasRole('MOD')")

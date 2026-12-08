@@ -350,6 +350,15 @@ public class Backup {
 		logger.info("{} Finished Backfill in {}", origin, Duration.between(start, Instant.now()));
 	}
 
+	/**
+	 * Flag every version of a single Ref for regen by the background backfill.
+	 */
+	@Counted(value = "jasper.backup")
+	public void regen(String origin, String url) {
+		var count = refRepository.regenUrl(origin, url);
+		logger.info("{} Marked {} versions of {} for regen", origin, count, url);
+	}
+
 	@Timed(value = "jasper.backup", histogram = true)
 	public void delete(String origin, String id) throws IOException {
 		if (storage.isEmpty()) {
