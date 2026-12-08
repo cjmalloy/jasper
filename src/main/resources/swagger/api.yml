@@ -2294,7 +2294,7 @@ paths:
       tags:
         - Backup
       operationId: regen
-      description: Regenerate metadata for the origin and sub-origins. With a url, only flag that Ref for regen by the background backfill.
+      description: Regenerate metadata for the origin and sub-origins. With a url, only flag the Ref with that URL in the origin (not sub-origins) for regen by the background backfill.
       parameters:
         - name: origin
           in: query
@@ -2303,7 +2303,7 @@ paths:
             $ref: '#/components/schemas/origin'
         - name: url
           in: query
-          description: Only flag Refs with this URL for regen
+          description: Only flag the Ref with this URL in the origin for regen
           required: false
           schema:
             $ref: '#/components/schemas/url'

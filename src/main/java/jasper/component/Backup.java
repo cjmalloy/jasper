@@ -351,12 +351,13 @@ public class Backup {
 	}
 
 	/**
-	 * Flag every version of a single Ref for regen by the background backfill.
+	 * Flag a single Ref for regen by the background backfill.
 	 */
 	@Counted(value = "jasper.backup")
 	public void regen(String origin, String url) {
-		var count = refRepository.regenUrl(origin, url);
-		logger.info("{} Marked {} versions of {} for regen", origin, count, url);
+		if (refRepository.regenUrl(origin, url) > 0) {
+			logger.info("{} Marked {} for regen", origin, url);
+		}
 	}
 
 	@Timed(value = "jasper.backup", histogram = true)

@@ -496,7 +496,7 @@ public class RefRepositoryIT {
 	}
 
 	@Test
-	void testRegenUrl_MarksOnlyUrlInOrigin() {
+	void testRegenUrl_MarksOnlyExactOrigin() {
 		for (var origin : List.of("", "@a", "@a.b", "@c")) {
 			var ref = new Ref();
 			ref.setUrl("http://example.com/regen");
@@ -510,10 +510,10 @@ public class RefRepositoryIT {
 		other.setMetadata(Metadata.builder().build());
 		refRepository.save(other);
 
-		assertThat(refRepository.regenUrl("@a", "http://example.com/regen")).isEqualTo(2);
+		assertThat(refRepository.regenUrl("@a", "http://example.com/regen")).isEqualTo(1);
 
 		assertThat(refRepository.findOneByUrlAndOrigin("http://example.com/regen", "@a").orElseThrow().getMetadata().isRegen()).isTrue();
-		assertThat(refRepository.findOneByUrlAndOrigin("http://example.com/regen", "@a.b").orElseThrow().getMetadata().isRegen()).isTrue();
+		assertThat(refRepository.findOneByUrlAndOrigin("http://example.com/regen", "@a.b").orElseThrow().getMetadata().isRegen()).isFalse();
 		assertThat(refRepository.findOneByUrlAndOrigin("http://example.com/regen", "").orElseThrow().getMetadata().isRegen()).isFalse();
 		assertThat(refRepository.findOneByUrlAndOrigin("http://example.com/regen", "@c").orElseThrow().getMetadata().isRegen()).isFalse();
 		assertThat(refRepository.findOneByUrlAndOrigin("http://example.com/other", "@a").orElseThrow().getMetadata().isRegen()).isFalse();

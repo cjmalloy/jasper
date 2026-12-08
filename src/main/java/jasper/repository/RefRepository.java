@@ -340,7 +340,7 @@ public interface RefRepository extends JpaRepository<Ref, RefId>, JpaSpecificati
 	void dropMetadata(String origin);
 
 	/**
-	 * Mark every version of a Ref in the origin and sub-origins for regen.
+	 * Mark a single Ref for regen.
 	 */
 	@Modifying(clearAutomatically = true, flushAutomatically = true)
 	@Transactional
@@ -348,9 +348,9 @@ public interface RefRepository extends JpaRepository<Ref, RefId>, JpaSpecificati
 		UPDATE Ref r
 		SET r.metadata = jsonb_set(r.metadata, '{regen}', cast_to_jsonb('true'), true)
 		WHERE r.url = :url
+			AND r.origin = :origin
 			AND r.metadata IS NOT NULL
-			AND COALESCE(jsonb_object_field_text(r.metadata, 'regen'), 'false') != 'true'
-			AND (:origin = '' OR r.origin = :origin OR r.origin LIKE concat(:origin, '.%'))""")
+			AND COALESCE(jsonb_object_field_text(r.metadata, 'regen'), 'false') != 'true'""")
 	int regenUrl(String origin, String url);
 
 	/**
