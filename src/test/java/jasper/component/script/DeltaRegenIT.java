@@ -1,4 +1,4 @@
-package jasper.component.delta;
+package jasper.component.script;
 
 import jasper.IntegrationTest;
 import jasper.domain.Metadata;
@@ -7,7 +7,6 @@ import jasper.repository.RefRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.util.AopTestUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -18,10 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 public class DeltaRegenIT {
 
 	@Autowired
-	Async async;
-
-	@Autowired
-	DeltaRegen deltaRegen;
+	ScriptDefaults scriptDefaults;
 
 	@Autowired
 	RefRepository refRepository;
@@ -43,18 +39,13 @@ public class DeltaRegenIT {
 	}
 
 	@Test
-	void testRegistered() {
-		assertThat(((Async) AopTestUtils.getUltimateTargetObject(async)).tags).containsEntry("+plugin/delta/regen", deltaRegen);
-	}
-
-	@Test
 	void testRemovesTagAndFlagsRegen() {
 		var ref = ref("", Metadata.builder()
 			.modified("2026-01-01T00:00:00Z")
 			.responses(List.of("https://www.example.com/response"))
-			.build(), "public", "+plugin/delta/regen");
+			.build(), "public", "_plugin/delta/regen");
 
-		deltaRegen.run(ref);
+		scriptDefaults.runScript(ref, "_plugin/delta/regen");
 
 		var result = refRepository.findOneByUrlAndOrigin(URL, "").orElseThrow();
 		assertThat(result.getTags()).containsExactly("public");
@@ -67,9 +58,9 @@ public class DeltaRegenIT {
 
 	@Test
 	void testNullMetadata() {
-		var ref = ref("", null, "public", "+plugin/delta/regen");
+		var ref = ref("", null, "public", "_plugin/delta/regen");
 
-		deltaRegen.run(ref);
+		scriptDefaults.runScript(ref, "_plugin/delta/regen");
 
 		var result = refRepository.findOneByUrlAndOrigin(URL, "").orElseThrow();
 		assertThat(result.getTags()).containsExactly("public");
@@ -80,16 +71,16 @@ public class DeltaRegenIT {
 
 	@Test
 	void testOnlyAffectsOrigin() {
-		ref("@other", Metadata.builder().modified("2026-01-01T00:00:00Z").build(), "public", "+plugin/delta/regen");
-		var ref = ref("@test", Metadata.builder().modified("2026-01-01T00:00:00Z").build(), "public", "+plugin/delta/regen");
+		ref("@other", Metadata.builder().modified("2026-01-01T00:00:00Z").build(), "public", "_plugin/delta/regen");
+		var ref = ref("@test", Metadata.builder().modified("2026-01-01T00:00:00Z").build(), "public", "_plugin/delta/regen");
 
-		deltaRegen.run(ref);
+		scriptDefaults.runScript(ref, "_plugin/delta/regen");
 
 		var result = refRepository.findOneByUrlAndOrigin(URL, "@test").orElseThrow();
 		assertThat(result.getTags()).containsExactly("public");
 		assertThat(result.getMetadata().isRegen()).isTrue();
 		var other = refRepository.findOneByUrlAndOrigin(URL, "@other").orElseThrow();
-		assertThat(other.getTags()).contains("+plugin/delta/regen");
+		assertThat(other.getTags()).contains("_plugin/delta/regen");
 		assertThat(other.getMetadata().isRegen()).isFalse();
 	}
 }

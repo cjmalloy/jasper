@@ -18,6 +18,9 @@ public class ScriptDefaults {
 	@Autowired
 	Optional<DeltaScrape> deltaScrape;
 
+	@Autowired
+	DeltaRegen deltaRegen;
+
 	public void runScript(Ref ref, String scriptTag) {
 		switch (scriptTag) {
 			case "plugin/script/feed":
@@ -25,6 +28,9 @@ public class ScriptDefaults {
 				break;
 			case "_plugin/delta/scrape":
 				if (deltaScrape.isPresent()) deltaScrape.get().runScript(ref);
+				break;
+			case "_plugin/delta/regen":
+				deltaRegen.runScript(ref);
 				break;
 			case "_plugin/delta/cache":
 				if (deltaCache.isPresent()) deltaCache.get().runScript(ref);
