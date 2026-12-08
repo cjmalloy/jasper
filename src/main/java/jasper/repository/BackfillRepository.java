@@ -5,5 +5,8 @@ package jasper.repository;
  * Implementations are selected via @Profile.
  */
 public interface BackfillRepository {
-	int backfillMetadata(String origin, int batchSize);
+	/**
+	 * Regenerate flagged metadata in the origin and sub-origins, computed as seen from the root origin.
+	 */
+	int backfillMetadata(String rootOrigin, String origin, int batchSize);
 }

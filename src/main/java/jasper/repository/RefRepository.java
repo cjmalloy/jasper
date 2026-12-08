@@ -340,6 +340,20 @@ public interface RefRepository extends JpaRepository<Ref, RefId>, JpaSpecificati
 	void dropMetadata(String origin);
 
 	/**
+	 * Mark a single Ref for regen.
+	 */
+	@Modifying(clearAutomatically = true, flushAutomatically = true)
+	@Transactional
+	@Query("""
+		UPDATE Ref r
+		SET r.metadata = jsonb_set(r.metadata, '{regen}', cast_to_jsonb('true'), true)
+		WHERE r.url = :url
+			AND r.origin = :origin
+			AND r.metadata IS NOT NULL
+			AND COALESCE(jsonb_object_field_text(r.metadata, 'regen'), 'false') != 'true'""")
+	void markRegen(String origin, String url);
+
+	/**
 	 * Mark every version of a Ref for regen if any version has the given tag.
 	 */
 	@Modifying(clearAutomatically = true, flushAutomatically = true)
