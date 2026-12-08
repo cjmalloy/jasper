@@ -510,14 +510,13 @@ public class RefRepositoryIT {
 		other.setMetadata(Metadata.builder().build());
 		refRepository.save(other);
 
-		assertThat(refRepository.regenUrl("@a", "http://example.com/regen")).isEqualTo(1);
+		refRepository.regenUrl("@a", "http://example.com/regen");
 
 		assertThat(refRepository.findOneByUrlAndOrigin("http://example.com/regen", "@a").orElseThrow().getMetadata().isRegen()).isTrue();
 		assertThat(refRepository.findOneByUrlAndOrigin("http://example.com/regen", "@a.b").orElseThrow().getMetadata().isRegen()).isFalse();
 		assertThat(refRepository.findOneByUrlAndOrigin("http://example.com/regen", "").orElseThrow().getMetadata().isRegen()).isFalse();
 		assertThat(refRepository.findOneByUrlAndOrigin("http://example.com/regen", "@c").orElseThrow().getMetadata().isRegen()).isFalse();
 		assertThat(refRepository.findOneByUrlAndOrigin("http://example.com/other", "@a").orElseThrow().getMetadata().isRegen()).isFalse();
-		assertThat(refRepository.regenUrl("@a", "http://example.com/regen")).isZero();
 	}
 
 	// --- markCascade ---

@@ -355,9 +355,7 @@ public class Backup {
 	 */
 	@Counted(value = "jasper.backup")
 	public void regen(String origin, String url) {
-		if (refRepository.regenUrl(origin, url) > 0) {
-			logger.info("{} Marked {} for regen", origin, url);
-		}
+		refRepository.regenUrl(origin, url);
 	}
 
 	@Timed(value = "jasper.backup", histogram = true)
