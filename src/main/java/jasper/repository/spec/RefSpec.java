@@ -42,7 +42,7 @@ public class RefSpec {
 	public static Specification<Ref> fulltextEn(String search, boolean rankedOrder, boolean fuzzy) {
 		return (root, query, cb) -> {
 			var searchQuery = cb.function("websearch_to_tsquery", Object.class, cb.literal(search));
-			var searchLiteral = cb.literal(search);
+			var searchLiteral = cb.literal(search.trim());
 			var fulltextMatch = cb.isTrue(
 				cb.function("ts_match_vq", Boolean.class,
 					root.get(Ref_.textsearchEn),
