@@ -1120,7 +1120,7 @@ public class RefServiceIT {
 		});
 		assertThat(narrowSql).anySatisfy(s -> assertThat(s).containsIgnoringCase(isPostgres ? "<%" : "instr(lower("));
 
-		// Broad scope (>= 3000 candidates): fuzzy skipped when full-text has hits -> returns only exact full-text match
+		// Broad scope (>= 3000 candidates): fuzzy skipped -> returns only exact full-text match
 		var broadPage = new org.springframework.data.domain.Page[1];
 		var broadSql = SqlCapture.capture(() -> {
 			broadPage[0] = refService.page(
@@ -1130,19 +1130,6 @@ public class RefServiceIT {
 		assertThat(broadSql).noneSatisfy(s -> assertThat(s).containsIgnoringCase(isPostgres ? "<%" : "instr(lower("));
 		assertThat(broadPage[0].getContent()).extracting("url")
 			.containsExactly(URL + "/pg-guide");
-
-		// Zero-hit safety net on page 0 when broad scope full-text returns 0 results
-		var fallbackPage = refService.page(
-			RefFilter.builder().query("broad").search("postgr").rankedOrder(true).build(),
-			PageRequest.of(0, 10));
-		assertThat(fallbackPage.getContent()).extracting("url")
-			.containsExactly(URL + "/pg-guide");
-
-		// No fallback on page > 0
-		var page1 = refService.page(
-			RefFilter.builder().query("broad").search("postgr").rankedOrder(true).build(),
-			PageRequest.of(1, 10));
-		assertThat(page1.getContent()).isEmpty();
 	}
 
 	@Test

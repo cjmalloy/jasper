@@ -35,10 +35,6 @@ public class RefSpec {
 		return WEBSEARCH_OPERATORS.matcher(search).find();
 	}
 
-	public static boolean canUseFuzzy(String search) {
-		return search != null && search.trim().length() >= 3 && !hasWebsearchOperators(search);
-	}
-
 	public static Specification<Ref> fulltextEn(String search, boolean rankedOrder, boolean fuzzy) {
 		return (root, query, cb) -> {
 			var searchQuery = cb.function("websearch_to_tsquery", Object.class, cb.literal(search));
@@ -47,7 +43,7 @@ public class RefSpec {
 				cb.function("ts_match_vq", Boolean.class,
 					root.get(Ref_.textsearchEn),
 					searchQuery));
-			var useFuzzy = fuzzy && canUseFuzzy(search);
+			var useFuzzy = fuzzy && search.trim().length() >= 3 && !hasWebsearchOperators(search);
 			if (rankedOrder && query.getResultType() != Long.class && query.getResultType() != long.class) {
 				var tsRank = cb.function("ts_rank_cd", Double.class,
 					root.get(Ref_.textsearchEn),

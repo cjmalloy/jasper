@@ -37,10 +37,10 @@ import java.util.LinkedHashSet;
 
 import static jasper.component.Meta.expandTags;
 import static jasper.repository.spec.OriginSpec.isOrigin;
-import static jasper.repository.spec.RefSpec.canUseFuzzy;
 import static jasper.repository.spec.RefSpec.isNotObsolete;
 import static jasper.repository.spec.RefSpec.isUrl;
 import static jasper.repository.spec.RefSpec.sort;
+import static org.apache.commons.lang3.StringUtils.isNotBlank;
 import static org.springframework.data.domain.PageRequest.of;
 import static org.springframework.data.domain.PageRequest.ofSize;
 
@@ -115,59 +115,30 @@ public class RefService {
 	@PreAuthorize("@auth.canReadQuery(#filter)")
 	@Timed(value = "jasper.service", extraTags = {"service", "ref"}, histogram = true)
 	public Page<RefDto> page(RefFilter filter, Pageable pageable) {
-		var canFuzzy = canFuzzy(filter);
-		var fuzzy = canFuzzy && fewCandidates(filter);
-		var page = page(filter, pageable, fuzzy);
-		if (canFuzzy && !fuzzy && pageable.getPageNumber() == 0 && page.isEmpty()) {
-			page = page(filter, pageable, true);
-		}
-		return page.map(mapper::domainToDto);
-	}
-
-	private Page<Ref> page(RefFilter filter, Pageable pageable, boolean fuzzy) {
+		// Fuzzy search is only fast on small candidate sets
+		var fuzzy = configs.root().isFuzzySearch() && isNotBlank(filter.getSearch()) && refRepositoryCustom
+			.countAtMost(
+				auth.refReadSpec()
+					.and(filter.preSearchSpec(auth.isLoggedIn() ? auth.getUserTag().tag : null, auth.getOrigin())),
+				FUZZY_CANDIDATE_LIMIT) < FUZZY_CANDIDATE_LIMIT;
 		return refRepository
 			.findAll(
 				sort(
 					auth.refReadSpec()
 						.and(filter.spec(auth.isLoggedIn() ? auth.getUserTag().tag : null, auth.getOrigin(), fuzzy)),
 					auth.pageable(pageable)),
-				of(pageable.getPageNumber(), pageable.getPageSize()));
+				of(pageable.getPageNumber(), pageable.getPageSize()))
+			.map(mapper::domainToDto);
 	}
 
 	@Transactional(readOnly = true)
 	@PreAuthorize("@auth.canReadQuery(#filter)")
 	@Timed(value = "jasper.service", extraTags = {"service", "ref"}, histogram = true)
 	public long count(RefFilter filter) {
-		var canFuzzy = canFuzzy(filter);
-		var fuzzy = canFuzzy && fewCandidates(filter);
-		var count = count(filter, fuzzy);
-		if (canFuzzy && !fuzzy && count == 0) {
-			count = count(filter, true);
-		}
-		return count;
-	}
-
-	private long count(RefFilter filter, boolean fuzzy) {
 		return refRepository
 			.count(
 				auth.refReadSpec()
-					.and(filter.spec(auth.isLoggedIn() ? auth.getUserTag().tag : null, auth.getOrigin(), fuzzy)));
-	}
-
-	private boolean canFuzzy(RefFilter filter) {
-		return configs.root().isFuzzySearch() && filter.isFuzzy() && canUseFuzzy(filter.getSearch());
-	}
-
-	/**
-	 * Fuzzy search only stays fast when the tag, origin and access filters leave
-	 * fewer than {@link #FUZZY_CANDIDATE_LIMIT} candidate Refs.
-	 */
-	private boolean fewCandidates(RefFilter filter) {
-		return refRepositoryCustom
-			.countAtMost(
-				auth.refReadSpec()
-					.and(filter.preSearchSpec(auth.isLoggedIn() ? auth.getUserTag().tag : null, auth.getOrigin())),
-				FUZZY_CANDIDATE_LIMIT) < FUZZY_CANDIDATE_LIMIT;
+					.and(filter.spec(auth.isLoggedIn() ? auth.getUserTag().tag : null, auth.getOrigin(), configs.root().isFuzzySearch())));
 	}
 
 	@PreAuthorize("@auth.canWriteRef(#ref)")
