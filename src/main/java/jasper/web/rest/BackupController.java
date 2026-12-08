@@ -175,6 +175,18 @@ public class BackupController {
 	@ApiResponses({
 		@ApiResponse(responseCode = "204"),
 	})
+	@PostMapping("mark")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void mark(
+		@RequestParam(defaultValue = "") @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin,
+		@RequestParam @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String url
+	) {
+		backupService.mark(origin, url);
+	}
+
+	@ApiResponses({
+		@ApiResponse(responseCode = "204"),
+	})
 	@DeleteMapping("{id}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	void deleteBackup(

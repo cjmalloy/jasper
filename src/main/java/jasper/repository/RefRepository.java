@@ -351,7 +351,7 @@ public interface RefRepository extends JpaRepository<Ref, RefId>, JpaSpecificati
 			AND r.origin = :origin
 			AND r.metadata IS NOT NULL
 			AND COALESCE(jsonb_object_field_text(r.metadata, 'regen'), 'false') != 'true'""")
-	void regenUrl(String origin, String url);
+	void markRegen(String origin, String url);
 
 	/**
 	 * Mark every version of a Ref for regen if any version has the given tag.

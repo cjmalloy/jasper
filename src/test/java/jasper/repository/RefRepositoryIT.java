@@ -496,7 +496,7 @@ public class RefRepositoryIT {
 	}
 
 	@Test
-	void testRegenUrl_MarksOnlyExactOrigin() {
+	void testMarkRegen_MarksOnlyExactOrigin() {
 		for (var origin : List.of("", "@a", "@a.b", "@c")) {
 			var ref = new Ref();
 			ref.setUrl("http://example.com/regen");
@@ -510,7 +510,7 @@ public class RefRepositoryIT {
 		other.setMetadata(Metadata.builder().build());
 		refRepository.save(other);
 
-		refRepository.regenUrl("@a", "http://example.com/regen");
+		refRepository.markRegen("@a", "http://example.com/regen");
 
 		assertThat(refRepository.findOneByUrlAndOrigin("http://example.com/regen", "@a").orElseThrow().getMetadata().isRegen()).isTrue();
 		assertThat(refRepository.findOneByUrlAndOrigin("http://example.com/regen", "@a.b").orElseThrow().getMetadata().isRegen()).isFalse();
