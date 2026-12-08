@@ -29,3 +29,14 @@ This release includes changes accumulated since v1.4.0. Only the latest minor re
 
 * Clients must switch to the new filter parameters; the removed parameters are ignored.
 * Existing `newResponse`, `newReaction`, `hotTags` and `hotPlugins` indexes are dropped and rebuilt on startup to match the new sort order.
+* Full-text search now indexes only the first 15,000 characters of `comment`, and fuzzy search no longer uses `comment`. Before starting with PostgreSQL, run the following (rewrites the `ref` table, so take a backup and expect writes to block), then clear the changed checksums with `UPDATE DATABASECHANGELOG SET MD5SUM = NULL;`:
+  ```sql
+  DROP INDEX IF EXISTS ref_comment_trgm_index;
+  DROP INDEX IF EXISTS ref_fulltext_index;
+  ALTER TABLE ref DROP COLUMN IF EXISTS textsearch_en;
+  ALTER TABLE ref ADD COLUMN textsearch_en tsvector GENERATED ALWAYS AS (
+    setweight(to_tsvector('english', coalesce(title, '')), 'A') ||
+    setweight(to_tsvector('english', left(coalesce(comment, ''), 15000)), 'B') ||
+    setweight(to_tsvector('english', url), 'C')) STORED;
+  CREATE INDEX ref_fulltext_index ON ref USING GIN(textsearch_en);
+  ```
