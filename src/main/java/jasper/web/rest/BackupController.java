@@ -169,7 +169,11 @@ public class BackupController {
 		@RequestParam(defaultValue = "") @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin,
 		@RequestParam(required = false) @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String url
 	) {
-		backupService.regen(origin, url);
+		if (isBlank(url)) {
+			backupService.regen(origin);
+		} else {
+			backupService.regen(origin, url);
+		}
 	}
 
 	@ApiResponses({
