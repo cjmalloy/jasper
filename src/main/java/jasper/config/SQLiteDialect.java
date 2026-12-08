@@ -2,6 +2,7 @@ package jasper.config;
 
 import org.hibernate.boot.model.FunctionContributions;
 import org.hibernate.boot.model.TypeContributions;
+import org.hibernate.query.sqm.produce.function.SetReturningFunctionTypeResolver;
 import org.hibernate.service.ServiceRegistry;
 import org.hibernate.type.SqlTypes;
 import org.hibernate.type.StandardBasicTypes;
@@ -41,6 +42,10 @@ public class SQLiteDialect extends org.hibernate.community.dialect.SQLiteDialect
 		var integer = functionContributions.getTypeConfiguration().getBasicTypeRegistry().resolve(StandardBasicTypes.INTEGER);
 		var doubleType = functionContributions.getTypeConfiguration().getBasicTypeRegistry().resolve(StandardBasicTypes.DOUBLE);
 		var jsonb = functionContributions.getTypeConfiguration().getBasicTypeRegistry().resolve(Object.class, SqlTypes.JSON);
+		// jsonb_array_elements_text: set-returning function over JSON array elements (column "value")
+		functionRegistry.namedSetReturningDescriptorBuilder("jsonb_array_elements_text", "json_each", SetReturningFunctionTypeResolver.builder().invariant("value", string, "value").build())
+			.setExactArgumentCount(1)
+			.register();
 		// jsonb_exists: check if a JSON array elements or object keys contain the given value (PostgreSQL-compatible)
 		functionRegistry.registerPattern(
 			"jsonb_exists",

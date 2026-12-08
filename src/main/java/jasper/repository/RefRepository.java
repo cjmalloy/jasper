@@ -4,8 +4,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import jasper.domain.Metadata;
 import jasper.domain.Ref;
 import jasper.domain.RefId;
+import jasper.domain.proj.Cursor;
 import jasper.domain.proj.RefUrl;
 import jasper.domain.proj.RefView;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
@@ -161,6 +163,58 @@ public interface RefRepository extends JpaRepository<Ref, RefId>, JpaSpecificati
 			AND COALESCE(jsonb_object_field_text(r.metadata, 'obsolete'), 'false') != 'true'
 			AND (:origin = '' OR r.origin = :origin OR r.origin LIKE concat(:origin, '.%'))""")
 	List<String> findAllResponsesWithoutTag(String url, String origin, String tag);
+
+	@Query("""
+		SELECT DISTINCT t.value FROM Ref r
+			JOIN LATERAL jsonb_array_elements_text(COALESCE(jsonb_object_field(r.metadata, 'expandedTags'), r.tags)) t
+		WHERE r.url != :url
+			AND jsonb_exists(r.sources, :url) = true
+			AND (t.value IN ('plugin', '+plugin', '_plugin')
+				OR t.value LIKE 'plugin/%' OR t.value LIKE '+plugin/%' OR t.value LIKE '\\_plugin/%' ESCAPE '\\')
+			AND (:origin = '' OR r.origin = :origin OR r.origin LIKE concat(:origin, '.%'))""")
+	List<String> findAllPluginTagsInResponses(String url, String origin);
+
+	@Query("""
+		SELECT t.value, COUNT(DISTINCT concat(r.origin, ' ', r.url)) FROM Ref r
+			JOIN LATERAL jsonb_array_elements_text(COALESCE(jsonb_object_field(r.metadata, 'expandedTags'), r.tags)) t
+		WHERE r.url != :url
+			AND jsonb_exists(r.sources, :url) = true
+			AND (t.value IN ('plugin', '+plugin', '_plugin')
+				OR t.value LIKE 'plugin/%' OR t.value LIKE '+plugin/%' OR t.value LIKE '\\_plugin/%' ESCAPE '\\')
+			AND (r.url IN ('tag:/user', 'tag:/+user', 'tag:/_user')
+				OR r.url LIKE 'tag:/user/%' OR r.url LIKE 'tag:/user?%'
+				OR r.url LIKE 'tag:/+user/%' OR r.url LIKE 'tag:/+user?%'
+				OR r.url LIKE 'tag:/\\_user/%' ESCAPE '\\' OR r.url LIKE 'tag:/\\_user?%' ESCAPE '\\'
+				OR COALESCE(jsonb_object_field_text(r.metadata, 'obsolete'), 'false') != 'true')
+			AND (:origin = '' OR r.origin = :origin OR r.origin LIKE concat(:origin, '.%'))
+		GROUP BY t.value""")
+	List<Object[]> countPluginTagsInResponses(String url, String origin);
+
+	@Query("""
+		SELECT t.value, COUNT(DISTINCT r.url) FROM Ref r
+			JOIN LATERAL jsonb_array_elements_text(COALESCE(jsonb_object_field(r.metadata, 'expandedTags'), r.tags)) t
+		WHERE r.url != :url
+			AND jsonb_exists(r.sources, :url) = true
+			AND (t.value IN ('plugin', '+plugin', '_plugin')
+				OR t.value LIKE 'plugin/%' OR t.value LIKE '+plugin/%' OR t.value LIKE '\\_plugin/%' ESCAPE '\\')
+			AND (r.url IN ('tag:/user', 'tag:/+user', 'tag:/_user')
+				OR r.url LIKE 'tag:/user/%' OR r.url LIKE 'tag:/user?%'
+				OR r.url LIKE 'tag:/+user/%' OR r.url LIKE 'tag:/+user?%'
+				OR r.url LIKE 'tag:/\\_user/%' ESCAPE '\\' OR r.url LIKE 'tag:/\\_user?%' ESCAPE '\\'
+				OR COALESCE(jsonb_object_field_text(r.metadata, 'obsolete'), 'false') != 'true')
+			AND r.origin = :origin
+		GROUP BY t.value""")
+	List<Object[]> countLocalPluginTagsInResponses(String url, String origin);
+
+	@Query("""
+		SELECT DISTINCT t.value FROM Ref r
+			JOIN LATERAL jsonb_array_elements_text(COALESCE(jsonb_object_field(r.metadata, 'expandedTags'), r.tags)) t
+		WHERE r.url != :url
+			AND jsonb_exists(r.sources, :url) = true
+			AND (t.value IN ('plugin/user', '+plugin/user', '_plugin/user')
+				OR t.value LIKE 'plugin/user/%' OR t.value LIKE '+plugin/user/%' OR t.value LIKE '\\_plugin/user/%' ESCAPE '\\')
+			AND r.origin = :origin""")
+	List<String> findAllUserPluginTagsInResponses(String url, String origin);
 
 	/**
 	 * Latest created date of a response, ignoring user urls.
@@ -367,5 +421,9 @@ public interface RefRepository extends JpaRepository<Ref, RefId>, JpaSpecificati
 			AND COALESCE(jsonb_object_field_text(jsonb_object_field(r.plugins, '_plugin/cache'), 'ban'), '') != 'true'
 			AND COALESCE(jsonb_object_field_text(jsonb_object_field(r.plugins, '_plugin/cache'), 'noStore'), '') != 'true'""")
 	boolean cacheExists(String id);
+
+	default int countAtMost(Specification<Ref> spec, int limit) {
+		return findBy(spec, q -> q.as(Cursor.class).limit(limit).all()).size();
+	}
 
 }

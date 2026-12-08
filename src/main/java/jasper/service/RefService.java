@@ -14,7 +14,6 @@ import jasper.errors.InvalidPatchException;
 import jasper.errors.MaxSourcesException;
 import jasper.errors.NotFoundException;
 import jasper.repository.RefRepository;
-import jasper.repository.RefRepositoryCustom;
 import jasper.repository.filter.RefFilter;
 import jasper.security.Auth;
 import jasper.service.dto.DtoMapper;
@@ -51,9 +50,6 @@ public class RefService {
 
 	@Autowired
 	RefRepository refRepository;
-
-	@Autowired
-	RefRepositoryCustom refRepositoryCustom;
 
 	@Autowired
 	Ingest ingest;
@@ -116,7 +112,7 @@ public class RefService {
 	@Timed(value = "jasper.service", extraTags = {"service", "ref"}, histogram = true)
 	public Page<RefDto> page(RefFilter filter, Pageable pageable) {
 		// Fuzzy search is only fast on small candidate sets
-		var fuzzy = configs.root().isFuzzySearch() && isNotBlank(filter.getSearch()) && refRepositoryCustom
+		var fuzzy = configs.root().isFuzzySearch() && isNotBlank(filter.getSearch()) && refRepository
 			.countAtMost(
 				auth.refReadSpec()
 					.and(filter.preSearchSpec(auth.isLoggedIn() ? auth.getUserTag().tag : null, auth.getOrigin())),

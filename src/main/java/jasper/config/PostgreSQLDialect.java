@@ -6,6 +6,7 @@ import org.hibernate.metamodel.model.domain.ReturnableType;
 import org.hibernate.query.sqm.function.AbstractSqmSelfRenderingFunctionDescriptor;
 import org.hibernate.query.sqm.function.FunctionKind;
 import org.hibernate.query.sqm.function.SqmFunctionRegistry;
+import org.hibernate.query.sqm.produce.function.SetReturningFunctionTypeResolver;
 import org.hibernate.query.sqm.produce.function.internal.PatternRenderer;
 import org.hibernate.sql.ast.SqlAstNodeRenderingMode;
 import org.hibernate.sql.ast.SqlAstTranslator;
@@ -33,6 +34,9 @@ public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
 		var integer = functionContributions.getTypeConfiguration().getBasicTypeRegistry().resolve(StandardBasicTypes.INTEGER);
 		var doubleType = functionContributions.getTypeConfiguration().getBasicTypeRegistry().resolve(StandardBasicTypes.DOUBLE);
 		var jsonb = functionContributions.getTypeConfiguration().getBasicTypeRegistry().resolve(Object.class, SqlTypes.JSON);
+		functionRegistry.namedSetReturningDescriptorBuilder("jsonb_array_elements_text", SetReturningFunctionTypeResolver.builder().invariant("value", string, "value").build())
+			.setExactArgumentCount(1)
+			.register();
 		functionRegistry.register("age", new StandardSQLFunction("age", StandardBasicTypes.DURATION));
 		functionRegistry.register("jsonb_exists", new AbstractSqmSelfRenderingFunctionDescriptor(
 			"jsonb_exists",
