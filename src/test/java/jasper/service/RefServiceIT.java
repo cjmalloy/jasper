@@ -1130,6 +1130,10 @@ public class RefServiceIT {
 		assertThat(broadSql).noneSatisfy(s -> assertThat(s).containsIgnoringCase(isPostgres ? "<%" : "instr(lower("));
 		assertThat(broadPage[0].getContent()).extracting("url")
 			.containsExactly(URL + "/pg-guide");
+
+		// count() applies the same gate
+		assertThat(refService.count(RefFilter.builder().query("narrow").search("trigram").build())).isEqualTo(2);
+		assertThat(refService.count(RefFilter.builder().query("broad").search("trigram").build())).isEqualTo(1);
 	}
 
 	@Test
