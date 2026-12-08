@@ -378,6 +378,19 @@ public interface RefRepository extends JpaRepository<Ref, RefId>, JpaSpecificati
 			AND r.origin = :origin""")
 	int markCascade(String url, String origin);
 
+	/**
+	 * Mark a single Ref for regen. Refs with null metadata are already backfilled.
+	 */
+	@Modifying
+	@Transactional
+	@Query("""
+		UPDATE Ref r
+		SET r.metadata = jsonb_set(r.metadata, '{regen}', cast_to_jsonb('true'), true)
+		WHERE r.url = :url
+			AND r.origin = :origin
+			AND r.metadata IS NOT NULL""")
+	int regen(String url, String origin);
+
 	@Modifying
 	@Transactional
 	@Query("""

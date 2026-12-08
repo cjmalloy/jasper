@@ -24,6 +24,7 @@ This release includes changes accumulated since v1.4.0. Only the latest minor re
 * `newResponse`, `newReaction`, `hotTags`, `hotPlugins`, `hotResponses` and `hotRemoteResponses` indexes now also serve filters. Each hot plugin builds one index for its filters and both sort directions.
 * Added PostGIS spatial support: filter JSONB geometry fields (`:geo`, supporting GeoJSON geometries, `Feature` and `FeatureCollection` such as the jasper-ui `plugin/geo/*` plugins, and `{lat, lng}`/`{lat, lon}`/`{latitude, longitude}`) with `bbox/{minLon};{minLat};{maxLon};{maxLat}` and `near/{lon};{lat};{meters}`, sort by distance with `:geo({lon};{lat})`, and index `:geo` plugin columns with GiST indexes via `hotPlugins` in `_config/index`. PostGIS is enabled automatically on PostgreSQL when available. Without it, PostgreSQL uses approximate unindexed PL/pgSQL functions, and SQLite uses the same approximation as in-process functions.
 * Only mods can filter or sort Users by `external`, since it is hidden from other users. Non-mods get `403 Forbidden` for `external->` filters on Users, and `external->` sorts are ignored.
+* Added the `+plugin/delta/regen` tag to regenerate the metadata of a single Ref. With the `scripts` profile, the server removes the tag and marks the Ref for regen by the backfill.
 
 ## Upgrading
 

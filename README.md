@@ -1009,6 +1009,11 @@ Jasper generates the following metadata in Refs:
    Installing or removing `plugin/pinned` marks every Ref with a pinned version for regen, so existing versions
    are ranked again by the backfill.
 
+To regenerate the metadata of a single Ref, tag it with `+plugin/delta/regen`. When the `scripts` profile is
+active and `+plugin/delta/regen` is captured by the `scriptSelectors` of the server config (the default `""`
+selector captures every tag in the root origin), the server removes the tag and then marks the Ref for regen, so the
+backfill (`+plugin/backfill`) regenerates it. This is a protected tag, so only users with access to it (e.g. mods) can request a regen.
+
 Metadata is never transferred during replication. A simplified version is sent over the client API, with
 counts for each response type, total plugin response counts from all origins (`remotePlugins`), and user plugin
 responses for the current user.

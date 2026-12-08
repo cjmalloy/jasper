@@ -553,6 +553,67 @@ public class RefRepositoryIT {
 			.getMetadata().isCascade()).isFalse();
 	}
 
+	// --- regen ---
+
+	@Test
+	void testRegen() {
+		var ref = new Ref();
+		ref.setUrl("http://example.com/ref");
+		ref.setOrigin("");
+		ref.setMetadata(Metadata.builder()
+			.modified("2026-01-01T00:00:00Z")
+			.responses(List.of("http://example.com/other"))
+			.build());
+		refRepository.save(ref);
+		assertThat(refRepository.getRefBackfill("")).isEmpty();
+
+		assertThat(refRepository.regen("http://example.com/ref", "")).isEqualTo(1);
+
+		var result = refRepository.findOneByUrlAndOrigin("http://example.com/ref", "").orElseThrow();
+		assertThat(result.getMetadata().isRegen()).isTrue();
+		assertThat(result.getMetadata().getModified()).isEqualTo("2026-01-01T00:00:00Z");
+		assertThat(result.getMetadata().getResponses()).containsExactly("http://example.com/other");
+		assertThat(refRepository.getRefBackfill("")).get()
+			.extracting(Ref::getUrl)
+			.isEqualTo("http://example.com/ref");
+	}
+
+	@Test
+	void testRegen_FiltersByUrlAndOrigin() {
+		for (var origin : List.of("@test", "@test.sub")) {
+			for (var url : List.of("http://example.com/ref", "http://example.com/other")) {
+				var ref = new Ref();
+				ref.setUrl(url);
+				ref.setOrigin(origin);
+				ref.setMetadata(Metadata.builder().modified("2026-01-01T00:00:00Z").build());
+				refRepository.save(ref);
+			}
+		}
+
+		assertThat(refRepository.regen("http://example.com/ref", "@test")).isEqualTo(1);
+
+		assertThat(refRepository.findOneByUrlAndOrigin("http://example.com/ref", "@test").orElseThrow()
+			.getMetadata().isRegen()).isTrue();
+		assertThat(refRepository.findOneByUrlAndOrigin("http://example.com/other", "@test").orElseThrow()
+			.getMetadata().isRegen()).isFalse();
+		assertThat(refRepository.findOneByUrlAndOrigin("http://example.com/ref", "@test.sub").orElseThrow()
+			.getMetadata().isRegen()).isFalse();
+	}
+
+	@Test
+	void testRegen_NullMetadata() {
+		var ref = new Ref();
+		ref.setUrl("http://example.com/ref");
+		ref.setOrigin("");
+		refRepository.save(ref);
+
+		assertThat(refRepository.regen("http://example.com/ref", "")).isEqualTo(0);
+
+		assertThat(refRepository.findOneByUrlAndOrigin("http://example.com/ref", "").orElseThrow()
+			.getMetadata()).isNull();
+		assertThat(refRepository.getRefBackfill("")).isPresent();
+	}
+
 	// --- updateMetadata ---
 
 	@Test
