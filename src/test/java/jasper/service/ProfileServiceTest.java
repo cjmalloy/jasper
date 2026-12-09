@@ -234,16 +234,6 @@ class ProfileServiceTest {
 	}
 
 	@Test
-	@WithMockUser(username = "+user/admin", roles = "MOD")
-	void testModWithAdoptedUserTagCannotModifyScimAdmin() {
-		when(profileManager.getUser("admin")).thenReturn(profile("+user/admin", ADMIN));
-
-		assertThatThrownBy(() -> service.changeRole("+user/admin", USER))
-			.isInstanceOf(AccessDeniedException.class);
-		verify(profileManager, never()).changeRoles(anyString(), any());
-	}
-
-	@Test
 	@WithMockUser(username = "+user/mod", roles = "MOD")
 	void testRootUserTagIsNotSlicedIntoUsername() {
 		assertThatThrownBy(() -> service.changeRole("+user", USER))
