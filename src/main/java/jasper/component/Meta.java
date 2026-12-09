@@ -5,7 +5,6 @@ import jakarta.persistence.EntityManager;
 import jasper.domain.Metadata;
 import jasper.domain.Ref;
 import jasper.repository.RefRepository;
-import jasper.repository.RefRepositoryCustom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -48,9 +47,6 @@ public class Meta {
 	RefRepository refRepository;
 
 	@Autowired
-	RefRepositoryCustom refRepositoryCustom;
-
-	@Autowired
 	Messages messages;
 
 	@Autowired
@@ -69,7 +65,7 @@ public class Meta {
 			.expandedTags(expandTags(ref.getTags()))
 			.responses(refRepository.findAllResponsesWithoutTag(ref.getUrl(), rootOrigin, "internal"))
 			.internalResponses(refRepository.findAllResponsesWithTag(ref.getUrl(), rootOrigin, "internal"))
-			.userUrls(refRepositoryCustom.findAllUserPluginTagsInResponses(ref.getUrl(), rootOrigin)
+			.userUrls(refRepository.findAllUserPluginTagsInResponses(ref.getUrl(), rootOrigin)
 				.stream()
 				.map(tag -> new UserUrlResponse(
 					tag,
@@ -80,10 +76,10 @@ public class Meta {
 						.toList()))
 				.filter(p -> !p.responses.isEmpty())
 				.collect(toMap(UserUrlResponse::tag, UserUrlResponse::responses)))
-			.plugins(refRepositoryCustom.countLocalPluginTagsInResponses(ref.getUrl(), ref.getOrigin())
+			.plugins(refRepository.countLocalPluginTagsInResponses(ref.getUrl(), ref.getOrigin())
 				.stream()
 				.collect(toMap(r -> (String) r[0], r -> ((Number) r[1]).longValue())))
-			.remotePlugins(refRepositoryCustom.countPluginTagsInResponses(ref.getUrl(), rootOrigin)
+			.remotePlugins(refRepository.countPluginTagsInResponses(ref.getUrl(), rootOrigin)
 				.stream()
 				.collect(toMap(r -> (String) r[0], r -> ((Number) r[1]).longValue())))
 			.newResponse(orCreated(null, ref))

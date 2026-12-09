@@ -49,17 +49,23 @@ public class RefFilter implements Query {
 	private List<String> filter;
 
 	public Specification<Ref> spec(String user, String userOrigin) {
-		this.user = user;
-		this.userOrigin = userOrigin;
-		return spec();
+		return spec(user, userOrigin, fuzzy);
 	}
 
 	public Specification<Ref> spec(String user, String userOrigin, boolean fuzzy) {
-		this.fuzzy = fuzzy;
-		return spec(user, userOrigin);
+		if ("!@*".equals(query)) return none();
+		var result = preSearchSpec(user, userOrigin);
+		if (isNotBlank(search)) {
+			result = result.and(isUrl(search).or(fulltextEn(search, rankedOrder, fuzzy)));
+		}
+		return result;
 	}
 
 	public Specification<Ref> spec() {
+		return spec(user, userOrigin, fuzzy);
+	}
+
+	public Specification<Ref> preSearchSpec(String user, String userOrigin) {
 		if ("!@*".equals(query)) return none();
 		var result = Specification.<Ref>unrestricted();
 		if (origin != null && !origin.equals("@*")) {
@@ -90,9 +96,6 @@ public class RefFilter implements Query {
 		}
 		if (isNotBlank(query)) {
 			result = result.and(new TagQuery(query).refSpec());
-		}
-		if (isNotBlank(search)) {
-			result = result.and(isUrl(search).or(fulltextEn(search, rankedOrder, fuzzy)));
 		}
 		if (isNotBlank(endsTitle)) {
 			result = result.and(endsWithTitle(endsTitle));

@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @IntegrationTest
 public class IndexRepositoryIT {
@@ -811,7 +812,7 @@ public class IndexRepositoryIT {
 		assertThat(refPlan)
 			.contains("ref_fulltext_index")
 			.contains("ref_title_trgm_index")
-			.contains("ref_comment_trgm_index")
+			.doesNotContain("ref_comment_trgm_index")
 			.contains("ref_url_trgm_index");
 
 		var extSql = SqlCapture.capture(() -> extRepository.findAll(TagFilter.builder().search("jasper").build().spec()))
@@ -831,7 +832,79 @@ public class IndexRepositoryIT {
 	@Test
 	@DisabledOnSqlite
 	@Transactional
-	void testHotPluginGeoIndexesUsedPostgres() {
+	void testSearchExplainAnalyzeBuffersPostgres() {
+		indexRepository.buildAlts();
+		indexRepository.buildExpandedTags();
+		indexRepository.buildFulltext();
+		indexRepository.buildFuzzy();
+		var base = Instant.now().minus(1, java.time.temporal.ChronoUnit.DAYS);
+		jdbc.update("""
+			INSERT INTO ref (url, origin, title, comment, tags, metadata, published, created, modified)
+			SELECT 'https://www.example.com/explain/broad/' || i, '',
+				CASE WHEN i <= 500 THEN 'PostgreSQL Trigram Item ' || i ELSE 'Bulk Item ' || i END,
+				'', '["public","broad"]'::jsonb, '{"expandedTags":["public","broad"]}'::jsonb,
+				?::timestamp + (i || ' milliseconds')::interval,
+				?::timestamp + (i || ' milliseconds')::interval,
+				?::timestamp + (i || ' milliseconds')::interval
+			FROM generate_series(1, 3000) AS s(i)""",
+			Timestamp.from(base), Timestamp.from(base), Timestamp.from(base));
+		jdbc.update("""
+			INSERT INTO ref (url, origin, title, comment, tags, metadata, published, created, modified)
+			SELECT 'https://www.example.com/explain/other/' || i, '', 'PostgreSQL Trigram Other ' || i,
+				'', '["other"]'::jsonb, '{"expandedTags":["other"]}'::jsonb,
+				?::timestamp + ((i + 4000) || ' milliseconds')::interval,
+				?::timestamp + ((i + 4000) || ' milliseconds')::interval,
+				?::timestamp + ((i + 4000) || ' milliseconds')::interval
+			FROM generate_series(1, 3000) AS s(i)""",
+			Timestamp.from(base), Timestamp.from(base), Timestamp.from(base));
+		jdbc.update("""
+			INSERT INTO ref (url, origin, title, comment, tags, metadata, published, created, modified)
+			VALUES ('https://www.example.com/explain/match', '', 'PostgreSQL Trigram Guide', '',
+				'["public","broad","narrow"]'::jsonb, '{"expandedTags":["public","broad","narrow"]}'::jsonb,
+				now(), now(), now())""");
+		em.createNativeQuery("ANALYZE ref").executeUpdate();
+		em.createNativeQuery("SET LOCAL enable_seqscan = off").executeUpdate();
+
+		// Narrow query (fuzzy = true): hits ref_fulltext_index, ref_title_trgm_index, and ref_url_trgm_index
+		var narrowSql = SqlCapture.capture(() -> refRepository.findAll(
+				RefFilter.builder().query("public:narrow").search("trigram").build().spec(null, "", true)))
+			.stream()
+			.filter(s -> s.contains(" from ref "))
+			.findFirst()
+			.orElseThrow();
+		assertThat(narrowSql).doesNotContainIgnoringCase(" ilike ");
+		var narrowPlan = jdbc.queryForList("EXPLAIN (ANALYZE, BUFFERS) " + narrowSql, "%\"public/%", "%\"narrow/%", "trigram").stream()
+			.map(row -> row.values().stream().reduce((a, b) -> b).orElseThrow().toString())
+			.collect(Collectors.joining("\n"));
+		assertThat(narrowPlan)
+			.contains("ref_fulltext_index")
+			.contains("ref_title_trgm_index")
+			.contains("ref_url_trgm_index")
+			.doesNotContain("ref_comment_trgm_index");
+
+		// Broad query (fuzzy = false): hits ref_fulltext_index (no trgm indexes)
+		var broadSql = SqlCapture.capture(() -> refRepository.findAll(
+				RefFilter.builder().query("public:broad").search("trigram").build().spec(null, "", false)))
+			.stream()
+			.filter(s -> s.contains(" from ref "))
+			.findFirst()
+			.orElseThrow();
+		assertThat(broadSql).doesNotContain("<%").doesNotContainIgnoringCase(" ilike ");
+		var broadPlan = jdbc.queryForList("EXPLAIN (ANALYZE, BUFFERS) " + broadSql, "%\"public/%", "%\"broad/%", "trigram").stream()
+			.map(row -> row.values().stream().reduce((a, b) -> b).orElseThrow().toString())
+			.collect(Collectors.joining("\n"));
+		assertThat(broadPlan)
+			.contains("ref_fulltext_index")
+			.doesNotContain("ref_title_trgm_index")
+			.doesNotContain("ref_url_trgm_index")
+			.doesNotContain("ref_comment_trgm_index");
+	}
+
+	@Test
+	@DisabledOnSqlite
+	@Transactional
+	void testHotPluginGeoIndexesUsedPostgis() {
+		assumeTrue(!jdbc.queryForList("SELECT 1 FROM pg_extension WHERE extname = 'postgis'").isEmpty(), "PostGIS is not installed");
 		var column = "plugins->plugin/geo:geo";
 		var geomIdx = IndexRepositoryImplPostgres.hotPluginIndexName(column);
 		var geogIdx = IndexRepositoryImplPostgres.hotPluginGeogIndexName(column);

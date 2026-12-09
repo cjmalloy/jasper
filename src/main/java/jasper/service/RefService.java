@@ -39,12 +39,14 @@ import static jasper.repository.spec.OriginSpec.isOrigin;
 import static jasper.repository.spec.RefSpec.isNotObsolete;
 import static jasper.repository.spec.RefSpec.isUrl;
 import static jasper.repository.spec.RefSpec.sort;
+import static org.apache.commons.lang3.StringUtils.isNotBlank;
 import static org.springframework.data.domain.PageRequest.of;
 import static org.springframework.data.domain.PageRequest.ofSize;
 
 @Service
 public class RefService {
 	private static final Logger logger = LoggerFactory.getLogger(RefService.class);
+	static final int FUZZY_CANDIDATE_LIMIT = 3000;
 
 	@Autowired
 	RefRepository refRepository;
@@ -113,7 +115,7 @@ public class RefService {
 			.findAll(
 				sort(
 					auth.refReadSpec()
-						.and(filter.spec(auth.isLoggedIn() ? auth.getUserTag().tag : null, auth.getOrigin(), configs.root().isFuzzySearch())),
+						.and(filter.spec(auth.isLoggedIn() ? auth.getUserTag().tag : null, auth.getOrigin(), fuzzy(filter))),
 					auth.pageable(pageable)),
 				of(pageable.getPageNumber(), pageable.getPageSize()))
 			.map(mapper::domainToDto);
@@ -126,7 +128,18 @@ public class RefService {
 		return refRepository
 			.count(
 				auth.refReadSpec()
-					.and(filter.spec(auth.isLoggedIn() ? auth.getUserTag().tag : null, auth.getOrigin(), configs.root().isFuzzySearch())));
+					.and(filter.spec(auth.isLoggedIn() ? auth.getUserTag().tag : null, auth.getOrigin(), fuzzy(filter))));
+	}
+
+	/**
+	 * Fuzzy search is only fast on small candidate sets.
+	 */
+	private boolean fuzzy(RefFilter filter) {
+		return configs.root().isFuzzySearch() && isNotBlank(filter.getSearch()) && refRepository
+			.countAtMost(
+				auth.refReadSpec()
+					.and(filter.preSearchSpec(auth.isLoggedIn() ? auth.getUserTag().tag : null, auth.getOrigin())),
+				FUZZY_CANDIDATE_LIMIT) < FUZZY_CANDIDATE_LIMIT;
 	}
 
 	@PreAuthorize("@auth.canWriteRef(#ref)")

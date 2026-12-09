@@ -1,0 +1,65 @@
+/* Copied over the Fluido skin placeholder in surefire-report:report output (Dockerfile, test.yml) */
+
+:root {
+  color-scheme: light dark;
+}
+
+/* Fluido reverts th to the browser default (centered) but leaves td left-aligned */
+.table th,
+.table td {
+  text-align: center;
+  vertical-align: middle;
+}
+/* Package, Class and test case names */
+.table:has(td:first-child > a) tr > :first-child,
+.table:has(td:nth-child(2) > a) tr > :nth-child(2),
+.table td:has(pre, div) {
+  text-align: left;
+}
+.table th {
+  white-space: nowrap;
+}
+
+@media (prefers-color-scheme: dark) {
+  body {
+    color: #ddd;
+    background: #1a1a1a;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    color: #eee;
+  }
+  a,
+  a:visited {
+    color: #5dade2;
+  }
+  a:hover,
+  a:focus {
+    color: #85c1e9;
+  }
+  .breadcrumb,
+  pre,
+  code {
+    color: #ddd;
+    background: #2a2a2a;
+    border-color: #333;
+  }
+  .breadcrumb,
+  .breadcrumb > li {
+    color: #bbb;
+    text-shadow: none;
+  }
+  .table th,
+  .table td {
+    border-color: #333;
+  }
+  .table th {
+    background: #222;
+  }
+  .table-striped tbody > tr:nth-child(odd) > td,
+  .table-striped tbody > tr:nth-child(odd) > th {
+    background: #2a2a2a;
+  }
+  hr {
+    border-color: #333;
+  }
+}

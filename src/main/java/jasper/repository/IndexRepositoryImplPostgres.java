@@ -132,7 +132,6 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 	@Override
 	public void dropFuzzy() {
 		em.createNativeQuery("DROP INDEX IF EXISTS ref_title_trgm_index").executeUpdate();
-		em.createNativeQuery("DROP INDEX IF EXISTS ref_comment_trgm_index").executeUpdate();
 		em.createNativeQuery("DROP INDEX IF EXISTS ref_url_trgm_index").executeUpdate();
 		em.createNativeQuery("DROP INDEX IF EXISTS ext_tag_trgm_index").executeUpdate();
 		em.createNativeQuery("DROP INDEX IF EXISTS ext_name_trgm_index").executeUpdate();
@@ -147,7 +146,6 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 	@Override
 	public void buildFuzzy() {
 		em.createNativeQuery("CREATE INDEX IF NOT EXISTS ref_title_trgm_index ON ref USING GIN (title gin_trgm_ops)").executeUpdate();
-		em.createNativeQuery("CREATE INDEX IF NOT EXISTS ref_comment_trgm_index ON ref USING GIN (comment gin_trgm_ops)").executeUpdate();
 		em.createNativeQuery("CREATE INDEX IF NOT EXISTS ref_url_trgm_index ON ref USING GIN (url gin_trgm_ops)").executeUpdate();
 		em.createNativeQuery("CREATE INDEX IF NOT EXISTS ext_tag_trgm_index ON ext USING GIN (lower(tag) gin_trgm_ops)").executeUpdate();
 		em.createNativeQuery("CREATE INDEX IF NOT EXISTS ext_name_trgm_index ON ext USING GIN (lower(name) gin_trgm_ops)").executeUpdate();

@@ -35,7 +35,7 @@ import java.util.List;
 
 import static jasper.domain.Ref.URL_LEN;
 import static jasper.domain.proj.HasOrigin.ORIGIN_LEN;
-import static jasper.domain.proj.Tag.TAG_LEN;
+import static jasper.domain.proj.Tag.TAG_LIST_LEN;
 
 @ClearIdle
 @RestController
@@ -61,7 +61,7 @@ public class TaggingController {
 	})
 	@PostMapping
 	Instant createTags(
-		@RequestParam @Length(max = TAG_LEN) @Pattern(regexp = Tag.REGEX) String tag,
+		@RequestParam @Length(max = TAG_LIST_LEN) @Pattern(regexp = Tag.REGEX) String tag,
 		@RequestParam @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String url,
 		@RequestParam(defaultValue = "") @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin
 	) {
@@ -74,7 +74,7 @@ public class TaggingController {
 	})
 	@DeleteMapping
 	Instant deleteTags(
-		@RequestParam @Length(max = TAG_LEN) @Pattern(regexp = Tag.REGEX) String tag,
+		@RequestParam @Length(max = TAG_LIST_LEN) @Pattern(regexp = Tag.REGEX) String tag,
 		@RequestParam @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String url,
 		@RequestParam(defaultValue = "") @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin
 	) {
@@ -87,7 +87,7 @@ public class TaggingController {
 	})
 	@PatchMapping
 	Instant patchTags(
-		@RequestParam List<@NotBlank @Length(max = TAG_LEN + 1) @Pattern(regexp = Tag.ADD_REMOVE_REGEX) String> tags,
+		@RequestParam List<@NotBlank @Length(max = TAG_LIST_LEN + 1) @Pattern(regexp = Tag.ADD_REMOVE_REGEX) String> tags,
 		@RequestParam @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String url,
 		@RequestParam(defaultValue = "") @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin
 	) {
@@ -111,7 +111,7 @@ public class TaggingController {
 	@PostMapping("response")
 	@ResponseStatus(HttpStatus.CREATED)
 	void createResponse(
-		@RequestParam(defaultValue = "") @Length(max = TAG_LEN) @Pattern(regexp = Tag.REGEX) String tag,
+		@RequestParam(defaultValue = "") @Length(max = TAG_LIST_LEN) @Pattern(regexp = Tag.REGEX) String tag,
 		@RequestParam(defaultValue = "") @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String url
 	) {
 		taggingService.createResponse(tag, url);
@@ -124,7 +124,7 @@ public class TaggingController {
 	@DeleteMapping("response")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	void deleteResponse(
-		@RequestParam @Length(max = TAG_LEN) @Pattern(regexp = Tag.REGEX) String tag,
+		@RequestParam @Length(max = TAG_LIST_LEN) @Pattern(regexp = Tag.REGEX) String tag,
 		@RequestParam(defaultValue = "") @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String url
 	) {
 		taggingService.deleteResponse(tag, url);
@@ -137,7 +137,7 @@ public class TaggingController {
 	@PatchMapping("response")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	void respond(
-		@RequestParam List<@NotBlank @Length(max = TAG_LEN + 1) @Pattern(regexp = Tag.ADD_REMOVE_REGEX) String> tags,
+		@RequestParam List<@NotBlank @Length(max = TAG_LIST_LEN + 1) @Pattern(regexp = Tag.ADD_REMOVE_REGEX) String> tags,
 		@RequestParam(defaultValue = "") @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String url
 	) {
 		taggingService.respond(tags, url, null);
@@ -150,7 +150,7 @@ public class TaggingController {
 	@PatchMapping(value = "response", consumes = "application/json-patch+json")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	void patchResponse(
-		@RequestParam List<@NotBlank @Length(max = TAG_LEN + 1) @Pattern(regexp = Tag.ADD_REMOVE_REGEX) String> tags,
+		@RequestParam List<@NotBlank @Length(max = TAG_LIST_LEN + 1) @Pattern(regexp = Tag.ADD_REMOVE_REGEX) String> tags,
 		@RequestParam(defaultValue = "") @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String url,
 		@RequestBody JsonPatch patch
 	) {
@@ -164,7 +164,7 @@ public class TaggingController {
 	@PatchMapping(value = "response", consumes = "application/merge-patch+json")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	void mergeResponse(
-		@RequestParam List<@NotBlank @Length(max = TAG_LEN + 1) @Pattern(regexp = Tag.ADD_REMOVE_REGEX) String> tags,
+		@RequestParam List<@NotBlank @Length(max = TAG_LIST_LEN + 1) @Pattern(regexp = Tag.ADD_REMOVE_REGEX) String> tags,
 		@RequestParam(defaultValue = "") @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String url,
 		@RequestBody JsonMergePatch patch
 	) {

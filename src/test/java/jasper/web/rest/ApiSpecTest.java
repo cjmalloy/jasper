@@ -40,6 +40,7 @@ import static jasper.domain.Ref.URL_LEN;
 import static jasper.domain.proj.HasOrigin.ORIGIN_LEN;
 import static jasper.domain.proj.Tag.QTAG_LEN;
 import static jasper.domain.proj.Tag.TAG_LEN;
+import static jasper.domain.proj.Tag.TAG_LIST_LEN;
 import static jasper.repository.filter.Query.QUERY_LEN;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -247,7 +248,9 @@ class ApiSpecTest {
 			Map.entry("scheme", new Object[]{ Ref.SCHEME_REGEX, URL_LEN }),
 			Map.entry("origin", new Object[]{ HasOrigin.REGEX, ORIGIN_LEN }),
 			Map.entry("tag", new Object[]{ Tag.REGEX, TAG_LEN }),
-			Map.entry("tagPatch", new Object[]{ Tag.ADD_REMOVE_REGEX, TAG_LEN + 1 }),
+			Map.entry("tagPatch", new Object[]{ Tag.ADD_REMOVE_REGEX, TAG_LIST_LEN + 1 }),
+			Map.entry("tag-list", new Object[]{ Tag.REGEX, TAG_LIST_LEN }),
+			Map.entry("qtag-list", new Object[]{ Tag.QTAG_REGEX, TAG_LIST_LEN }),
 			Map.entry("qtag", new Object[]{ Tag.QTAG_REGEX, QTAG_LEN }),
 			Map.entry("query", new Object[]{ Query.REGEX, QUERY_LEN }),
 			Map.entry("tag-template", new Object[]{ Template.REGEX, TAG_LEN }),

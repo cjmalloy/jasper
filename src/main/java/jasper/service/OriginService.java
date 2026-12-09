@@ -83,8 +83,8 @@ public class OriginService {
 		logger.info("{} Deleting origin {} older than {}", auth.getOrigin(), origin, olderThan);
 		refRepository.deleteByOriginAndModifiedLessThanEqual(origin, olderThan);
 		extRepository.deleteByOriginAndModifiedLessThanEqual(origin, olderThan);
-		userRepository.deleteByOriginAndModifiedLessThanEqual(origin, olderThan);
 		if (!auth.local(origin) || auth.hasRole(ADMIN)) {
+			userRepository.deleteByOriginAndModifiedLessThanEqual(origin, olderThan);
 			pluginRepository.deleteByOriginAndModifiedLessThanEqual(origin, olderThan);
 			templateRepository.deleteByOriginAndModifiedLessThanEqual(origin, olderThan);
 		}

@@ -252,6 +252,10 @@ public class Props {
 		 */
 		private List<String> editorSeals;
 		/**
+		 * Override the server cursor seals.
+		 */
+		private List<String> cursorSeals;
+		/**
 		 * Override the server origins with web access.
 		 */
 		private List<String> webOrigins;

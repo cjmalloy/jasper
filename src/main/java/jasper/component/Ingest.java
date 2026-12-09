@@ -51,6 +51,9 @@ public class Ingest {
 	Validate validate;
 
 	@Autowired
+	Seal seal;
+
+	@Autowired
 	Meta meta;
 
 	@Autowired
@@ -68,7 +71,9 @@ public class Ingest {
 	@Timed(value = "jasper.ref", histogram = true)
 	public void create(String rootOrigin, Ref ref) {
 		ref.setCreated(Instant.now());
+		seal.strip(ref);
 		validate.ref(rootOrigin, ref);
+		seal.audit(ref);
 		rng.update(rootOrigin, ref, null);
 		meta.ref(rootOrigin, ref);
 		ensureCreateUniqueModified(ref);
@@ -88,7 +93,9 @@ public class Ingest {
 	public void update(String rootOrigin, Ref ref, boolean syncSources) {
 		var maybeExisting = refRepository.findOneByUrlAndOrigin(ref.getUrl(), ref.getOrigin());
 		if (maybeExisting.isEmpty()) throw new NotFoundException("Ref");
+		seal.strip(ref);
 		validate.ref(rootOrigin, ref);
+		seal.audit(ref);
 		rng.update(rootOrigin, ref, maybeExisting.get());
 		meta.update(rootOrigin, ref, maybeExisting.get());
 		ensureUpdateUniqueModified(ref);
@@ -100,7 +107,9 @@ public class Ingest {
 	public void updateResponse(String rootOrigin, Ref ref) {
 		var maybeExisting = refRepository.findOneByUrlAndOrigin(ref.getUrl(), ref.getOrigin());
 		if (maybeExisting.isEmpty()) throw new NotFoundException("Ref");
+		seal.strip(ref);
 		validate.response(rootOrigin, ref);
+		seal.audit(ref);
 		rng.update(rootOrigin, ref, maybeExisting.get());
 		meta.response(rootOrigin, ref);
 		ensureUpdateUniqueModified(ref);
@@ -110,6 +119,7 @@ public class Ingest {
 
 	@Timed(value = "jasper.ref", histogram = true)
 	public void silent(String rootOrigin, Ref ref) {
+		seal.audit(ref);
 		var ignored = ref.getMetadata() != null && ref.getMetadata().isIgnored();
 		var maybeExisting = refRepository.findOneByUrlAndOrigin(ref.getUrl(), ref.getOrigin());
 		if (maybeExisting.isEmpty()) {
@@ -134,7 +144,9 @@ public class Ingest {
 	@Timed(value = "jasper.ref", histogram = true)
 	public void push(String rootOrigin, Ref ref, boolean validation, boolean stripInvalidPlugins, boolean ignored) {
 		var generateMetadata = ref.getModified() == null || ref.getModified().isAfter(Instant.now().minus(5, ChronoUnit.MINUTES));
+		seal.strip(ref);
 		if (validation) validate.ref(rootOrigin, ref, stripInvalidPlugins);
+		seal.audit(ref);
 		Ref maybeExisting = null;
 		if (generateMetadata) {
 			maybeExisting = refRepository.findOneByUrlAndOrigin(ref.getUrl(), ref.getOrigin()).orElse(null);
