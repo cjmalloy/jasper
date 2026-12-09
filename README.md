@@ -6,7 +6,7 @@ Knowledge Management Server
 [![Gatling](https://github.com/cjmalloy/jasper/actions/workflows/gatling.yml/badge.svg)](https://cjmalloy.github.io/jasper/reports/latest-gatling/)
 [![E2E](https://github.com/cjmalloy/jasper/actions/workflows/e2e.yml/badge.svg)](https://cjmalloy.github.io/jasper/reports/latest-e2e/)
 [![Dependabot](https://img.shields.io/endpoint?url=https://cjmalloy.github.io/jasper/reports/dependabot-badge.json)](https://github.com/cjmalloy/jasper/security/dependabot)
-[![OpenAPI](https://img.shields.io/badge/OpenAPI-1.5.3-brightgreen)](https://editor.swagger.io/?url=https://raw.githubusercontent.com/cjmalloy/jasper/refs/heads/master/src/main/resources/swagger/api.yml)
+[![OpenAPI](https://img.shields.io/badge/OpenAPI-1.5.5-brightgreen)](https://editor.swagger.io/?url=https://raw.githubusercontent.com/cjmalloy/jasper/refs/heads/master/src/main/resources/swagger/api.yml)
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/jasper)](https://artifacthub.io/packages/helm/jasper/jasper)
 
 ## Quickstart
@@ -696,8 +696,9 @@ different nodes to run different workloads.
 | `emailHost`                | Email host used for sending emails.                                                             | `jasper.local`                             |
 | `maxSources`               | Maximum number of sources allowed per Ref.                                                      | `1000`                                     |
 | `fuzzySearch`              | Fuzzy and substring matching in Ref search.                                                     | `true`                                     |
-| `modSeals`                 | List of tags that act as mod seals (protected tags that only mods can add/remove).              | `["seal", "+seal", "_seal", "_moderated"]` |
+| `modSeals`                 | List of tags that act as mod seals (protected tags that only mods can add/remove).              | `["_moderated"]`                           |
 | `editorSeals`              | List of tags that act as editor seals.                                                          | `["plugin/qc"]`                            |
+| `cursorSeals`              | Seals removed on every non-admin edit, then the editor is recorded as `_seal/user/...`. System edits (e.g. replication) keep it and add `_seal/system/<timestamp>`. | `["seal", "+seal", "_seal"]`               |
 | `webOrigins`               | Whitelist of origins allowed web access. Supports wildcards.                                    | `[""]` (root origin only)                  |
 | `maxReplEntityBatch`       | Maximum batch size for the replicate controller.                                                | `500`                                      |
 | `sshOrigins`               | Whitelist of origins allowed to open SSH tunnels.                                               | `[""]` (root origin only)                  |
@@ -773,7 +774,7 @@ and each disabled index is dropped.
 | `responses`          | GIN index on responses metadata (PostgreSQL only), and an index for sorting and filtering by `metadata->responses`.                        | `true`        |
 | `internalResponses`  | GIN index on internal responses metadata (PostgreSQL only), and an index for sorting and filtering by `metadata->internalResponses`.       | `true`        |
 | `fulltext`           | Full text search index.                                                                                                                    | `true`        |
-| `fuzzy`              | Fuzzy and substring search indices: `pg_trgm` GIN on Ref title/comment/URL and Ext/User/Plugin/Template tag/name (PostgreSQL only).        | `true`        |
+| `fuzzy`              | Fuzzy and substring search indices: `pg_trgm` GIN on Ref title/URL and Ext/User/Plugin/Template tag/name (PostgreSQL only).                | `true`        |
 | `published`          | Index on the published date.                                                                                                               | `true`        |
 | `modified`           | Index on the modified date.                                                                                                                | `true`        |
 | `created`            | Index on the created date, used when sorting and filtering by `created`.                                                                   | `true`        |

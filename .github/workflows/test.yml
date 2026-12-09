@@ -96,9 +96,10 @@ jobs:
           cp target/surefire-reports/*.xml tests/ 2>/dev/null || true
           cp -r target/reports/* reports/ 2>/dev/null || true
           cp target/reports/surefire.html reports/index.html 2>/dev/null || true
+          cp src/site/resources/css/site.css reports/css/site.css 2>/dev/null || true
       # Common reporting steps
       - name: Publish Unit Test Results
-        uses: dorny/test-reporter@v3.2.0
+        uses: dorny/test-reporter@v3.3.1
         if: always()
         continue-on-error: true
         with:

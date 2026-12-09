@@ -12,7 +12,8 @@ import org.springframework.data.repository.Repository;
 @NoRepositoryBean
 public interface BackfillRepository extends Repository<Ref, RefId> {
 	/**
-	 * @param pinned if plugin/pinned is installed in the origin, so pinned Refs rank higher
+	 * Regenerate flagged metadata in the origin and sub-origins, computed as seen from the root origin.
+	 * @param pinned if plugin/pinned is installed in the root origin, so pinned Refs rank higher
 	 */
-	int backfillMetadata(String origin, boolean pinned, int batchSize);
+	int backfillMetadata(String rootOrigin, String origin, boolean pinned, int batchSize);
 }

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import jasper.domain.Metadata;
 import jasper.domain.Ref;
 import jasper.domain.RefId;
+import jasper.domain.proj.Cursor;
 import jasper.domain.proj.RefUrl;
 import jasper.domain.proj.RefView;
 import org.springframework.data.domain.Page;
@@ -306,6 +307,20 @@ public interface RefRepository extends JpaRepository<Ref, RefId>, JpaSpecificati
 	void dropMetadata(String origin);
 
 	/**
+	 * Mark a single Ref for regen.
+	 */
+	@Modifying(clearAutomatically = true, flushAutomatically = true)
+	@Transactional
+	@Query("""
+		UPDATE Ref r
+		SET r.metadata = jsonb_set(r.metadata, '{regen}', cast_to_jsonb('true'), true)
+		WHERE r.url = :url
+			AND r.origin = :origin
+			AND r.metadata IS NOT NULL
+			AND COALESCE(jsonb_object_field_text(r.metadata, 'regen'), 'false') != 'true'""")
+	void markRegen(String origin, String url);
+
+	/**
 	 * Mark every version of a Ref for regen if any version has the given tag.
 	 */
 	@Modifying(clearAutomatically = true, flushAutomatically = true)
@@ -366,5 +381,9 @@ public interface RefRepository extends JpaRepository<Ref, RefId>, JpaSpecificati
 			AND COALESCE(jsonb_object_field_text(jsonb_object_field(r.plugins, '_plugin/cache'), 'ban'), '') != 'true'
 			AND COALESCE(jsonb_object_field_text(jsonb_object_field(r.plugins, '_plugin/cache'), 'noStore'), '') != 'true'""")
 	boolean cacheExists(String id);
+
+	default int countAtMost(Specification<Ref> spec, int limit) {
+		return findBy(spec, q -> q.as(Cursor.class).limit(limit).all()).size();
+	}
 
 }

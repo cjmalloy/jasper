@@ -34,10 +34,10 @@ public interface BackfillRepositoryArchive extends BackfillRepository {
 		'modified', COALESCE(r.metadata->>'modified', to_char(NOW(), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
 		'expandedTags', (SELECT jsonb_agg(DISTINCT x.tag) FROM jsonb_array_elements_text(COALESCE(r.tags, '[]')) AS t(tag)
 			CROSS JOIN LATERAL (SELECT t.tag UNION SELECT left(t.tag, g.n - 1) FROM generate_series(1, length(t.tag)) AS g(n) WHERE substr(t.tag, g.n, 1) = '/') AS x(tag)),
-		'newResponse', COALESCE(NULLIF(r.metadata->>'newResponse', ''), to_char(GREATEST(r.created, (SELECT MAX(nre.created) FROM ref nre WHERE (nre.sources @> jsonb_build_array(r.url)) AND nre.url != r.url AND (:origin = '' OR nre.origin = :origin OR nre.origin LIKE concat(:origin, '.%')) AND nre.url !~ '^tag:/[_+]?user([/?]|$)' AND nre.metadata IS NOT NULL AND COALESCE(nre.metadata->>'obsolete', 'false') IN ('false', '0'))), 'YYYY-MM-DD"T"HH24:MI:SS.US"000Z"')),
-		'newReaction', COALESCE(NULLIF(r.metadata->>'newReaction', ''), to_char(GREATEST(r.created, (SELECT MAX(nra.modified) FROM ref nra WHERE (nra.sources @> jsonb_build_array(r.url)) AND nra.url != r.url AND (:origin = '' OR nra.origin = :origin OR nra.origin LIKE concat(:origin, '.%')) AND (nra.url ~ '^tag:/[_+]?user([/?]|$)' OR (nra.metadata IS NOT NULL AND COALESCE(nra.metadata->>'obsolete', 'false') IN ('false', '0'))) AND NOT EXISTS (SELECT 1 FROM ref nran WHERE nran.url = nra.url AND nran.origin = nra.origin AND nran.modified > nra.modified))), 'YYYY-MM-DD"T"HH24:MI:SS.US"000Z"')),
-		'responses', (SELECT jsonb_agg(re.url) FROM ref re WHERE (re.sources @> jsonb_build_array(r.url)) AND (:origin = '' OR re.origin = :origin OR re.origin LIKE concat(:origin, '.%')) AND re.metadata IS NOT NULL AND COALESCE(re.metadata->>'obsolete', 'false') IN ('false', '0') AND jsonb_exists(COALESCE(re.metadata->'expandedTags', re.tags), 'internal') = false),
-		'internalResponses', (SELECT jsonb_agg(ire.url) FROM ref ire WHERE (ire.sources @> jsonb_build_array(r.url)) AND (:origin = '' OR ire.origin = :origin OR ire.origin LIKE concat(:origin, '.%')) AND ire.metadata IS NOT NULL AND COALESCE(ire.metadata->>'obsolete', 'false') IN ('false', '0') AND jsonb_exists(COALESCE(ire.metadata->'expandedTags', ire.tags), 'internal') = true),
+		'newResponse', COALESCE(NULLIF(r.metadata->>'newResponse', ''), to_char(GREATEST(r.created, (SELECT MAX(nre.created) FROM ref nre WHERE (nre.sources @> jsonb_build_array(r.url)) AND nre.url != r.url AND (:rootOrigin = '' OR nre.origin = :rootOrigin OR nre.origin LIKE concat(:rootOrigin, '.%')) AND nre.url !~ '^tag:/[_+]?user([/?]|$)' AND nre.metadata IS NOT NULL AND COALESCE(nre.metadata->>'obsolete', 'false') IN ('false', '0'))), 'YYYY-MM-DD"T"HH24:MI:SS.US"000Z"')),
+		'newReaction', COALESCE(NULLIF(r.metadata->>'newReaction', ''), to_char(GREATEST(r.created, (SELECT MAX(nra.modified) FROM ref nra WHERE (nra.sources @> jsonb_build_array(r.url)) AND nra.url != r.url AND (:rootOrigin = '' OR nra.origin = :rootOrigin OR nra.origin LIKE concat(:rootOrigin, '.%')) AND (nra.url ~ '^tag:/[_+]?user([/?]|$)' OR (nra.metadata IS NOT NULL AND COALESCE(nra.metadata->>'obsolete', 'false') IN ('false', '0'))) AND NOT EXISTS (SELECT 1 FROM ref nran WHERE nran.url = nra.url AND nran.origin = nra.origin AND nran.modified > nra.modified))), 'YYYY-MM-DD"T"HH24:MI:SS.US"000Z"')),
+		'responses', (SELECT jsonb_agg(re.url) FROM ref re WHERE (re.sources @> jsonb_build_array(r.url)) AND (:rootOrigin = '' OR re.origin = :rootOrigin OR re.origin LIKE concat(:rootOrigin, '.%')) AND re.metadata IS NOT NULL AND COALESCE(re.metadata->>'obsolete', 'false') IN ('false', '0') AND jsonb_exists(COALESCE(re.metadata->'expandedTags', re.tags), 'internal') = false),
+		'internalResponses', (SELECT jsonb_agg(ire.url) FROM ref ire WHERE (ire.sources @> jsonb_build_array(r.url)) AND (:rootOrigin = '' OR ire.origin = :rootOrigin OR ire.origin LIKE concat(:rootOrigin, '.%')) AND ire.metadata IS NOT NULL AND COALESCE(ire.metadata->>'obsolete', 'false') IN ('false', '0') AND jsonb_exists(COALESCE(ire.metadata->'expandedTags', ire.tags), 'internal') = true),
 		'plugins', COALESCE((SELECT jsonb_object_agg(lp.tag, lp.cnt) FROM (
 			SELECT t.tag, COUNT(DISTINCT lpre.url) AS cnt FROM ref lpre
 				CROSS JOIN LATERAL jsonb_array_elements_text(COALESCE(lpre.metadata->'expandedTags', lpre.tags)) AS t(tag)
@@ -47,7 +47,7 @@ public interface BackfillRepositoryArchive extends BackfillRepository {
 		'remotePlugins', COALESCE((SELECT jsonb_object_agg(rp.tag, rp.cnt) FROM (
 			SELECT t.tag, COUNT(DISTINCT (pre.url, pre.origin)) AS cnt FROM ref pre
 				CROSS JOIN LATERAL jsonb_array_elements_text(COALESCE(pre.metadata->'expandedTags', pre.tags)) AS t(tag)
-			WHERE (pre.sources @> jsonb_build_array(r.url)) AND pre.url != r.url AND (:origin = '' OR pre.origin = :origin OR pre.origin LIKE concat(:origin, '.%')) AND (pre.url ~ '^tag:/[_+]?user([/?]|$)' OR (pre.metadata IS NOT NULL AND COALESCE(pre.metadata->>'obsolete', 'false') IN ('false', '0'))) AND NOT EXISTS (SELECT 1 FROM ref pren WHERE pren.url = pre.url AND pren.origin = pre.origin AND pren.modified > pre.modified) AND t.tag ~ '^[_+]?plugin(/|$)'
+			WHERE (pre.sources @> jsonb_build_array(r.url)) AND pre.url != r.url AND (:rootOrigin = '' OR pre.origin = :rootOrigin OR pre.origin LIKE concat(:rootOrigin, '.%')) AND (pre.url ~ '^tag:/[_+]?user([/?]|$)' OR (pre.metadata IS NOT NULL AND COALESCE(pre.metadata->>'obsolete', 'false') IN ('false', '0'))) AND NOT EXISTS (SELECT 1 FROM ref pren WHERE pren.url = pre.url AND pren.origin = pre.origin AND pren.modified > pre.modified) AND t.tag ~ '^[_+]?plugin(/|$)'
 			GROUP BY t.tag
 		) rp), CAST('{}' AS jsonb)),
 		'userUrls', COALESCE((SELECT jsonb_object_agg(uu.tag, uu.urls) FROM (
@@ -59,22 +59,22 @@ public interface BackfillRepositoryArchive extends BackfillRepository {
 				END AS url FROM ref ure
 					CROSS JOIN LATERAL (SELECT regexp_replace(ure.url, '^tag:/[_+](user([/?]|$))', 'tag:/\\1') AS url) AS pu
 					CROSS JOIN LATERAL jsonb_array_elements_text(COALESCE(ure.metadata->'expandedTags', ure.tags)) AS t(tag)
-				WHERE (ure.sources @> jsonb_build_array(r.url)) AND ure.url != r.url AND ure.origin = :origin AND (ure.url ~ '^tag:/[_+]?user([/?]|$)' OR (ure.metadata IS NOT NULL AND COALESCE(ure.metadata->>'obsolete', 'false') IN ('false', '0'))) AND NOT EXISTS (SELECT 1 FROM ref uren WHERE uren.url = ure.url AND uren.origin = ure.origin AND uren.modified > ure.modified) AND t.tag ~ '^[_+]?plugin/user(/|$)'
+				WHERE (ure.sources @> jsonb_build_array(r.url)) AND ure.url != r.url AND ure.origin = :rootOrigin AND (ure.url ~ '^tag:/[_+]?user([/?]|$)' OR (ure.metadata IS NOT NULL AND COALESCE(ure.metadata->>'obsolete', 'false') IN ('false', '0'))) AND NOT EXISTS (SELECT 1 FROM ref uren WHERE uren.url = ure.url AND uren.origin = ure.origin AND uren.modified > ure.modified) AND t.tag ~ '^[_+]?plugin/user(/|$)'
 				UNION ALL
 				SELECT kt.tag, ku.url FROM jsonb_each(CASE WHEN jsonb_typeof(r.metadata->'userUrls') = 'object' THEN r.metadata->'userUrls' END) AS kt(tag, urls)
 					CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(kt.urls) = 'array' THEN kt.urls ELSE CAST('[]' AS jsonb) END) AS ku(url)
-				WHERE ku.url IS NOT NULL AND COALESCE(substring(split_part(ku.url, '?', 1) FROM '@.*$'), '') != :origin
+				WHERE ku.url IS NOT NULL AND COALESCE(substring(split_part(ku.url, '?', 1) FROM '@.*$'), '') != :rootOrigin
 			) u
 			GROUP BY u.tag
 		) uu), CAST('{}' AS jsonb)),
 		'obsolete', EXISTS (SELECT 1 FROM ref n
 			CROSS JOIN LATERAL (SELECT (CASE WHEN :pinned = true
 				AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(COALESCE(n.tags, '[]')) AS t(tag) WHERE t.tag = 'plugin/pinned' OR t.tag LIKE 'plugin/pinned/%')
-			THEN CASE WHEN n.origin = :origin THEN 2 ELSE 1 END ELSE 0 END) AS rank) AS nr
+			THEN CASE WHEN n.origin = :rootOrigin THEN 2 ELSE 1 END ELSE 0 END) AS rank) AS nr
 			CROSS JOIN LATERAL (SELECT (CASE WHEN :pinned = true
 				AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(COALESCE(r.tags, '[]')) AS t(tag) WHERE t.tag = 'plugin/pinned' OR t.tag LIKE 'plugin/pinned/%')
-			THEN CASE WHEN r.origin = :origin THEN 2 ELSE 1 END ELSE 0 END) AS rank) AS rr
-			WHERE n.url = r.url AND (:origin = '' OR n.origin = :origin OR n.origin LIKE concat(:origin, '.%'))
+			THEN CASE WHEN r.origin = :rootOrigin THEN 2 ELSE 1 END ELSE 0 END) AS rank) AS rr
+			WHERE n.url = r.url AND (:rootOrigin = '' OR n.origin = :rootOrigin OR n.origin LIKE concat(:rootOrigin, '.%'))
 				AND ((n.origin = r.origin AND n.modified > r.modified)
 					OR (NOT EXISTS (SELECT 1 FROM ref nn WHERE nn.url = n.url AND nn.origin = n.origin AND nn.modified > n.modified)
 						AND (nr.rank > rr.rank OR (nr.rank = rr.rank AND n.modified > r.modified))))),
@@ -82,5 +82,5 @@ public interface BackfillRepositoryArchive extends BackfillRepository {
 		'ignored', CASE WHEN r.metadata->>'ignored' = 'true' THEN true END
 	))
 	WHERE EXISTS (SELECT * from rows WHERE r.url = rows.url AND r.origin = rows.origin AND r.modified = rows.modified)""")
-	int backfillMetadata(String origin, boolean pinned, int batchSize);
+	int backfillMetadata(String rootOrigin, String origin, boolean pinned, int batchSize);
 }

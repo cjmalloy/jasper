@@ -84,6 +84,6 @@ public class NoMetadataBackfillIT {
 	}
 
 	int backfill(String origin, int batchSize) {
-		return backfillRepository.backfillMetadata(origin, configCache.getPlugin("plugin/pinned", origin).isPresent(), batchSize);
+		return backfillRepository.backfillMetadata(origin, origin, configCache.getPlugin("plugin/pinned", origin).isPresent(), batchSize);
 	}
 }

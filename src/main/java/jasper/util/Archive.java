@@ -19,7 +19,7 @@ import static org.apache.commons.lang3.StringUtils.isEmpty;
 /**
  * In archive mode a blank version is a tombstone: every non-key content field is empty.
  * The key (url or tag, origin) and date fields (modified, published, created) are not considered,
- * since they may still be set on a deleted Ref.
+ * since they may still be set on a deleted Ref. Audit seals are added on every write, so _seal tags are ignored.
  */
 public final class Archive {
 
@@ -29,7 +29,7 @@ public final class Archive {
 		if (ref.hasTag("plugin/delete")) return true;
 		return isEmpty(ref.getTitle())
 			&& isEmpty(ref.getComment())
-			&& empty(ref.getTags())
+			&& noContentTags(ref.getTags())
 			&& empty(ref.getSources())
 			&& empty(ref.getAlternateUrls())
 			&& empty(ref.getPlugins());
@@ -39,7 +39,7 @@ public final class Archive {
 		if (ref.getTags() != null && ref.getTags().stream().anyMatch(t -> matchesTag("plugin/delete", t))) return true;
 		return isEmpty(ref.getTitle())
 			&& isEmpty(ref.getComment())
-			&& empty(ref.getTags())
+			&& noContentTags(ref.getTags())
 			&& empty(ref.getSources())
 			&& empty(ref.getAlternateUrls())
 			&& empty(ref.getPlugins());
@@ -85,6 +85,10 @@ public final class Archive {
 	public static Instant nextModified(Instant now, Instant cursor) {
 		if (cursor == null || now.truncatedTo(MICROS).isAfter(cursor)) return now.truncatedTo(MICROS);
 		return cursor.truncatedTo(MICROS).plus(1, MICROS);
+	}
+
+	private static boolean noContentTags(Collection<String> tags) {
+		return tags == null || tags.stream().allMatch(t -> matchesTag("_seal", t));
 	}
 
 	private static boolean empty(Collection<?> c) {

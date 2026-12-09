@@ -68,7 +68,7 @@ public class TaggerIT {
 		assertThat(tagger.getInternalResponse("plugin/script/feed", "", URL)).isEqualTo("\"abc\"");
 		var response = refRepository.findOneByUrlAndOrigin("tag:/plugin/script/feed?url=" + URL, "").get();
 		assertThat(response.getSources()).containsExactly(URL);
-		assertThat(response.getTags()).containsExactly("internal");
+		assertThat(response.getTags()).containsExactly("internal", "_seal/user/tester");
 		var fetched = refRepository.findOneByUrlAndOrigin(URL, "").get();
 		assertThat(fetched.getModified()).isEqualTo(modified);
 		assertThat(fetched.getTags()).isEqualTo(source.getTags());
@@ -143,6 +143,22 @@ public class TaggerIT {
 		var fetched = refRepository.findOneByUrlAndOrigin(URL, "").get();
 		assertThat(fetched.getTags())
 			.contains("test");
+	}
+
+	@Test
+	void testTagExistingRefWithInvalidPluginAddsAuditSeal() {
+		var ref = refWithTags(URL, "_seal/user/other");
+		var plugins = objectMapper.createObjectNode();
+		plugins.set("plugin/test", objectMapper.createObjectNode());
+		ref.setPlugins(plugins);
+		refRepository.save(ref);
+
+		tagger.tag(URL, "", "test");
+
+		var fetched = refRepository.findOneByUrlAndOrigin(URL, "").get();
+		assertThat(fetched.getTags())
+			.contains("test", "_seal/user/tester")
+			.doesNotContain("_seal/user/other");
 	}
 
 	@Test

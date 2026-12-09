@@ -51,6 +51,8 @@ import java.util.stream.Stream;
 import static jasper.component.FileCache.CACHE;
 import static jasper.component.Replicator.isDeletorTag;
 import static jasper.domain.proj.Tag.matchesTag;
+import static jasper.repository.spec.OriginSpec.isUnderOrigin;
+import static jasper.repository.spec.RefSpec.isUrl;
 
 @Component
 public class Backup {
@@ -95,6 +97,9 @@ public class Backup {
 
 	@Autowired
 	ConfigCache configs;
+
+	@Autowired
+	Meta meta;
 
 	public record BackupStream(InputStream inputStream, long size) {}
 
@@ -358,22 +363,41 @@ public class Backup {
 
 	/**
 	 * Will first drop and then regenerate all metadata
-	 * for the given origin and all sub-origins.
+	 * for the given origin and all sub-origins, as seen from the root origin.
 	 */
 	@Async
 	@Counted(value = "jasper.backup")
-	public void regen(String origin) {
+	public void regen(String rootOrigin, String origin) {
 		var start = Instant.now();
 		logger.info("{} Starting Backfill", origin);
 		refRepository.dropMetadata(origin);
 		logger.info("{} Cleared old metadata", origin);
-		var pinned = configs.getPlugin("plugin/pinned", origin).isPresent();
+		var pinned = configs.getPlugin("plugin/pinned", rootOrigin).isPresent();
 		int count = 0;
-		while (props.getBackfillBatchSize() == backfillRepository.backfillMetadata(origin, pinned, props.getBackfillBatchSize())) {
+		while (props.getBackfillBatchSize() == backfillRepository.backfillMetadata(rootOrigin, origin, pinned, props.getBackfillBatchSize())) {
 			count += props.getBackfillBatchSize();
 			logger.info("{} Generating metadata... {} done", origin, count);
 		}
 		logger.info("{} Finished Backfill in {}", origin, Duration.between(start, Instant.now()));
+	}
+
+	/**
+	 * Immediately regenerate metadata for every version of a Ref in the origin and sub-origins.
+	 */
+	@Counted(value = "jasper.backup")
+	public void regen(String rootOrigin, String origin, String url) {
+		for (var ref : refRepository.findAll(isUrl(url).and(isUnderOrigin(origin)))) {
+			meta.regen(rootOrigin, ref);
+			refRepository.updateMetadata(ref.getUrl(), ref.getOrigin(), ref.getModified(), ref.getMetadata());
+		}
+	}
+
+	/**
+	 * Flag a single Ref for regen by the background backfill.
+	 */
+	@Counted(value = "jasper.backup")
+	public void mark(String origin, String url) {
+		refRepository.markRegen(origin, url);
 	}
 
 	@Timed(value = "jasper.backup", histogram = true)

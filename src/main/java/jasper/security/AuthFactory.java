@@ -10,6 +10,7 @@ import org.springframework.security.web.authentication.preauth.PreAuthenticatedA
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Optional;
 
 import static jasper.domain.User.ROLES;
 import static org.apache.commons.lang3.StringUtils.isBlank;
@@ -28,8 +29,13 @@ public class AuthFactory {
 		this.refRepository = refRepository;
 	}
 
+	/**
+	 * Create an {@link Auth} that can be used outside of an HTTP request.
+	 * No {@link jasper.component.ProfileManager} is provided, since it depends on the
+	 * request-scoped {@link Auth}, so only local user roles are checked.
+	 */
 	public Auth create() {
-		return new Auth(props, roleHierarchy, configs, refRepository);
+		return new Auth(props, roleHierarchy, configs, refRepository, Optional.empty());
 	}
 
 	/**

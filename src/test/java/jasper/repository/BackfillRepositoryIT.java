@@ -324,6 +324,29 @@ public class BackfillRepositoryIT {
 
 	@Test
 	@DisabledOnSqlite
+	void testBackfillMetadata_SubOriginUsesRootOrigin() {
+		var root = new Ref();
+		root.setUrl("http://example.com/parent");
+		root.setOrigin("@a");
+		root.setModified(Instant.now());
+		root.setMetadata(Metadata.builder().regen(true).build());
+		refRepository.save(root);
+
+		var sub = new Ref();
+		sub.setUrl("http://example.com/parent");
+		sub.setOrigin("@a.b");
+		sub.setModified(Instant.now().minusSeconds(60));
+		sub.setMetadata(Metadata.builder().regen(true).build());
+		refRepository.save(sub);
+
+		backfill("@a", "@a.b", 10);
+
+		assertThat(refRepository.findOneByUrlAndOrigin(sub.getUrl(), "@a.b").get().getMetadata().isObsolete()).isTrue();
+		assertThat(refRepository.findOneByUrlAndOrigin(root.getUrl(), "@a").get().getMetadata().isRegen()).isTrue();
+	}
+
+	@Test
+	@DisabledOnSqlite
 	void testBackfillMetadata_NormalizesProtectedUserTag() {
 		var parent = new Ref();
 		parent.setUrl("http://example.com/parent");
@@ -821,6 +844,10 @@ public class BackfillRepositoryIT {
 	}
 
 	int backfill(String origin, int batchSize) {
-		return backfillRepository.backfillMetadata(origin, configCache.getPlugin("plugin/pinned", origin).isPresent(), batchSize);
+		return backfill(origin, origin, batchSize);
+	}
+
+	int backfill(String rootOrigin, String origin, int batchSize) {
+		return backfillRepository.backfillMetadata(rootOrigin, origin, configCache.getPlugin("plugin/pinned", rootOrigin).isPresent(), batchSize);
 	}
 }

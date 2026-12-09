@@ -54,9 +54,11 @@ public interface Config {
 		@Builder.Default
 		private boolean fuzzySearch = true;
 		@Builder.Default
-		private List<String> modSeals = List.of("seal", "+seal", "_seal", "_moderated");
+		private List<String> modSeals = List.of("_moderated");
 		@Builder.Default
 		private List<String> editorSeals = List.of("plugin/qc");
+		@Builder.Default
+		private List<String> cursorSeals = List.of("seal", "+seal", "_seal");
 		/**
 		 * Whitelist origins to be allowed web access.
 		 */
@@ -223,6 +225,7 @@ public interface Config {
 			if (server.getFuzzySearch() != null) wrapped = wrapped.withFuzzySearch(server.getFuzzySearch());
 			if (isNotEmpty(server.getModSeals())) wrapped = wrapped.withModSeals(server.getModSeals());
 			if (isNotEmpty(server.getEditorSeals())) wrapped = wrapped.withEditorSeals(server.getEditorSeals());
+			if (isNotEmpty(server.getCursorSeals())) wrapped = wrapped.withCursorSeals(server.getCursorSeals());
 			if (isNotEmpty(server.getWebOrigins())) wrapped = wrapped.withWebOrigins(server.getWebOrigins());
 			if (server.getMaxReplEntityBatch() != null) wrapped = wrapped.withMaxReplEntityBatch(server.getMaxReplEntityBatch());
 			if (isNotEmpty(server.getSshOrigins())) wrapped = wrapped.withSshOrigins(server.getSshOrigins());

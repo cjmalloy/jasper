@@ -74,6 +74,7 @@ public class NoMetadataIT {
 		ingest.create("", ref(URL, ""));
 
 		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").orElseThrow().getMetadata().getExpandedTags())
+			.filteredOn(t -> !t.startsWith("_seal"))
 			.containsExactlyInAnyOrder("public", "plugin/comment", "plugin");
 	}
 
@@ -111,6 +112,7 @@ public class NoMetadataIT {
 
 		assertThat(ref.getMetadata().getUserUrls()).isNullOrEmpty();
 		assertThat(ref.getMetadata().getExpandedTags())
+			.filteredOn(t -> !t.startsWith("_seal"))
 			.containsExactlyInAnyOrder("public", "plugin/comment", "plugin");
 	}
 }

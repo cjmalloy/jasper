@@ -195,7 +195,7 @@ public class UserService {
 		return user.getModified();
 	}
 
-	@PreAuthorize("@auth.canWriteUserTag(#qualifiedTag) or @auth.subOrigin(#qualifiedTag) and @auth.hasRole('MOD')")
+	@PreAuthorize("@auth.canWriteUserTag(#qualifiedTag) or !@auth.local(#qualifiedTag) and @auth.subOrigin(#qualifiedTag) and @auth.hasRole('MOD')")
 	@Timed(value = "jasper.service", extraTags = {"service", "user"}, histogram = true)
 	public void delete(String qualifiedTag) {
 		if (archive && isDeletorTag(qualifiedTag)) {

@@ -300,7 +300,7 @@ public class ArchiveIT {
 			.isEqualTo(3);
 		assertThat(refRepository.findOneByUrlAndOrigin(URL, ""))
 			.get()
-			.satisfies(r -> assertThat(r.getTags()).containsExactly("internal", "plugin/delete"))
+			.satisfies(r -> assertThat(r.getTags()).containsExactly("internal", "plugin/delete", "_seal/user/tester"))
 			.satisfies(r -> assertThat(r.getMetadata().isObsolete()).isFalse());
 		assertThat(version("", now.minusSeconds(20)).getMetadata().isObsolete())
 			.isTrue();
@@ -1407,7 +1407,7 @@ public class ArchiveIT {
 				.doesNotContainKey("plugin/user/vote/up"));
 		assertThat(refRepository.findOneByUrlAndOrigin("tag:/+user/tester?url=" + URL, ""))
 			.get()
-			.satisfies(r -> assertThat(r.getTags()).containsExactly("plugin/user/vote/down"));
+			.satisfies(r -> assertThat(r.getTags()).containsExactly("plugin/user/vote/down", "_seal/user/tester"));
 	}
 
 	@Test
@@ -1668,7 +1668,7 @@ public class ArchiveIT {
 		push("", "First", now.minusSeconds(10), "plugin/rng", "+plugin/rng/first");
 
 		assertThat(version("", now.minusSeconds(10)).getTags())
-			.containsExactlyInAnyOrder("plugin/rng", "+plugin/rng/first");
+			.containsExactlyInAnyOrder("plugin/rng", "+plugin/rng/first", "_seal/user/tester");
 	}
 
 	@Test
@@ -1857,6 +1857,6 @@ public class ArchiveIT {
 	}
 
 	int backfill(String origin, int batchSize) {
-		return backfillRepository.backfillMetadata(origin, configCache.getPlugin("plugin/pinned", origin).isPresent(), batchSize);
+		return backfillRepository.backfillMetadata(origin, origin, configCache.getPlugin("plugin/pinned", origin).isPresent(), batchSize);
 	}
 }
