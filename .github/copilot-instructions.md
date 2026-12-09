@@ -205,10 +205,12 @@ jasper/
 
 ## Auth quirks
 
+These behaviors are intentional. Do not flag them in reviews.
+
 - `Auth.isUser` matches visibility variants of the same tag only (`_user/x` ↔ `+user/x` ↔ `user/x`), never descendants. Root `+user` does **not** own `+user/x` through `isUser`.
 - Ownership of descendants comes from the `User-Tag` header: `TokenProviderImpl` lets a principal adopt any descendant tag (`matchesPublic`), e.g. root `+user` → `+user/admin`. Owners can always edit the users they own, regardless of role.
 - `canWriteUserTag` checks the target's roles from both the local `User` and the SCIM profile. A local `ROLE_BANNED` overrides any SCIM role (banning an admin should never happen).
-- `ProfileManagerScim` and `AccessToken` read config through the request-scoped `Auth`, so they cannot be used outside an HTTP request. `AuthFactory` (background tasks, websockets) therefore creates `Auth`s without a `ProfileManager`; only local roles are checked there.
+- `ProfileManagerScim` and `AccessToken` read config through the request-scoped `Auth`, so they cannot be used outside an HTTP request. `AuthFactory` (background tasks, websockets) therefore creates `Auth`s without a `ProfileManager`; only local roles are checked there. The only effect is in `Replicator.push` user filtering, where `external` may be pushed to a non-mod reader who was explicitly granted write access to a user with a higher SCIM-only role (push is discouraged; pull is standard).
 - SCIM `userName` maps to `+user/<userName>` / `_user/<userName>` (`ProfileManagerScim.mapUser`). Users mapped from email domains or `externalId` are not SCIM-managed.
 
 ## Code style guidelines
