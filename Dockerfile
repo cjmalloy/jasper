@@ -41,6 +41,7 @@ CMD mvn -gs settings.xml test jacoco:report surefire-report:report; \
 		mkdir -p /reports && \
 		cp -r target/reports/* /reports/ && \
 		cp target/reports/surefire.html /reports/index.html && \
+		cp src/site/resources/css/site.css /reports/css/site.css && \
 		mkdir -p /reports/coverage && \
 		if [ -d target/site/jacoco ]; then cp -r target/site/jacoco/* /reports/coverage/; fi
 

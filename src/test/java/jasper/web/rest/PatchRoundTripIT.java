@@ -419,7 +419,7 @@ class PatchRoundTripIT {
 	void assertRef(ObjectNode ref) throws Exception {
 		assertThat(ref.get("url").asText()).isEqualTo(URL);
 		assertThat(ref.get("comment").asText()).isEqualTo("Comment");
-		assertThat(ref.get("tags")).hasToString("[\"public\",\"+user/tester\",\"plugin/rt\"]");
+		assertThat(ref.get("tags")).hasToString("[\"public\",\"+user/tester\",\"plugin/rt\",\"_seal/user/tester\"]");
 		assertThat(ref.get("sources")).hasToString("[\"https://www.example.com/source\"]");
 		assertThat(ref.get("alternateUrls")).hasToString("[\"https://www.example.com/alt\"]");
 		assertThat(ref.get("published").asText()).isEqualTo("2020-01-02T03:04:05.123456Z");

@@ -6,7 +6,7 @@ Knowledge Management Server
 [![Gatling](https://github.com/cjmalloy/jasper/actions/workflows/gatling.yml/badge.svg)](https://cjmalloy.github.io/jasper/reports/latest-gatling/)
 [![E2E](https://github.com/cjmalloy/jasper/actions/workflows/e2e.yml/badge.svg)](https://cjmalloy.github.io/jasper/reports/latest-e2e/)
 [![Dependabot](https://img.shields.io/endpoint?url=https://cjmalloy.github.io/jasper/reports/dependabot-badge.json)](https://github.com/cjmalloy/jasper/security/dependabot)
-[![OpenAPI](https://img.shields.io/badge/OpenAPI-1.5.3-brightgreen)](https://editor.swagger.io/?url=https://raw.githubusercontent.com/cjmalloy/jasper/refs/heads/master/src/main/resources/swagger/api.yml)
+[![OpenAPI](https://img.shields.io/badge/OpenAPI-1.5.5-brightgreen)](https://editor.swagger.io/?url=https://raw.githubusercontent.com/cjmalloy/jasper/refs/heads/master/src/main/resources/swagger/api.yml)
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/jasper)](https://artifacthub.io/packages/helm/jasper/jasper)
 
 ## Quickstart
@@ -194,9 +194,9 @@ Examples:
 Spatial columns (`:geo`) read GeoJSON geometries, `Feature` and `FeatureCollection` objects (such as the jasper-ui
 `plugin/geo/*` plugins), or `{lat, lng}` / `{lat, lon}` / `{latitude, longitude}` objects (WGS84, SRID 4326).
 A `Point` at `[0, 0]` is treated as unset, and invalid shapes such as unclosed rings are repaired. On PostgreSQL,
-PostGIS is enabled automatically when available (without it, spatial queries return 400), and `:geo` entries in
-`hotPlugins` (e.g. `"plugin/geo/point:geo"`) build GiST spatial indexes for `bbox`, `near`, and `:geo(lon;lat)`
-distance sorts. SQLite uses approximate unindexed in-process functions instead.
+PostGIS is enabled automatically when available, and `:geo` entries in `hotPlugins` (e.g. `"plugin/geo/point:geo"`)
+build GiST spatial indexes for `bbox`, `near`, and `:geo(lon;lat)` distance sorts. Without PostGIS, PostgreSQL uses
+approximate unindexed PL/pgSQL functions, and SQLite uses the same approximation as in-process functions.
 
 Filters and sorts on private plugins or tags (`_plugin/...`) need read access, otherwise filters are rejected with
 `403 Forbidden` and sorts are ignored.
@@ -696,8 +696,9 @@ different nodes to run different workloads.
 | `emailHost`                | Email host used for sending emails.                                                             | `jasper.local`                             |
 | `maxSources`               | Maximum number of sources allowed per Ref.                                                      | `1000`                                     |
 | `fuzzySearch`              | Fuzzy and substring matching in Ref search.                                                     | `true`                                     |
-| `modSeals`                 | List of tags that act as mod seals (protected tags that only mods can add/remove).              | `["seal", "+seal", "_seal", "_moderated"]` |
+| `modSeals`                 | List of tags that act as mod seals (protected tags that only mods can add/remove).              | `["_moderated"]`                           |
 | `editorSeals`              | List of tags that act as editor seals.                                                          | `["plugin/qc"]`                            |
+| `cursorSeals`              | Seals removed on every non-admin edit, then the editor is recorded as `_seal/user/...`. System edits (e.g. replication) keep it and add `_seal/system/<timestamp>`. | `["seal", "+seal", "_seal"]`               |
 | `webOrigins`               | Whitelist of origins allowed web access. Supports wildcards.                                    | `[""]` (root origin only)                  |
 | `maxReplEntityBatch`       | Maximum batch size for the replicate controller.                                                | `500`                                      |
 | `sshOrigins`               | Whitelist of origins allowed to open SSH tunnels. Tunnels prefer ML-KEM key exchange.           | `[""]` (root origin only)                  |
@@ -773,7 +774,7 @@ and each disabled index is dropped.
 | `responses`          | GIN index on responses metadata (PostgreSQL only), and an index for sorting and filtering by `metadata->responses`.                        | `true`        |
 | `internalResponses`  | GIN index on internal responses metadata (PostgreSQL only), and an index for sorting and filtering by `metadata->internalResponses`.       | `true`        |
 | `fulltext`           | Full text search index.                                                                                                                    | `true`        |
-| `fuzzy`              | Fuzzy and substring search indices: `pg_trgm` GIN on Ref title/comment/URL and Ext/User/Plugin/Template tag/name (PostgreSQL only).        | `true`        |
+| `fuzzy`              | Fuzzy and substring search indices: `pg_trgm` GIN on Ref title/URL and Ext/User/Plugin/Template tag/name (PostgreSQL only).                | `true`        |
 | `published`          | Index on the published date.                                                                                                               | `true`        |
 | `modified`           | Index on the modified date.                                                                                                                | `true`        |
 | `created`            | Index on the created date, used when sorting and filtering by `created`.                                                                   | `true`        |
@@ -1286,7 +1287,8 @@ When playing on mutually replicating servers, each server is trusted to generate
 ## Developing
 Run a dev server with `docker compose up`.  
 Run a supporting dev database and cache with `docker compose up db redis -d`.  
-The dev database includes PostGIS; use `POSTGIS=false docker compose up --build db` for plain PostgreSQL.
+The dev database is plain PostgreSQL, so spatial queries use the approximate fallback functions.  
+If your dev database volume was created with the old PostGIS image, reset it with `docker compose down -v` first.
 
 ### Build
 
