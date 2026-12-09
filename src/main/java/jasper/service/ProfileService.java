@@ -10,7 +10,6 @@ import org.apache.commons.compress.utils.Sets;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.data.domain.Page;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 
@@ -57,14 +56,6 @@ public class ProfileService {
 		}
 	}
 
-	private void checkNotAdmin(String qualifiedTag) {
-		if (auth.hasRole(ADMIN)) return;
-		var profile = profileManager.getUser(qualifiedTag.substring("+user/".length()));
-		if (profile != null && ADMIN.equals(profile.getRole())) {
-			throw new AccessDeniedException("Cannot modify admin user.");
-		}
-	}
-
 	private String[] getRoles(String qualifiedTag, String role) {
 		if (!ROLES.contains(role)) {
 			throw new InvalidUserProfileException("Invalid role: " + role);
@@ -88,10 +79,9 @@ public class ProfileService {
 		return profileManager.getUsers(auth.getOrigin(), pageNumber, pageSize);
 	}
 
-	@PreAuthorize("(@auth.isUser(#qualifiedTag) or @auth.rootMod() and @auth.canWriteUserTag(#qualifiedTag)) and @auth.freshLogin()")
+	@PreAuthorize("(@auth.isUser(#qualifiedTag) or @auth.rootMod()) and @auth.canWriteUserTag(#qualifiedTag) and @auth.freshLogin()")
 	@Timed(value = "jasper.service", extraTags = {"service", "profile"}, histogram = true)
 	public void changePassword(String qualifiedTag, String password) {
-		if (!auth.isUser(qualifiedTag)) checkNotAdmin(qualifiedTag);
 		profileManager.changePassword(qualifiedTag.substring("+user/".length()), password);
 	}
 
@@ -99,7 +89,6 @@ public class ProfileService {
 	@Timed(value = "jasper.service", extraTags = {"service", "profile"}, histogram = true)
 	public void changeRole(String qualifiedTag, String role) {
 		validateRole(role);
-		checkNotAdmin(qualifiedTag);
 		profileManager.changeRoles(qualifiedTag.substring("+user/".length()), getRoles(qualifiedTag, role));
 	}
 
@@ -109,14 +98,12 @@ public class ProfileService {
 		if (!active && auth.getUserTag().tag.equals(qualifiedTag)) {
 			throw new DeactivateSelfException();
 		}
-		checkNotAdmin(qualifiedTag);
 		profileManager.setActive(qualifiedTag.substring("+user/".length()), active);
 	}
 
 	@PreAuthorize("@auth.rootMod() and @auth.canWriteUserTag(#qualifiedTag)")
 	@Timed(value = "jasper.service", extraTags = {"service", "profile"}, histogram = true)
 	public void delete(String qualifiedTag) {
-		checkNotAdmin(qualifiedTag);
 		profileManager.deleteUser(qualifiedTag.substring("+user/".length()));
 	}
 }

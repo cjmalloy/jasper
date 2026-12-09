@@ -2,6 +2,7 @@ package jasper.security;
 
 import jakarta.annotation.PostConstruct;
 import jasper.component.ConfigCache;
+import jasper.component.ProfileManager;
 import jasper.config.Config.SecurityConfig;
 import jasper.config.Props;
 import jasper.config.WebSocketConfig;
@@ -11,6 +12,7 @@ import jasper.domain.proj.HasOrigin;
 import jasper.domain.proj.HasTags;
 import jasper.domain.proj.Tag;
 import jasper.errors.FreshLoginException;
+import jasper.errors.NotFoundException;
 import jasper.repository.RefRepository;
 import jasper.repository.filter.Query;
 import jasper.repository.filter.RefFilter;
@@ -23,6 +25,7 @@ import jasper.service.dto.UserDto;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -160,6 +163,7 @@ public class Auth {
 	RoleHierarchy roleHierarchy;
 	ConfigCache configs;
 	RefRepository refRepository;
+	Optional<ProfileManager> profileManager;
 
 	// Cache
 	protected Authentication authentication;
@@ -174,11 +178,17 @@ public class Auth {
 	protected List<QualifiedTag> tagReadAccess;
 	protected List<QualifiedTag> tagWriteAccess;
 
-	public Auth(Props props, RoleHierarchy roleHierarchy, ConfigCache configs, RefRepository refRepository) {
+	@Autowired
+	public Auth(Props props, RoleHierarchy roleHierarchy, ConfigCache configs, RefRepository refRepository, Optional<ProfileManager> profileManager) {
 		this.props = props;
 		this.roleHierarchy = roleHierarchy;
 		this.configs = configs;
 		this.refRepository = refRepository;
+		this.profileManager = profileManager;
+	}
+
+	public Auth(Props props, RoleHierarchy roleHierarchy, ConfigCache configs, RefRepository refRepository) {
+		this(props, roleHierarchy, configs, refRepository, Optional.empty());
 	}
 
 	public void clear(Authentication authentication) {
@@ -792,14 +802,25 @@ public class Auth {
 	 * Check if the user can write this tag, and that their role is not smaller.
 	 */
 	public boolean canWriteUserTag(String qualifiedTag) {
+		var qt = qt(qualifiedTag);
 		// Only writing to the local origin ever permitted
-		if (!local(qt(qualifiedTag).origin)) return false;
+		if (!local(qt.origin)) return false;
 		if (!canWriteTag(qualifiedTag)) return false;
 		var role = ofNullable(configs.getUser(qualifiedTag)).map(User::getRole).orElse(null);
 		// Only Mods and above can unban
 		if (BANNED.equals(role)) return hasRole(MOD);
 		// Cannot edit user with higher role
-		return isBlank(role) || hasRole(role);
+		if (isNotBlank(role) && !hasRole(role)) return false;
+		// Check external profile role if SCIM is active
+		if (!hasRole(ADMIN) && (getUserTag() == null || !qt.matches(getUserTag())) && profileManager.isPresent() && (qt.tag.startsWith("+user/") || qt.tag.startsWith("_user/"))) {
+			try {
+				var profile = profileManager.get().getUser(qt.tag.substring("+user/".length()));
+				if (profile != null && isNotBlank(profile.getRole()) && !hasRole(profile.getRole())) return false;
+			} catch (NotFoundException e) {
+				// Local-only user without a SCIM profile
+			}
+		}
+		return true;
 	}
 
 	/**

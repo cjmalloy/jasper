@@ -9,6 +9,7 @@ import jasper.component.dto.ScimEmail;
 import jasper.component.dto.ScimPatchOp;
 import jasper.component.dto.ScimUserResource;
 import jasper.config.Props;
+import jasper.errors.NotFoundException;
 import jasper.security.Auth;
 import jasper.service.dto.ProfileDto;
 import org.apache.commons.lang3.StringUtils;
@@ -34,6 +35,7 @@ import static jasper.security.AuthoritiesConstants.MOD;
 import static jasper.security.AuthoritiesConstants.PRIVATE;
 import static jasper.security.AuthoritiesConstants.USER;
 import static jasper.security.AuthoritiesConstants.VIEWER;
+import static org.apache.commons.lang3.StringUtils.isBlank;
 
 @Profile("scim")
 @Component
@@ -92,6 +94,7 @@ public class ProfileManagerScim implements ProfileManager {
 	@Override
 	@Timed(value = "jasper.scim", histogram = true)
 	public ProfileDto getUser(String userName) {
+		if (isBlank(auth.security().getScimEndpoint())) return null;
 		return mapUser(_getUser(userName));
 	}
 
@@ -118,9 +121,9 @@ public class ProfileManagerScim implements ProfileManager {
 	}
 
 	private ScimUserResource _getUser(String userName) {
-		return objectMapper.convertValue(
-			scimClient.getUser(baseUri(), accessToken.getAdminToken(), userName).getResources().get(0),
-			ScimUserResource.class);
+		var resources = scimClient.getUser(baseUri(), accessToken.getAdminToken(), userName).getResources();
+		if (resources == null || resources.isEmpty()) throw new NotFoundException("User " + userName);
+		return objectMapper.convertValue(resources.get(0), ScimUserResource.class);
 	}
 
 	@Override
