@@ -21,6 +21,7 @@ import jasper.repository.spec.QualifiedTag;
 import jasper.repository.spec.SortSpec.Filter;
 import jasper.security.jwt.Claims;
 import jasper.security.jwt.JwtAuthentication;
+import jasper.service.dto.ProfileDto;
 import jasper.service.dto.UserDto;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
@@ -809,44 +810,40 @@ public class Auth {
 		if (!local(qt.origin)) return false;
 		if (!canWriteTag(qualifiedTag)) return false;
 		if (isDeletorTag(qt.tag) && !canWriteUserTag(deletedTag(qualifiedTag))) return false;
-		// Cannot edit user with higher role
 		var role = getUserRole(qualifiedTag);
+		// Only Mods and above can unban
+		if (BANNED.equals(role)) return hasRole(MOD);
+		// Cannot edit user with higher role
 		return isBlank(role) || hasRole(role);
 	}
 
 	/**
-	 * Normalized role of a user from the local config and the external profile.
-	 * The external profile is only checked if the local role does not already restrict editing.
-	 * Banned users are treated as Mods, since only Mods and above can unban.
+	 * Highest role of a user across the local config and the external profile.
+	 * Banned from either source overrides any other role.
 	 */
 	private String getUserRole(String qualifiedTag) {
-		var role = normalizeRole(ofNullable(configs.getUser(qualifiedTag)).map(User::getRole).orElse(null));
-		if (isNotBlank(role) && !hasRole(role)) return role;
-		var profileRole = normalizeRole(getProfileRole(qualifiedTag));
-		return isNotBlank(profileRole) ? profileRole : role;
-	}
-
-	/**
-	 * Role from the external profile, if one exists.
-	 * Skipped for Admins and the user's own tag, as the role would never restrict them.
-	 */
-	private String getProfileRole(String qualifiedTag) {
-		if (profileManager.isEmpty()) return null;
-		if (hasRole(ADMIN)) return null;
 		var qt = qt(qualifiedTag);
-		if (getUserTag() != null && qt.matches(getUserTag())) return null;
-		if (!qt.tag.startsWith("+user/") && !qt.tag.startsWith("_user/")) return null;
-		try {
-			var profile = profileManager.get().getUser(qualifiedTag.substring("+user/".length()));
-			return profile == null ? null : profile.getRole();
-		} catch (NotFoundException e) {
-			// Local-only user without an external profile
-			return null;
+		var local = ofNullable(configs.getUser(qualifiedTag)).map(User::getRole).orElse(null);
+		if (BANNED.equals(local)) return BANNED;
+		String external = null;
+		// Skip the external lookup when it cannot change the outcome
+		var skipExternal = profileManager.isEmpty() || hasRole(ADMIN)
+			|| isNotBlank(local) && !hasRole(local)
+			|| getUserTag() != null && qt.matches(getUserTag())
+			|| !qt.tag.startsWith("+user/") && !qt.tag.startsWith("_user/");
+		if (!skipExternal) {
+			try {
+				external = ofNullable(profileManager.get().getUser(qualifiedTag.substring("+user/".length()))).map(ProfileDto::getRole).orElse(null);
+			} catch (NotFoundException e) {
+				// Local-only user without an external profile
+			}
 		}
-	}
-
-	private static String normalizeRole(String role) {
-		return BANNED.equals(role) ? MOD : role;
+		if (isBlank(external)) return local;
+		if (BANNED.equals(external) || isBlank(local)) return external;
+		return roleHierarchy.getReachableGrantedAuthorities(List.of(new SimpleGrantedAuthority(local)))
+			.stream()
+			.map(GrantedAuthority::getAuthority)
+			.anyMatch(external::equals) ? local : external;
 	}
 
 	/**

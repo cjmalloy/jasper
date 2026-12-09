@@ -54,7 +54,7 @@ public class AuthUnitTest {
 
 	Auth getAuth(String origin, User user, String ...roles) {
 		user.setOrigin(origin);
-		var a = new Auth(new Props(), null, configCache, null);
+		var a = new Auth(new Props(), new SecurityConfiguration().roleHierarchy(), configCache, null);
 		a.principal = user.getQualifiedTag();
 		a.user = Optional.of(user);
 		a.roles = getRoles(roles);
@@ -1153,7 +1153,7 @@ public class AuthUnitTest {
 	}
 
 	@Test
-	void testCanWriteUserTag_BannedLocalRecordStillChecksScimAdmin() {
+	void testCanWriteUserTag_BannedLocalRecordOverridesScimAdmin() {
 		var profileManager = mock(ProfileManager.class);
 		var adminProfile = new ProfileDto();
 		adminProfile.setTag("+user/admin");
@@ -1167,7 +1167,28 @@ public class AuthUnitTest {
 		var auth = getAuth(getUser("+user/mod"), MOD);
 		auth.profileManager = Optional.of(profileManager);
 
-		assertThat(auth.canWriteUserTag("+user/admin")).isFalse();
+		assertThat(auth.canWriteUserTag("+user/admin")).isTrue();
+	}
+
+	@Test
+	void testCanWriteUserTag_BannedLocalRecordWithScimUserRequiresMod() {
+		var profileManager = mock(ProfileManager.class);
+		var userProfile = new ProfileDto();
+		userProfile.setTag("+user/bob");
+		userProfile.setRole(USER);
+		when(profileManager.getUser("bob")).thenReturn(userProfile);
+
+		var bannedBob = getUser("+user/bob");
+		bannedBob.setRole(BANNED);
+		when(configCache.getUser("+user/bob")).thenReturn(bannedBob);
+
+		var editor = getAuth(getUser("+user/alice", "+user/bob"), EDITOR);
+		editor.profileManager = Optional.of(profileManager);
+		var mod = getAuth(getUser("+user/mod"), MOD);
+		mod.profileManager = Optional.of(profileManager);
+
+		assertThat(editor.canWriteUserTag("+user/bob")).isFalse();
+		assertThat(mod.canWriteUserTag("+user/bob")).isTrue();
 	}
 
 	@Test
