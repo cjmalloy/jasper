@@ -87,6 +87,7 @@ import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.apache.commons.lang3.StringUtils.isNotBlank;
 import static org.springframework.data.jpa.domain.Specification.where;
 import static org.springframework.security.core.authority.AuthorityUtils.authorityListToSet;
+import static org.springframework.security.core.authority.AuthorityUtils.createAuthorityList;
 
 /**
  * This single class is where all authorization decisions are made.
@@ -810,25 +811,23 @@ public class Auth {
 		if (!local(qt.origin)) return false;
 		if (!canWriteTag(qualifiedTag)) return false;
 		if (isDeletorTag(qt.tag) && !canWriteUserTag(deletedTag(qualifiedTag))) return false;
-		var role = getUserRole(qualifiedTag);
+		var roles = getUserRoles(qualifiedTag);
 		// Only Mods and above can unban
-		if (BANNED.equals(role)) return hasRole(MOD);
+		if (roles.contains(BANNED)) return hasRole(MOD);
 		// Cannot edit user with higher role
-		return isBlank(role) || hasRole(role);
+		return roles.stream().allMatch(this::hasRole);
 	}
 
 	/**
-	 * Highest role of a user across the local config and the external profile.
-	 * Banned from either source overrides any other role.
+	 * Roles of a user across the local config and the external profile, flattened by the role hierarchy.
 	 */
-	private String getUserRole(String qualifiedTag) {
+	private Set<String> getUserRoles(String qualifiedTag) {
 		var qt = qt(qualifiedTag);
 		var local = ofNullable(configs.getUser(qualifiedTag)).map(User::getRole).orElse(null);
-		if (BANNED.equals(local)) return BANNED;
 		String external = null;
-		// Skip the external lookup when it cannot change the outcome
+		// Skip the slow external lookup when it cannot change the outcome
 		var skipExternal = profileManager.isEmpty() || hasRole(ADMIN)
-			|| isNotBlank(local) && !hasRole(local)
+			|| isNotBlank(local) && (BANNED.equals(local) || !hasRole(local))
 			|| getUserTag() != null && qt.matches(getUserTag())
 			|| !qt.tag.startsWith("+user/") && !qt.tag.startsWith("_user/");
 		if (!skipExternal) {
@@ -838,12 +837,9 @@ public class Auth {
 				// Local-only user without an external profile
 			}
 		}
-		if (isBlank(external)) return local;
-		if (BANNED.equals(external) || isBlank(local)) return external;
-		return roleHierarchy.getReachableGrantedAuthorities(List.of(new SimpleGrantedAuthority(local)))
-			.stream()
-			.map(GrantedAuthority::getAuthority)
-			.anyMatch(external::equals) ? local : external;
+		return authorityListToSet(roleHierarchy.getReachableGrantedAuthorities(createAuthorityList(Stream.of(local, external)
+			.filter(StringUtils::isNotBlank)
+			.toList())));
 	}
 
 	/**
