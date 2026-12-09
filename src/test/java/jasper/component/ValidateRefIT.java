@@ -6,7 +6,6 @@ import jasper.IntegrationTest;
 import jasper.domain.Metadata;
 import jasper.domain.Plugin;
 import jasper.domain.Ref;
-import jasper.domain.proj.Tag;
 import jasper.errors.InvalidPluginException;
 import jasper.errors.PublishDateException;
 import jasper.repository.PluginRepository;
@@ -18,7 +17,6 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.test.context.support.WithAnonymousUser;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -50,20 +48,6 @@ public class ValidateRefIT {
 	void init() {
 		refRepository.deleteAll();
 		pluginRepository.deleteAll();
-	}
-
-	@Test
-	void testSystemEditKeepsUserAuditSeal() {
-		var ref = new Ref();
-		ref.setUrl(URL);
-		ref.setTags(new ArrayList<>(List.of("public", "_seal/user/tester", "_seal/system/20200101t000000z")));
-
-		validate.ref("", ref);
-
-		assertThat(ref.getTags()).hasSize(3);
-		assertThat(ref.getTags()).startsWith("public", "_seal/user/tester");
-		assertThat(ref.getTags().get(2)).matches("_seal/system/\\d{8}t\\d{6}z");
-		assertThat(ref.getTags().get(2)).matches(Tag.REGEX);
 	}
 
 	@Test
@@ -568,111 +552,6 @@ public class ValidateRefIT {
 		ref.setTags(Arrays.asList("+user/tester", "plugin/test"));
 
 		validate.ref("", ref, false);
-	}
-
-	@Test
-	void testResponseValidationWithNoUserKeepsSeals() {
-		var ref = new Ref();
-		ref.setUrl(URL);
-		ref.setTitle("Response Ref");
-		ref.setTags(new ArrayList<>(Arrays.asList("+user/tester", "seal", "+seal", "_seal", "_moderated", "plugin/qc")));
-
-		validate.response("", ref);
-
-		// Without a user this is a system edit, which keeps all seals
-		assertThat(ref.getTags())
-			.contains("+user/tester", "seal", "+seal", "_seal", "_moderated", "plugin/qc");
-	}
-
-	@Test
-	@WithMockUser(value = "+user/tester", roles = {"USER"})
-	void testResponseValidationWithUserRole() {
-		var ref = new Ref();
-		ref.setUrl(URL);
-		ref.setTitle("Response Ref");
-		ref.setTags(new ArrayList<>(Arrays.asList("+user/tester", "seal", "+seal", "_seal", "_moderated", "plugin/qc")));
-
-		validate.response("", ref);
-
-		// With USER role (not MOD or EDITOR), all mod and editor seals should be removed
-		assertThat(ref.getTags())
-			.contains("+user/tester", "_seal/user/tester")
-			.doesNotContain("seal", "+seal", "_seal", "_moderated", "plugin/qc");
-	}
-
-	@Test
-	@WithAnonymousUser
-	void testAnonymousEditStripsSealsWithoutAudit() {
-		var ref = new Ref();
-		ref.setUrl(URL);
-		ref.setTags(new ArrayList<>(Arrays.asList("public", "seal", "_seal/user/other", "_seal/system/20200101t000000z")));
-
-		validate.ref("", ref);
-
-		assertThat(ref.getTags()).containsExactly("public");
-	}
-
-	@Test
-	@WithMockUser(value = "+user/tester", roles = {"MOD"})
-	void testResponseValidationWithModRole() {
-		var ref = new Ref();
-		ref.setUrl(URL);
-		ref.setTitle("Response Ref");
-		ref.setTags(new ArrayList<>(Arrays.asList("+user/tester", "seal", "+seal", "_seal", "_moderated", "plugin/qc")));
-
-		validate.response("", ref);
-
-		// With MOD role, due to role hierarchy MOD > EDITOR, both mod and editor seals are kept,
-		// but cursor seals can only be kept by admins
-		assertThat(ref.getTags())
-			.contains("+user/tester", "_moderated", "plugin/qc")
-			.doesNotContain("seal", "+seal", "_seal");
-	}
-
-	@Test
-	@WithMockUser(value = "+user/tester", roles = {"EDITOR"})
-	void testResponseValidationWithEditorRole() {
-		var ref = new Ref();
-		ref.setUrl(URL);
-		ref.setTitle("Response Ref");
-		ref.setTags(new ArrayList<>(Arrays.asList("+user/tester", "seal", "+seal", "_seal", "_moderated", "plugin/qc")));
-
-		validate.response("", ref);
-
-		// With EDITOR role (but not MOD), editor seals are kept but mod seals are removed
-		assertThat(ref.getTags())
-			.contains("+user/tester", "plugin/qc")
-			.doesNotContain("seal", "+seal", "_seal", "_moderated");
-	}
-
-	@Test
-	@WithMockUser(value = "+user/tester", roles = {"MOD", "EDITOR"})
-	void testResponseValidationWithBothModAndEditorRoles() {
-		var ref = new Ref();
-		ref.setUrl(URL);
-		ref.setTitle("Response Ref");
-		ref.setTags(new ArrayList<>(Arrays.asList("+user/tester", "seal", "+seal", "_seal", "_moderated", "plugin/qc")));
-
-		validate.response("", ref);
-
-		// With both MOD and EDITOR roles, mod and editor seals are kept, but not cursor seals
-		assertThat(ref.getTags())
-			.contains("+user/tester", "_moderated", "plugin/qc")
-			.doesNotContain("seal", "+seal", "_seal");
-	}
-
-	@Test
-	@WithMockUser(value = "+user/tester", roles = {"ADMIN"})
-	void testResponseValidationWithAdminRole() {
-		var ref = new Ref();
-		ref.setUrl(URL);
-		ref.setTitle("Response Ref");
-		ref.setTags(new ArrayList<>(Arrays.asList("+user/tester", "seal", "+seal", "_seal", "_moderated", "plugin/qc")));
-
-		validate.response("", ref);
-
-		assertThat(ref.getTags())
-			.contains("+user/tester", "seal", "+seal", "_seal", "_moderated", "plugin/qc");
 	}
 
 	@Test

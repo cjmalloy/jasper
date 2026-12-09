@@ -22,7 +22,6 @@ import jasper.errors.InvalidTemplateException;
 import jasper.errors.PublishDateException;
 import jasper.errors.ValidationErrors;
 import jasper.repository.RefRepository;
-import jasper.security.Auth;
 import jasper.service.dto.TemplateDto;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,9 +44,6 @@ public class Validate {
 	private static final Logger logger = LoggerFactory.getLogger(Validate.class);
 
 	@Autowired
-	Auth auth;
-
-	@Autowired
 	RefRepository refRepository;
 
 	@Autowired
@@ -59,9 +55,6 @@ public class Validate {
 	@Autowired
 	ConfigCache configs;
 
-	@Autowired
-	Seal seal;
-
 	@Timed("jasper.validate")
 	public void ref(String rootOrigin, Ref ref) {
 		ref(rootOrigin, ref, false);
@@ -70,7 +63,6 @@ public class Validate {
 	@Timed("jasper.validate")
 	public void ref(String rootOrigin, Ref ref, boolean stripOnError) {
 		var root = configs.root();
-		seal.strip(ref);
 		tags(rootOrigin, ref);
 		plugins(rootOrigin, ref, stripOnError);
 		if (ref.hasTag("internal")) {
@@ -87,15 +79,12 @@ public class Validate {
 			// Only moving the published date forward can create a new conflict with a response
 			if (!Objects.equals(published, ref.getPublished())) responses(rootOrigin, ref, false, false);
 		}
-		seal.audit(ref);
 	}
 
 	@Timed("jasper.validate")
 	public void response(String rootOrigin, Ref ref) {
-		seal.strip(ref);
 		tags(rootOrigin, ref);
 		plugins(rootOrigin, ref, false);
-		seal.audit(ref);
 	}
 
 	@Timed("jasper.validate")
