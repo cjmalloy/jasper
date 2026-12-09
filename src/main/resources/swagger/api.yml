@@ -411,7 +411,7 @@ paths:
           in: query
           required: true
           schema:
-            $ref: '#/components/schemas/tag'
+            $ref: '#/components/schemas/tag-list'
         - name: url
           in: query
           required: true
@@ -442,7 +442,7 @@ paths:
           in: query
           required: true
           schema:
-            $ref: '#/components/schemas/tag'
+            $ref: '#/components/schemas/tag-list'
         - name: url
           in: query
           required: true
@@ -530,7 +530,7 @@ paths:
           in: query
           required: false
           schema:
-            $ref: '#/components/schemas/tag'
+            $ref: '#/components/schemas/tag-list'
         - name: url
           in: query
           required: false
@@ -556,7 +556,7 @@ paths:
           in: query
           required: false
           schema:
-            $ref: '#/components/schemas/tag'
+            $ref: '#/components/schemas/tag-list'
         - name: url
           in: query
           required: false
@@ -3003,7 +3003,7 @@ components:
       pattern: '^[-]?[_+]?[a-z0-9]+(?:[./][a-z0-9]+)*$'
       description: Tag
       example: 'tag'
-      maxLength: 65
+      maxLength: 129
     tag-list:
       type: string
       pattern: '^[_+]?[a-z0-9]+(?:[./][a-z0-9]+)*$'
@@ -3015,7 +3015,7 @@ components:
       pattern: '^[_+]?[a-z0-9]+(?:[./][a-z0-9]+)*(?:@|(?:@[a-z0-9]+(?:[.][a-z0-9]+)*)?)$'
       description: Optionally Qualified Tag
       example: 'tag@origin'
-      maxLength: 193
+      maxLength: 128
     qtag:
       type: string
       pattern: '^[_+]?[a-z0-9]+(?:[./][a-z0-9]+)*(?:@|(?:@[a-z0-9]+(?:[.][a-z0-9]+)*)?)$'

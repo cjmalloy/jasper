@@ -866,7 +866,7 @@ public class IngestIT {
 		var ref = new Ref();
 		ref.setUrl(URL);
 		ref.setTags(new ArrayList<>(List.of("public", "_seal/user/tester", "_seal/system/20200101t000000z")));
-		var modified = Instant.now().minus(1, ChronoUnit.DAYS);
+		var modified = Instant.now().minus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MILLIS);
 		ref.setModified(modified);
 
 		ingest.push("", ref, false, false);
