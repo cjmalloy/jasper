@@ -17,6 +17,7 @@ import org.hibernate.type.StandardBasicTypes;
 
 import java.util.List;
 
+import static org.hibernate.query.sqm.produce.function.SetReturningFunctionTypeResolver.builder;
 import static org.hibernate.query.sqm.produce.function.StandardArgumentsValidators.exactly;
 import static org.hibernate.query.sqm.produce.function.StandardFunctionReturnTypeResolvers.invariant;
 
@@ -33,6 +34,9 @@ public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
 		var integer = functionContributions.getTypeConfiguration().getBasicTypeRegistry().resolve(StandardBasicTypes.INTEGER);
 		var doubleType = functionContributions.getTypeConfiguration().getBasicTypeRegistry().resolve(StandardBasicTypes.DOUBLE);
 		var jsonb = functionContributions.getTypeConfiguration().getBasicTypeRegistry().resolve(Object.class, SqlTypes.JSON);
+		functionRegistry.namedSetReturningDescriptorBuilder("jsonb_array_elements_text", builder().invariant("value", string, "value").build())
+			.setExactArgumentCount(1)
+			.register();
 		functionRegistry.register("age", new StandardSQLFunction("age", StandardBasicTypes.DURATION));
 		functionRegistry.register("jsonb_exists", new AbstractSqmSelfRenderingFunctionDescriptor(
 			"jsonb_exists",
@@ -99,7 +103,7 @@ public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
 		functionRegistry.registerPattern("jsonb_array_append", "(?1 || to_jsonb(CAST(?2 AS text)))", jsonb);
 		// pg_trgm word similarity match (?1 <% ?2 uses GIN gin_trgm_ops index) and ranking
 		functionRegistry.registerPattern("ts_match_vq", "(?1 @@ ?2)", bool);
-		functionRegistry.registerPattern("trgm_match", "(?1 <% ?2 OR ?2 ILIKE ?3)", bool);
+		functionRegistry.registerPattern("trgm_match", "(?1 <% ?2)", bool);
 		functionRegistry.registerPattern("trgm_rank", "COALESCE(word_similarity(?1, ?2), 0.0)", doubleType);
 		// PostGIS spatial functions (safe_geom(jsonb)), or the PL/pgSQL fallbacks without PostGIS
 		registerGeoFunction(functionRegistry, "geo_bbox", bool,

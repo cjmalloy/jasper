@@ -56,8 +56,8 @@
 			CREATE INDEX ref_internal_responses_index ON ref USING GIN ((metadata->'internalResponses'));
 			ALTER TABLE ref
 				ADD COLUMN textsearch_en tsvector
-					GENERATED ALWAYS AS (setweight(to_tsvector('english', coalesce(title, '')),'A') ||
-										 setweight(to_tsvector('english', coalesce(comment, '')), 'B') ||
+					GENERATED ALWAYS AS (setweight(to_tsvector('english', coalesce(title, '')), 'A') ||
+										 setweight(to_tsvector('english', left(coalesce(comment, ''), 15000)), 'B') ||
 										 setweight(to_tsvector('english', url), 'C')) STORED;
 			CREATE INDEX ref_fulltext_index ON ref USING GIN(textsearch_en);
 			CREATE INDEX ref_ignored_index ON ref (origin, modified) WHERE (metadata->>'ignored') = 'true';
@@ -192,7 +192,6 @@
 		<sql>
 			CREATE EXTENSION IF NOT EXISTS pg_trgm;
 			CREATE INDEX IF NOT EXISTS ref_title_trgm_index ON ref USING GIN (title gin_trgm_ops);
-			CREATE INDEX IF NOT EXISTS ref_comment_trgm_index ON ref USING GIN (comment gin_trgm_ops);
 			CREATE INDEX IF NOT EXISTS ref_url_trgm_index ON ref USING GIN (url gin_trgm_ops);
 			CREATE INDEX IF NOT EXISTS ext_tag_trgm_index ON ext USING GIN (lower(tag) gin_trgm_ops);
 			CREATE INDEX IF NOT EXISTS ext_name_trgm_index ON ext USING GIN (lower(name) gin_trgm_ops);

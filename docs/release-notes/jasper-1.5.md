@@ -19,7 +19,7 @@ This release includes changes accumulated since v1.4.0. Only the latest minor re
 * JSONB and tag value sorts (`tags->…`, `plugins->…`, `config->…`, `external->…`, `defaults->…`, `schema->…`, `metadata->newResponse` and `metadata->newReaction`) now sort missing values first ascending and last descending, instead of as `''` or `0`. Values that are not a number (`:num`), not an array (`:len`) or not a duration (`:dur`) count as missing. Metadata counts still count missing as `0`.
 * Added `created` to the `_config/index` template (enabled by default) to index sorting and filtering by `created`.
 * Added `title` to the `_config/index` template (enabled by default) to index sorting by `title`.
-* Added fuzzy and substring Ref search, using the PostgreSQL `pg_trgm` extension with GIN trigram indices on `ref` title/comment/URL and `ext`, `users`, `plugin`, and `template` tag/name. Fuzzy search is toggled by `fuzzySearch` in `_config/server` and its indices by `fuzzy` in `_config/index` (both enabled by default).
+* Added fuzzy and substring Ref search, using the PostgreSQL `pg_trgm` extension with GIN trigram indices on `ref` title/URL and `ext`, `users`, `plugin`, and `template` tag/name. Fuzzy search is toggled by `fuzzySearch` in `_config/server` and its indices by `fuzzy` in `_config/index` (both enabled by default).
 * The `tags`, `sources`, `alts`, `responses` and `internalResponses` options of the `_config/index` template now also index sorting and filtering by `tags:len`, `metadata->expandedTags`, `sources:len`, `alternateUrls:len`, `metadata->responses` and `metadata->internalResponses`, on PostgreSQL and SQLite.
 * `newResponse`, `newReaction`, `hotTags`, `hotPlugins`, `hotResponses` and `hotRemoteResponses` indexes now also serve filters. Each hot plugin builds one index for its filters and both sort directions.
 * Added PostGIS spatial support: filter JSONB geometry fields (`:geo`, supporting GeoJSON geometries, `Feature` and `FeatureCollection` such as the jasper-ui `plugin/geo/*` plugins, and `{lat, lng}`/`{lat, lon}`/`{latitude, longitude}`) with `bbox/{minLon};{minLat};{maxLon};{maxLat}` and `near/{lon};{lat};{meters}`, sort by distance with `:geo({lon};{lat})`, and index `:geo` plugin columns with GiST indexes via `hotPlugins` in `_config/index`. PostGIS is enabled automatically on PostgreSQL when available. Without it, PostgreSQL uses approximate unindexed PL/pgSQL functions, and SQLite uses the same approximation as in-process functions.
@@ -29,3 +29,14 @@ This release includes changes accumulated since v1.4.0. Only the latest minor re
 
 * Clients must switch to the new filter parameters; the removed parameters are ignored.
 * Existing `newResponse`, `newReaction`, `hotTags` and `hotPlugins` indexes are dropped and rebuilt on startup to match the new sort order.
+* Full-text search now indexes only the first 15,000 characters of `comment`, and fuzzy search no longer uses `comment`. Before starting with PostgreSQL, run the following (rewrites the `ref` table, so take a backup and expect writes to block), then clear the changed checksums with `UPDATE DATABASECHANGELOG SET MD5SUM = NULL;`:
+  ```sql
+  DROP INDEX IF EXISTS ref_comment_trgm_index;
+  DROP INDEX IF EXISTS ref_fulltext_index;
+  ALTER TABLE ref DROP COLUMN IF EXISTS textsearch_en;
+  ALTER TABLE ref ADD COLUMN textsearch_en tsvector GENERATED ALWAYS AS (
+    setweight(to_tsvector('english', coalesce(title, '')), 'A') ||
+    setweight(to_tsvector('english', left(coalesce(comment, ''), 15000)), 'B') ||
+    setweight(to_tsvector('english', url), 'C')) STORED;
+  CREATE INDEX ref_fulltext_index ON ref USING GIN(textsearch_en);
+  ```
