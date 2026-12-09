@@ -158,7 +158,7 @@ docker compose up --build -d --wait && docker compose --profile ci run --rm play
 - `codeql.yml`, `publish.yml` (GHCR images; native amd64/arm64 matrix pushed by digest, merged into one manifest by the `publish` job — copied from jasper-ui, keep them in sync), `release.yml` (draft releases with JARs), `pages.yml` (reports/docs), `cleanup.yml` (stale PR caches/artifacts).
 - `pages.yml` runs on `workflow_run` after Test/E2E/Load Test, but those runs need a separate approval when Copilot triggered the original run. Each `clean` job therefore dispatches `pages.yml` itself when `github.actor == 'Copilot'` (needs `actions: write`), so approving the test runs also publishes their reports.
 - Investigate CI failures with the GitHub Actions tools (list runs → job logs) rather than guessing.
-- `label.yml` labels PRs for the release notes categories in `.github/release.yml`. **Start bug fix PR titles with "Fix"** (e.g. `Fix sidebar overflow on Safari`) so they get `bug`. Any other title gets `enhancement`, except `Release …` titles, which stay unlabeled. A leading `[WIP]` is ignored. Changing the title relabels the PR, and a PR still unlabeled at merge is labeled then.
+- `label.yml` labels PRs for the release notes categories in `.github/release.yml`. **Start bug fix PR titles with "Fix"** (e.g. `Fix sidebar overflow on Safari`) so they get `bug`. Any other title gets `enhancement`, except `Release …` titles, which stay unlabeled. A leading `[WIP]` is ignored. Changing the title relabels the PR. PRs from forks (and any PR still unlabeled at merge) are labeled when they merge, because `pull_request` runs from forks get a read-only token.
 
 ## Validation checklist before finishing
 
