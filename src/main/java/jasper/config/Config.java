@@ -102,7 +102,7 @@ public interface Config {
 			return sshOriginsParsed().stream().anyMatch(s -> s.captures(target) && nesting(origin) == nesting(s.origin));
 		}
 		/**
-		 * Type of generated user and host SSH keys: "ed25519", "ecdsa" or "rsa".
+		 * Type of generated user and host SSH keys: "ed25519", "ecdsa", "rsa" or "mldsa44-ed25519".
 		 */
 		@Builder.Default
 		private String keyType = "rsa";
