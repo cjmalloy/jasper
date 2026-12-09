@@ -809,24 +809,44 @@ public class Auth {
 		if (!local(qt.origin)) return false;
 		if (!canWriteTag(qualifiedTag)) return false;
 		if (isDeletorTag(qt.tag) && !canWriteUserTag(deletedTag(qualifiedTag))) return false;
-		var role = ofNullable(configs.getUser(qualifiedTag)).map(User::getRole).orElse(null);
-		// Only Mods and above can unban
-		if (BANNED.equals(role)) {
-			if (!hasRole(MOD)) return false;
-		} else if (isNotBlank(role) && !hasRole(role)) {
-			// Cannot edit user with higher role
-			return false;
+		// Cannot edit user with higher role
+		var role = getUserRole(qualifiedTag);
+		return isBlank(role) || hasRole(role);
+	}
+
+	/**
+	 * Normalized role of a user from the local config and the external profile.
+	 * The external profile is only checked if the local role does not already restrict editing.
+	 * Banned users are treated as Mods, since only Mods and above can unban.
+	 */
+	private String getUserRole(String qualifiedTag) {
+		var role = normalizeRole(ofNullable(configs.getUser(qualifiedTag)).map(User::getRole).orElse(null));
+		if (isNotBlank(role) && !hasRole(role)) return role;
+		var profileRole = normalizeRole(getProfileRole(qualifiedTag));
+		return isNotBlank(profileRole) ? profileRole : role;
+	}
+
+	/**
+	 * Role from the external profile, if one exists.
+	 * Skipped for Admins and the user's own tag, as the role would never restrict them.
+	 */
+	private String getProfileRole(String qualifiedTag) {
+		if (profileManager.isEmpty()) return null;
+		if (hasRole(ADMIN)) return null;
+		var qt = qt(qualifiedTag);
+		if (getUserTag() != null && qt.matches(getUserTag())) return null;
+		if (!qt.tag.startsWith("+user/") && !qt.tag.startsWith("_user/")) return null;
+		try {
+			var profile = profileManager.get().getUser(qualifiedTag.substring("+user/".length()));
+			return profile == null ? null : profile.getRole();
+		} catch (NotFoundException e) {
+			// Local-only user without an external profile
+			return null;
 		}
-		// Check external profile role if SCIM is active
-		if (!hasRole(ADMIN) && (getUserTag() == null || !qt.matches(getUserTag())) && profileManager.isPresent() && (qt.tag.startsWith("+user/") || qt.tag.startsWith("_user/"))) {
-			try {
-				var profile = profileManager.get().getUser(qualifiedTag.substring("+user/".length()));
-				if (profile != null && isNotBlank(profile.getRole()) && !hasRole(profile.getRole())) return false;
-			} catch (NotFoundException e) {
-				// Local-only user without a SCIM profile
-			}
-		}
-		return true;
+	}
+
+	private static String normalizeRole(String role) {
+		return BANNED.equals(role) ? MOD : role;
 	}
 
 	/**
