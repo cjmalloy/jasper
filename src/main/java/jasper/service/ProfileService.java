@@ -79,7 +79,7 @@ public class ProfileService {
 		return profileManager.getUsers(auth.getOrigin(), pageNumber, pageSize);
 	}
 
-	@PreAuthorize("(@auth.isUser(#qualifiedTag) or @auth.rootMod()) and @auth.canWriteUserTag(#qualifiedTag) and @auth.freshLogin()")
+	@PreAuthorize("(@auth.isUser(#qualifiedTag) and @auth.getUserTag().toString().equals(#qualifiedTag) or @auth.rootMod() and @auth.canWriteUserTag(#qualifiedTag)) and @auth.freshLogin()")
 	@Timed(value = "jasper.service", extraTags = {"service", "profile"}, histogram = true)
 	public void changePassword(String qualifiedTag, String password) {
 		profileManager.changePassword(qualifiedTag.substring("+user/".length()), password);

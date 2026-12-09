@@ -90,6 +90,11 @@ public class UserServiceScimIT {
 		assertThatThrownBy(() -> userService.keygen("+user/admin"))
 			.isInstanceOf(AccessDeniedException.class);
 
+		var tombstone = new User();
+		tombstone.setTag("+user/admin/deleted");
+		assertThatThrownBy(() -> userService.push(tombstone))
+			.isInstanceOf(AccessDeniedException.class);
+
 		var fetched = userRepository.findOneByQualifiedTag("+user/admin").orElseThrow();
 		assertThat(fetched.getRole()).isEmpty();
 		assertThat(fetched.getName()).isEqualTo("Initial");

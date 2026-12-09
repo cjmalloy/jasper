@@ -56,6 +56,8 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static jasper.config.JacksonConfiguration.dump;
+import static jasper.component.Replicator.deletedTag;
+import static jasper.component.Replicator.isDeletorTag;
 import static jasper.domain.proj.HasOrigin.isSubOrigin;
 import static jasper.domain.proj.Tag.matchesTag;
 import static jasper.domain.proj.Tag.matchesTemplate;
@@ -806,15 +808,19 @@ public class Auth {
 		// Only writing to the local origin ever permitted
 		if (!local(qt.origin)) return false;
 		if (!canWriteTag(qualifiedTag)) return false;
+		if (isDeletorTag(qt.tag) && !canWriteUserTag(deletedTag(qualifiedTag))) return false;
 		var role = ofNullable(configs.getUser(qualifiedTag)).map(User::getRole).orElse(null);
 		// Only Mods and above can unban
-		if (BANNED.equals(role)) return hasRole(MOD);
-		// Cannot edit user with higher role
-		if (isNotBlank(role) && !hasRole(role)) return false;
+		if (BANNED.equals(role)) {
+			if (!hasRole(MOD)) return false;
+		} else if (isNotBlank(role) && !hasRole(role)) {
+			// Cannot edit user with higher role
+			return false;
+		}
 		// Check external profile role if SCIM is active
 		if (!hasRole(ADMIN) && (getUserTag() == null || !qt.matches(getUserTag())) && profileManager.isPresent() && (qt.tag.startsWith("+user/") || qt.tag.startsWith("_user/"))) {
 			try {
-				var profile = profileManager.get().getUser(qt.tag.substring("+user/".length()));
+				var profile = profileManager.get().getUser(qualifiedTag.substring("+user/".length()));
 				if (profile != null && isNotBlank(profile.getRole()) && !hasRole(profile.getRole())) return false;
 			} catch (NotFoundException e) {
 				// Local-only user without a SCIM profile

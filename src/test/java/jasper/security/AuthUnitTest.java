@@ -1153,6 +1153,53 @@ public class AuthUnitTest {
 	}
 
 	@Test
+	void testCanWriteUserTag_BannedLocalRecordStillChecksScimAdmin() {
+		var profileManager = mock(ProfileManager.class);
+		var adminProfile = new ProfileDto();
+		adminProfile.setTag("+user/admin");
+		adminProfile.setRole(ADMIN);
+		when(profileManager.getUser("admin")).thenReturn(adminProfile);
+
+		var bannedAdmin = getUser("+user/admin");
+		bannedAdmin.setRole(BANNED);
+		when(configCache.getUser("+user/admin")).thenReturn(bannedAdmin);
+
+		var auth = getAuth(getUser("+user/mod"), MOD);
+		auth.profileManager = Optional.of(profileManager);
+
+		assertThat(auth.canWriteUserTag("+user/admin")).isFalse();
+	}
+
+	@Test
+	void testCanWriteUserTag_SubOriginPreservesOriginInScimLookup() {
+		var profileManager = mock(ProfileManager.class);
+		var adminProfile = new ProfileDto();
+		adminProfile.setTag("+user/admin@sub");
+		adminProfile.setRole(ADMIN);
+		when(profileManager.getUser("admin@sub")).thenReturn(adminProfile);
+
+		var auth = getAuth("@sub", getUser("+user/mod@sub"), MOD);
+		auth.profileManager = Optional.of(profileManager);
+
+		assertThat(auth.canWriteUserTag("+user/admin@sub")).isFalse();
+		verify(profileManager).getUser("admin@sub");
+	}
+
+	@Test
+	void testCanWriteUserTag_DeletorTombstoneChecksTargetAdmin() {
+		var profileManager = mock(ProfileManager.class);
+		var adminProfile = new ProfileDto();
+		adminProfile.setTag("+user/admin");
+		adminProfile.setRole(ADMIN);
+		when(profileManager.getUser("admin")).thenReturn(adminProfile);
+
+		var auth = getAuth(getUser("+user/mod"), MOD);
+		auth.profileManager = Optional.of(profileManager);
+
+		assertThat(auth.canWriteUserTag("+user/admin/deleted")).isFalse();
+	}
+
+	@Test
 	void testUserPageable() {
 		var pageable = PageRequest.of(0, 20, Sort.by("external->ids[0]", "external", "tag"));
 

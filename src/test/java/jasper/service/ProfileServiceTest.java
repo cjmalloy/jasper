@@ -223,6 +223,10 @@ class ProfileServiceTest {
 	@Test
 	@WithMockUser(username = "+user/alice", roles = "USER")
 	void testUserCanChangeOwnPassword() {
+		var security = new SecurityConfig();
+		security.setMinWriteRole(MOD);
+		when(configCache.security(anyString())).thenReturn(security);
+
 		service.changePassword("+user/alice", "secret");
 
 		verify(profileManager).changePassword("alice", "secret");
