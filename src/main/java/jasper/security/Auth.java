@@ -807,6 +807,13 @@ public class Auth {
 		if (!local(qt.origin)) return false;
 		if (!canWriteTag(qualifiedTag)) return false;
 		if (isDeletorTag(qt.tag) && !canWriteUserTag(deletedTag(qualifiedTag))) return false;
+		return hasUserRoles(qualifiedTag);
+	}
+
+	/**
+	 * Has every role of the given user, across the local config and the external profile.
+	 */
+	public boolean hasUserRoles(String qualifiedTag) {
 		var roles = getUserRoles(qualifiedTag);
 		// Only Mods and above can unban
 		if (roles.contains(BANNED)) return hasRole(MOD);
@@ -824,7 +831,6 @@ public class Auth {
 		// Skip the slow external lookup when it cannot change the outcome
 		var skipExternal = profileManager.isEmpty() || hasRole(ADMIN)
 			|| isNotBlank(local) && (BANNED.equals(local) || !hasRole(local))
-			|| getUserTag() != null && qt.matches(getUserTag())
 			|| !qt.tag.startsWith("+user/") && !qt.tag.startsWith("_user/");
 		if (!skipExternal) {
 			try {

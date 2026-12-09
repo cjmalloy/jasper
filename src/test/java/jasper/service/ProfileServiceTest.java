@@ -226,10 +226,31 @@ class ProfileServiceTest {
 		var security = new SecurityConfig();
 		security.setMinWriteRole(MOD);
 		when(configCache.security(anyString())).thenReturn(security);
+		when(profileManager.getUser("alice")).thenReturn(profile("+user/alice", USER));
 
 		service.changePassword("+user/alice", "secret");
 
 		verify(profileManager).changePassword("alice", "secret");
-		verify(profileManager, never()).getUser(anyString());
+	}
+
+	@Test
+	@WithMockUser(username = "+user/admin", roles = "MOD")
+	void testModWithAdoptedUserTagCannotModifyScimAdmin() {
+		when(profileManager.getUser("admin")).thenReturn(profile("+user/admin", ADMIN));
+
+		assertThatThrownBy(() -> service.changePassword("+user/admin", "secret"))
+			.isInstanceOf(AccessDeniedException.class);
+		assertThatThrownBy(() -> service.changeRole("+user/admin", USER))
+			.isInstanceOf(AccessDeniedException.class);
+		verify(profileManager, never()).changePassword(anyString(), anyString());
+		verify(profileManager, never()).changeRoles(anyString(), any());
+	}
+
+	@Test
+	@WithMockUser(username = "+user/mod", roles = "MOD")
+	void testRootUserTagIsNotSlicedIntoUsername() {
+		assertThatThrownBy(() -> service.changeRole("+user", USER))
+			.isInstanceOf(InvalidUserProfileException.class);
+		verify(profileManager, never()).changeRoles(anyString(), any());
 	}
 }
