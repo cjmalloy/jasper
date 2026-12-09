@@ -12,7 +12,6 @@ import jasper.config.Props;
 import jasper.errors.NotFoundException;
 import jasper.security.Auth;
 import jasper.service.dto.ProfileDto;
-import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,23 +24,15 @@ import org.springframework.stereotype.Component;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.List;
 
-import static jasper.security.AuthoritiesConstants.ADMIN;
-import static jasper.security.AuthoritiesConstants.ANONYMOUS;
-import static jasper.security.AuthoritiesConstants.EDITOR;
-import static jasper.security.AuthoritiesConstants.MOD;
 import static jasper.security.AuthoritiesConstants.PRIVATE;
-import static jasper.security.AuthoritiesConstants.USER;
-import static jasper.security.AuthoritiesConstants.VIEWER;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 
 @Profile("scim")
 @Component
 public class ProfileManagerScim implements ProfileManager {
 	private static final Logger logger = LoggerFactory.getLogger(ProfileManagerScim.class);
-	private static final List<String> ROLE_ORDER = List.of(ADMIN, MOD, EDITOR, USER, VIEWER, ANONYMOUS);
 
 	@Autowired
 	Props props;
@@ -98,20 +89,16 @@ public class ProfileManagerScim implements ProfileManager {
 		return mapUser(_getUser(userName));
 	}
 
-	ProfileDto mapUser(ScimUserResource user) {
+	private ProfileDto mapUser(ScimUserResource user) {
 		var result = new ProfileDto();
 		result.setActive(user.isActive());
-		var roles = Arrays.stream(getRoles(user))
-			.filter(StringUtils::isNotBlank)
-			.map(String::trim)
-			.toList();
-		roles.stream()
-			.filter(r -> !r.equals(PRIVATE))
-			.min(Comparator.comparingInt(r -> {
-				var i = ROLE_ORDER.indexOf(r);
-				return i == -1 ? ROLE_ORDER.size() : i;
-			}))
-			.ifPresent(result::setRole);
+		var roles = Arrays.asList(getRoles(user));
+		for (var role : roles) {
+			if (!role.equals(PRIVATE)) {
+				result.setRole(role);
+				break;
+			}
+		}
 		if (roles.contains(PRIVATE)) {
 			result.setTag("_user/" + user.getUserName());
 		} else {
