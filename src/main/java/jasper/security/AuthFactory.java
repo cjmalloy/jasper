@@ -1,6 +1,7 @@
 package jasper.security;
 
 import jasper.component.ConfigCache;
+import jasper.component.ProfileManager;
 import jasper.config.Props;
 import jasper.repository.RefRepository;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
@@ -10,6 +11,7 @@ import org.springframework.security.web.authentication.preauth.PreAuthenticatedA
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Optional;
 
 import static jasper.domain.User.ROLES;
 import static org.apache.commons.lang3.StringUtils.isBlank;
@@ -20,16 +22,18 @@ public class AuthFactory {
 	private final RoleHierarchy roleHierarchy;
 	private final ConfigCache configs;
 	private final RefRepository refRepository;
+	private final Optional<ProfileManager> profileManager;
 
-	public AuthFactory(Props props, RoleHierarchy roleHierarchy, ConfigCache configs, RefRepository refRepository) {
+	public AuthFactory(Props props, RoleHierarchy roleHierarchy, ConfigCache configs, RefRepository refRepository, Optional<ProfileManager> profileManager) {
 		this.props = props;
 		this.roleHierarchy = roleHierarchy;
 		this.configs = configs;
 		this.refRepository = refRepository;
+		this.profileManager = profileManager;
 	}
 
 	public Auth create() {
-		return new Auth(props, roleHierarchy, configs, refRepository);
+		return new Auth(props, roleHierarchy, configs, refRepository, profileManager);
 	}
 
 	/**

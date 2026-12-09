@@ -191,10 +191,6 @@ public class Auth {
 		this.profileManager = profileManager;
 	}
 
-	public Auth(Props props, RoleHierarchy roleHierarchy, ConfigCache configs, RefRepository refRepository) {
-		this(props, roleHierarchy, configs, refRepository, Optional.empty());
-	}
-
 	public void clear(Authentication authentication) {
 		logger.debug("CLEAR AUTHENTICATION {}", authentication.getPrincipal());
 		this.authentication = authentication;

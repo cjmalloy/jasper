@@ -54,7 +54,7 @@ public class AuthUnitTest {
 
 	Auth getAuth(String origin, User user, String ...roles) {
 		user.setOrigin(origin);
-		var a = new Auth(new Props(), new SecurityConfiguration().roleHierarchy(), configCache, null);
+		var a = new Auth(new Props(), new SecurityConfiguration().roleHierarchy(), configCache, null, Optional.empty());
 		a.principal = user.getQualifiedTag();
 		a.user = Optional.of(user);
 		a.roles = getRoles(roles);
@@ -98,7 +98,7 @@ public class AuthUnitTest {
 		var expected = getUser("+user/test");
 		var authentication = mock(Authentication.class);
 		when(authentication.getDetails()).thenReturn(expected);
-		var auth = new Auth(new Props(), roleHierarchy, configCache, getRefRepo());
+		var auth = new Auth(new Props(), roleHierarchy, configCache, getRefRepo(), Optional.empty());
 		auth.authentication = authentication;
 
 		assertThat(auth.getUser()).containsSame(expected);
