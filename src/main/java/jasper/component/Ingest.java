@@ -113,6 +113,7 @@ public class Ingest {
 
 	@Timed(value = "jasper.ref", histogram = true)
 	public void silent(String rootOrigin, Ref ref) {
+		seal.audit(ref);
 		var ignored = ref.getMetadata() != null && ref.getMetadata().isIgnored();
 		var maybeExisting = refRepository.findOneByUrlAndOrigin(ref.getUrl(), ref.getOrigin());
 		if (maybeExisting.isEmpty()) {
