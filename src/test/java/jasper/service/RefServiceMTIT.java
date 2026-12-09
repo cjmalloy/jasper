@@ -218,7 +218,7 @@ public class RefServiceMTIT {
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
 			.isTrue();
 		assertThat(refRepository.findOneByUrlAndOrigin(URL, "@other").get().getTags())
-			.containsExactly("_secret");
+			.containsExactly("_secret", "_seal/user/tester");
 	}
 
 	@Test
@@ -232,9 +232,9 @@ public class RefServiceMTIT {
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
 			.isTrue();
 		assertThat(refRepository.findOneByUrlAndOrigin(URL, "@other").get().getTags())
-			.containsExactly("+user/tester");
+			.containsExactly("+user/tester", "_seal/user/tester");
 		assertThat(refRepository.findOneByUrlAndOrigin(URL, "@other").get().getExpandedTags())
-			.containsExactly("+user/tester", "+user");
+			.containsExactly("+user/tester", "_seal/user/tester", "_seal/user", "_seal", "+user");
 	}
 
 	@Test
@@ -249,9 +249,9 @@ public class RefServiceMTIT {
 		assertThat(refRepository.existsByUrlAndOrigin(URL, "@other"))
 			.isTrue();
 		assertThat(refRepository.findOneByUrlAndOrigin(URL, "@other").get().getTags())
-			.containsExactly("_user/tester");
+			.containsExactly("_user/tester", "_seal/user/tester");
 		assertThat(refRepository.findOneByUrlAndOrigin(URL, "@other").get().getExpandedTags())
-			.containsExactly("_user/tester", "_user");
+			.containsExactly("_user/tester", "_seal/user/tester", "_seal/user", "_seal", "_user");
 	}
 
 	@Test

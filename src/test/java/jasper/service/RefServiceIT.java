@@ -230,7 +230,7 @@ public class RefServiceIT {
 		assertThat(refRepository.existsByUrlAndOrigin(URL, ""))
 			.isTrue();
 		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").get().getTags())
-			.containsExactly("_secret");
+			.containsExactly("_secret", "_seal/user/tester");
 	}
 
 	@Test
@@ -244,9 +244,35 @@ public class RefServiceIT {
 		assertThat(refRepository.existsByUrlAndOrigin(URL, ""))
 			.isTrue();
 		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").get().getTags())
-			.containsExactly("+user/tester");
+			.containsExactly("+user/tester", "_seal/user/tester");
 		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").get().getExpandedTags())
-			.containsExactly("+user/tester", "+user");
+			.containsExactly("+user/tester", "_seal/user/tester", "_seal/user", "_seal", "+user");
+	}
+
+	@Test
+	@WithMockUser(value = "+user/tester", roles = "ADMIN")
+	void testAdminCreateRefKeepsAuditSeal() {
+		var ref = new Ref();
+		ref.setUrl(URL);
+		ref.setTags(new ArrayList<>(List.of("public", "_seal/user/other")));
+
+		refService.create(ref);
+
+		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").get().getTags())
+			.containsExactly("public", "_seal/user/other", "_seal/user/tester");
+	}
+
+	@Test
+	@WithMockUser(value = "+user/tester", roles = "MOD")
+	void testCreateRefReplacesAuditSeal() {
+		var ref = new Ref();
+		ref.setUrl(URL);
+		ref.setTags(new ArrayList<>(List.of("public", "_seal/user/other", "_seal/system", "seal")));
+
+		refService.create(ref);
+
+		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").get().getTags())
+			.containsExactly("public", "_seal/user/tester");
 	}
 
 	@Test
@@ -261,9 +287,9 @@ public class RefServiceIT {
 		assertThat(refRepository.existsByUrlAndOrigin(URL, ""))
 			.isTrue();
 		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").get().getTags())
-			.containsExactly("_user/tester");
+			.containsExactly("_user/tester", "_seal/user/tester");
 		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").get().getExpandedTags())
-			.containsExactly("_user/tester", "_user");
+			.containsExactly("_user/tester", "_seal/user/tester", "_seal/user", "_seal", "_user");
 	}
 
 	@Test
