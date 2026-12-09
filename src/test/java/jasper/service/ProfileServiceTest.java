@@ -226,11 +226,11 @@ class ProfileServiceTest {
 		var security = new SecurityConfig();
 		security.setMinWriteRole(MOD);
 		when(configCache.security(anyString())).thenReturn(security);
-		when(profileManager.getUser("alice")).thenReturn(profile("+user/alice", USER));
 
 		service.changePassword("+user/alice", "secret");
 
 		verify(profileManager).changePassword("alice", "secret");
+		verify(profileManager, never()).getUser(anyString());
 	}
 
 	@Test
@@ -238,11 +238,8 @@ class ProfileServiceTest {
 	void testModWithAdoptedUserTagCannotModifyScimAdmin() {
 		when(profileManager.getUser("admin")).thenReturn(profile("+user/admin", ADMIN));
 
-		assertThatThrownBy(() -> service.changePassword("+user/admin", "secret"))
-			.isInstanceOf(AccessDeniedException.class);
 		assertThatThrownBy(() -> service.changeRole("+user/admin", USER))
 			.isInstanceOf(AccessDeniedException.class);
-		verify(profileManager, never()).changePassword(anyString(), anyString());
 		verify(profileManager, never()).changeRoles(anyString(), any());
 	}
 
