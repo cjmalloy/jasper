@@ -144,10 +144,8 @@ public class Ingest {
 	@Timed(value = "jasper.ref", histogram = true)
 	public void push(String rootOrigin, Ref ref, boolean validation, boolean stripInvalidPlugins, boolean ignored) {
 		var generateMetadata = ref.getModified() == null || ref.getModified().isAfter(Instant.now().minus(5, ChronoUnit.MINUTES));
-		if (validation) {
-			seal.strip(ref);
-			validate.ref(rootOrigin, ref, stripInvalidPlugins);
-		}
+		seal.strip(ref);
+		if (validation) validate.ref(rootOrigin, ref, stripInvalidPlugins);
 		seal.audit(ref);
 		Ref maybeExisting = null;
 		if (generateMetadata) {
