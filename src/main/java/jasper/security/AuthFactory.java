@@ -1,7 +1,6 @@
 package jasper.security;
 
 import jasper.component.ConfigCache;
-import jasper.component.ProfileManager;
 import jasper.config.Props;
 import jasper.repository.RefRepository;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
@@ -22,18 +21,21 @@ public class AuthFactory {
 	private final RoleHierarchy roleHierarchy;
 	private final ConfigCache configs;
 	private final RefRepository refRepository;
-	private final Optional<ProfileManager> profileManager;
 
-	public AuthFactory(Props props, RoleHierarchy roleHierarchy, ConfigCache configs, RefRepository refRepository, Optional<ProfileManager> profileManager) {
+	public AuthFactory(Props props, RoleHierarchy roleHierarchy, ConfigCache configs, RefRepository refRepository) {
 		this.props = props;
 		this.roleHierarchy = roleHierarchy;
 		this.configs = configs;
 		this.refRepository = refRepository;
-		this.profileManager = profileManager;
 	}
 
+	/**
+	 * Create an {@link Auth} that can be used outside of an HTTP request.
+	 * No {@link jasper.component.ProfileManager} is provided, since it depends on the
+	 * request-scoped {@link Auth}, so only local user roles are checked.
+	 */
 	public Auth create() {
-		return new Auth(props, roleHierarchy, configs, refRepository, profileManager);
+		return new Auth(props, roleHierarchy, configs, refRepository, Optional.empty());
 	}
 
 	/**

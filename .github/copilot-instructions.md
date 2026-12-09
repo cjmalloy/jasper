@@ -203,6 +203,14 @@ jasper/
 
 **Versions (check `pom.xml`/`Dockerfile` for current values):** Spring Boot 4.2.x, Spring Cloud 2026.0.x, Java 25 (21 fallback), Maven 3.10 wrapper, PostgreSQL 19, SQLite JDBC 3.53.x, Testcontainers 2.0.x, Liquibase, Caffeine, Redis (optional), Bun 1.4.x in images, Gatling 3.16.x.
 
+## Auth quirks
+
+- `Auth.isUser` matches visibility variants of the same tag only (`_user/x` ↔ `+user/x` ↔ `user/x`), never descendants. Root `+user` does **not** own `+user/x` through `isUser`.
+- Ownership of descendants comes from the `User-Tag` header: `TokenProviderImpl` lets a principal adopt any descendant tag (`matchesPublic`), e.g. root `+user` → `+user/admin`. Owners can always edit the users they own, regardless of role.
+- `canWriteUserTag` checks the target's roles from both the local `User` and the SCIM profile. A local `ROLE_BANNED` overrides any SCIM role (banning an admin should never happen).
+- `ProfileManagerScim` and `AccessToken` read config through the request-scoped `Auth`, so they cannot be used outside an HTTP request. `AuthFactory` (background tasks, websockets) therefore creates `Auth`s without a `ProfileManager`; only local roles are checked there.
+- SCIM `userName` maps to `+user/<userName>` / `_user/<userName>` (`ProfileManagerScim.mapUser`). Users mapped from email domains or `externalId` are not SCIM-managed.
+
 ## Code style guidelines
 
 **Logging:**

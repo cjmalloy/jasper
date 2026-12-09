@@ -605,6 +605,10 @@ public class Auth {
 
 	/**
 	 * Does the user's tag match this tag?
+	 * Only matches visibility variants of the same tag (_user/x matches +user/x and user/x),
+	 * never descendants: +user does not match +user/x.
+	 * The user tag may have been adopted from the User-Tag header (see TokenProviderImpl),
+	 * which permits any descendant of the authenticated tag.
 	 */
 	public boolean isUser(QualifiedTag qt) {
 		return !isPublicTag(qt.tag) && isLoggedIn() && getUserTag().matchesDownwards(qt);
@@ -823,6 +827,9 @@ public class Auth {
 
 	/**
 	 * Roles of a user across the local config and the external profile, flattened by the role hierarchy.
+	 * A local BANNED role is final and skips the external lookup, even if the external profile is an Admin.
+	 * The external lookup is also skipped for your own user (including a tag adopted from the User-Tag header),
+	 * since owners can always edit the users they own.
 	 */
 	private Set<String> getUserRoles(String qualifiedTag) {
 		var qt = qt(qualifiedTag);

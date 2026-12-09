@@ -62,7 +62,7 @@ class WebSocketConfigTest {
 
 	@Test
 	void authFactoryCreatesFreshAuthInstances() {
-		var factory = new AuthFactory(new Props(), mock(RoleHierarchy.class), mock(ConfigCache.class), mock(RefRepository.class), Optional.empty());
+		var factory = new AuthFactory(new Props(), mock(RoleHierarchy.class), mock(ConfigCache.class), mock(RefRepository.class));
 
 		assertThat(factory.create()).isNotSameAs(factory.create());
 	}
