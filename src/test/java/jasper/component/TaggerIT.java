@@ -146,6 +146,22 @@ public class TaggerIT {
 	}
 
 	@Test
+	void testTagExistingRefWithInvalidPluginAddsAuditSeal() {
+		var ref = refWithTags(URL, "_seal/user/other");
+		var plugins = objectMapper.createObjectNode();
+		plugins.set("plugin/test", objectMapper.createObjectNode());
+		ref.setPlugins(plugins);
+		refRepository.save(ref);
+
+		tagger.tag(URL, "", "test");
+
+		var fetched = refRepository.findOneByUrlAndOrigin(URL, "").get();
+		assertThat(fetched.getTags())
+			.contains("test", "_seal/user/tester")
+			.doesNotContain("_seal/user/other");
+	}
+
+	@Test
 	void testTagRemoteRef() {
 		tagger.tag(URL, "@other", "test");
 

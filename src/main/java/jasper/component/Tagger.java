@@ -48,6 +48,9 @@ public class Tagger {
 	@Autowired
 	Ingest ingest;
 
+	@Autowired
+	Seal seal;
+
 	@Timed(value = "jasper.tagger", histogram = true)
 	public Ref internalTag(String url, String origin, String ...tags) {
 		return tag(true, true, url, origin, tags);
@@ -77,6 +80,8 @@ public class Tagger {
 			try {
 				ingest.update(origin, ref);
 			} catch (InvalidPluginException e) {
+				// Validation stripped seals before failing, so stamp the editor before saving
+				seal.audit(ref);
 				ingest.silent(origin, ref);
 			} catch (ModifiedException e) {
 				// TODO: infinite retrys?
