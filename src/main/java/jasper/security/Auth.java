@@ -2,6 +2,7 @@ package jasper.security;
 
 import jakarta.annotation.PostConstruct;
 import jasper.component.ConfigCache;
+import jasper.component.ProfileManager;
 import jasper.config.Config.SecurityConfig;
 import jasper.config.Props;
 import jasper.config.WebSocketConfig;
@@ -11,6 +12,7 @@ import jasper.domain.proj.HasOrigin;
 import jasper.domain.proj.HasTags;
 import jasper.domain.proj.Tag;
 import jasper.errors.FreshLoginException;
+import jasper.errors.NotFoundException;
 import jasper.repository.RefRepository;
 import jasper.repository.filter.Query;
 import jasper.repository.filter.RefFilter;
@@ -19,10 +21,12 @@ import jasper.repository.spec.QualifiedTag;
 import jasper.repository.spec.SortSpec.Filter;
 import jasper.security.jwt.Claims;
 import jasper.security.jwt.JwtAuthentication;
+import jasper.service.dto.ProfileDto;
 import jasper.service.dto.UserDto;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -53,6 +57,8 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static jasper.config.JacksonConfiguration.dump;
+import static jasper.component.Replicator.deletedTag;
+import static jasper.component.Replicator.isDeletorTag;
 import static jasper.domain.proj.HasOrigin.isSubOrigin;
 import static jasper.domain.proj.Tag.matchesTag;
 import static jasper.domain.proj.Tag.matchesTemplate;
@@ -81,6 +87,7 @@ import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.apache.commons.lang3.StringUtils.isNotBlank;
 import static org.springframework.data.jpa.domain.Specification.where;
 import static org.springframework.security.core.authority.AuthorityUtils.authorityListToSet;
+import static org.springframework.security.core.authority.AuthorityUtils.createAuthorityList;
 
 /**
  * This single class is where all authorization decisions are made.
@@ -160,6 +167,7 @@ public class Auth {
 	RoleHierarchy roleHierarchy;
 	ConfigCache configs;
 	RefRepository refRepository;
+	Optional<ProfileManager> profileManager;
 
 	// Cache
 	protected Authentication authentication;
@@ -174,11 +182,13 @@ public class Auth {
 	protected List<QualifiedTag> tagReadAccess;
 	protected List<QualifiedTag> tagWriteAccess;
 
-	public Auth(Props props, RoleHierarchy roleHierarchy, ConfigCache configs, RefRepository refRepository) {
+	@Autowired
+	public Auth(Props props, RoleHierarchy roleHierarchy, ConfigCache configs, RefRepository refRepository, Optional<ProfileManager> profileManager) {
 		this.props = props;
 		this.roleHierarchy = roleHierarchy;
 		this.configs = configs;
 		this.refRepository = refRepository;
+		this.profileManager = profileManager;
 	}
 
 	public void clear(Authentication authentication) {
@@ -595,6 +605,10 @@ public class Auth {
 
 	/**
 	 * Does the user's tag match this tag?
+	 * Only matches visibility variants of the same tag (_user/x matches +user/x and user/x),
+	 * never descendants: +user does not match +user/x.
+	 * The user tag may have been adopted from the User-Tag header (see TokenProviderImpl),
+	 * which permits any descendant of the authenticated tag.
 	 */
 	public boolean isUser(QualifiedTag qt) {
 		return !isPublicTag(qt.tag) && isLoggedIn() && getUserTag().matchesDownwards(qt);
@@ -792,14 +806,50 @@ public class Auth {
 	 * Check if the user can write this tag, and that their role is not smaller.
 	 */
 	public boolean canWriteUserTag(String qualifiedTag) {
+		var qt = qt(qualifiedTag);
 		// Only writing to the local origin ever permitted
-		if (!local(qt(qualifiedTag).origin)) return false;
+		if (!local(qt.origin)) return false;
 		if (!canWriteTag(qualifiedTag)) return false;
-		var role = ofNullable(configs.getUser(qualifiedTag)).map(User::getRole).orElse(null);
+		if (isDeletorTag(qt.tag) && !canWriteUserTag(deletedTag(qualifiedTag))) return false;
+		return hasUserRoles(qualifiedTag);
+	}
+
+	/**
+	 * Has every role of the given user, across the local config and the external profile.
+	 */
+	public boolean hasUserRoles(String qualifiedTag) {
+		var roles = getUserRoles(qualifiedTag);
 		// Only Mods and above can unban
-		if (BANNED.equals(role)) return hasRole(MOD);
+		if (roles.contains(BANNED)) return hasRole(MOD);
 		// Cannot edit user with higher role
-		return isBlank(role) || hasRole(role);
+		return roles.stream().allMatch(this::hasRole);
+	}
+
+	/**
+	 * Roles of a user across the local config and the external profile, flattened by the role hierarchy.
+	 * A local BANNED role is final and skips the external lookup, even if the external profile is an Admin.
+	 * The external lookup is also skipped for your own user (including a tag adopted from the User-Tag header),
+	 * since owners can always edit the users they own.
+	 */
+	private Set<String> getUserRoles(String qualifiedTag) {
+		var qt = qt(qualifiedTag);
+		var local = ofNullable(configs.getUser(qualifiedTag)).map(User::getRole).orElse(null);
+		String external = null;
+		// Skip the slow external lookup when it cannot change the outcome
+		var skipExternal = profileManager.isEmpty() || hasRole(ADMIN)
+			|| isNotBlank(local) && (BANNED.equals(local) || !hasRole(local))
+			|| isUser(qt)
+			|| !qt.tag.startsWith("+user/") && !qt.tag.startsWith("_user/");
+		if (!skipExternal) {
+			try {
+				external = ofNullable(profileManager.get().getUser(qualifiedTag.substring("+user/".length()))).map(ProfileDto::getRole).orElse(null);
+			} catch (NotFoundException e) {
+				// Local-only user without an external profile
+			}
+		}
+		return authorityListToSet(roleHierarchy.getReachableGrantedAuthorities(createAuthorityList(Stream.of(local, external)
+			.filter(StringUtils::isNotBlank)
+			.toList())));
 	}
 
 	/**

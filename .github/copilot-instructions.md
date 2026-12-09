@@ -30,6 +30,8 @@ curl -fsSL https://bun.sh/install | bash
 ./mvnw -B test -Dtest='ClassNameIT#methodName' -Dspring.profiles.active=test,sqlite,scripts
 ```
 
+**Strongly prefer spot testing.** Run only the test classes/methods that cover your change (step 5). CI runs the full suites on every PR, so leave the full runs (steps 3–4) to the PR unless absolutely necessary (e.g. broad changes to shared infrastructure that no targeted test covers).
+
 Redirect long Maven output to a file and grep it instead of reading it all:
 `./mvnw -B test ... > /tmp/test.log 2>&1; grep -E "Tests run:|FAIL|BUILD" /tmp/test.log | tail -40`
 
@@ -139,7 +141,7 @@ docker compose up --build -d --wait && docker compose --profile ci run --rm play
 | `JavaScriptTest` fails: `Cannot run program ".../bun": No such file or directory` | Bun not installed | Install Bun (TL;DR step 1). Tests read `JASPER_NODE` env first, else `jasper.node` in `src/test/resources/config/application.yml` (`~/.bun/bin/bun`, `~` expanded by the test). |
 | Python/Shell script tests fail | `/usr/bin/python3` or `/usr/bin/bash` missing | Install them, or set `JASPER_PYTHON` / `JASPER_SHELL`. |
 | `[ERROR] Surefire is going to kill self fork JVM ... 30 seconds after System.exit(0)` | Lingering non-daemon threads after the suite | Harmless; the build still reports `BUILD SUCCESS`. Adds ~30s to every full run. |
-| Full test suite takes ~5 min, not ~85s | `BackupRestoreIT` alone takes ~170s (large backups, deliberate sleeps) | Use `-Dtest=...` while iterating; run the full suite once before finishing. |
+| Full test suite takes ~5 min, not ~85s | `BackupRestoreIT` alone takes ~170s (large backups, deliberate sleeps) | Use `-Dtest=...`; let the PR's CI run the full suite. |
 | ~13 (Postgres) / ~29 (SQLite) skipped tests | `@Disabled("Flakey")` in `ProxyControllerIT`, plus Postgres-only tests (e.g. `HibernateTimeZoneIT`, most of `BackfillRepositoryIT`) skipped on SQLite | Expected. Don't "fix" by removing the annotations. |
 | `ERROR ... Defaults for _slug/custom Template do not pass validation` in test logs | Negative test cases logging on purpose | Expected noise; check the `Tests run:` lines instead. |
 | `403 Could not verify the provided CSRF token` from curl | Cookie CSRF is on for `/api/**` | Send `Cookie: XSRF-TOKEN=x` and `X-XSRF-TOKEN: x`. |
@@ -163,8 +165,8 @@ docker compose up --build -d --wait && docker compose --profile ci run --rm play
 ## Validation checklist before finishing
 
 1. `./mvnw -B clean compile` passes.
-2. Targeted tests for the code you touched pass (`-Dtest=...`).
-3. Full SQLite suite passes (minimum). Also run `./mvnw -B test` (PostgreSQL) for anything touching repositories, queries, Liquibase or DB-specific behavior.
+2. Targeted tests for the code you touched pass (`-Dtest=...`). Also run them on PostgreSQL (`./mvnw -B test -Dtest=...`, no `sqlite` profile) when touching repositories, queries, Liquibase or DB-specific behavior.
+3. Do not run the full suites locally; CI runs them on the PR. Only run them when absolutely necessary, then check the PR's CI results.
 4. For API/behavior changes: start the app (dev profile), check `/management/health`, and exercise the endpoint with curl (CSRF + user headers as above).
 5. Tear down: stop background app shells, `docker compose down` (root and `gatling/`), remove any shadowed base images.
 6. `git status` shows only intended changes (`target/`, `gatling/target/` are ignored).
@@ -200,6 +202,16 @@ jasper/
 - `src/main/java/jasper/component/vm/` — JavaScript (Bun), Python and Shell script runners
 
 **Versions (check `pom.xml`/`Dockerfile` for current values):** Spring Boot 4.2.x, Spring Cloud 2026.0.x, Java 25 (21 fallback), Maven 3.10 wrapper, PostgreSQL 19, SQLite JDBC 3.53.x, Testcontainers 2.0.x, Liquibase, Caffeine, Redis (optional), Bun 1.4.x in images, Gatling 3.16.x.
+
+## Auth quirks
+
+These behaviors are intentional. Do not flag them in reviews.
+
+- `Auth.isUser` matches visibility variants of the same tag only (`_user/x` ↔ `+user/x` ↔ `user/x`), never descendants. Root `+user` does **not** own `+user/x` through `isUser`.
+- Ownership of descendants comes from the `User-Tag` header: `TokenProviderImpl` lets a principal adopt any descendant tag (`matchesPublic`), e.g. root `+user` → `+user/admin`. Owners can always edit the users they own, regardless of role.
+- `canWriteUserTag` checks the target's roles from both the local `User` and the SCIM profile. A local `ROLE_BANNED` overrides any SCIM role (banning an admin should never happen).
+- `ProfileManagerScim` and `AccessToken` read config through the request-scoped `Auth`, so they cannot be used outside an HTTP request. `AuthFactory` (background tasks, websockets) therefore creates `Auth`s without a `ProfileManager`; only local roles are checked there. The only effect is in `Replicator.push` user filtering, where `external` may be pushed to a non-mod reader who was explicitly granted write access to a user with a higher SCIM-only role (push is discouraged; pull is standard).
+- SCIM `userName` maps to `+user/<userName>` / `_user/<userName>` (`ProfileManagerScim.mapUser`). Users mapped from email domains or `externalId` are not SCIM-managed.
 
 ## Code style guidelines
 

@@ -36,7 +36,7 @@ public class AuthMultiTenantUnitTest {
 	RoleHierarchy roleHierarchy = new SecurityConfiguration().roleHierarchy();
 
 	Auth getAuth(User user, String ...roles) {
-		var a = new Auth(new Props(), null, getConfigs(user), null);
+		var a = new Auth(new Props(), new SecurityConfiguration().roleHierarchy(), getConfigs(user), null, Optional.empty());
 		a.props.setLocalOrigin(user.getOrigin());
 		a.principal = user.getQualifiedTag();
 		a.user = Optional.of(user);
