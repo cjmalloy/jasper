@@ -1,6 +1,7 @@
 package jasper.service;
 
 import jasper.component.ProfileManager;
+import jasper.errors.InvalidUserProfileException;
 import jasper.repository.spec.QualifiedTag;
 import jasper.security.Auth;
 import jasper.service.dto.ProfileDto;
@@ -102,7 +103,7 @@ class ProfileServiceTest {
 		stubMod();
 
 		assertThatThrownBy(() -> service.create("+user/newadmin", "secret", ADMIN))
-			.isInstanceOf(AccessDeniedException.class);
+			.isInstanceOf(InvalidUserProfileException.class);
 		verify(profileManager, never()).createUser(anyString(), anyString(), any());
 	}
 
@@ -112,8 +113,24 @@ class ProfileServiceTest {
 		when(profileManager.getUser("alice")).thenReturn(profile("+user/alice", USER));
 
 		assertThatThrownBy(() -> service.changeRole("+user/alice", ADMIN))
-			.isInstanceOf(AccessDeniedException.class);
+			.isInstanceOf(InvalidUserProfileException.class);
 		verify(profileManager, never()).changeRoles(anyString(), any());
+	}
+
+	@Test
+	void testModCannotModifyLocalAdminBlockedByPreAuthorize() {
+		stubMod();
+		when(auth.canWriteUserTag("+user/admin")).thenReturn(false);
+
+		assertThatThrownBy(() -> service.changePassword("+user/admin", "secret"))
+			.isInstanceOf(AccessDeniedException.class);
+		assertThatThrownBy(() -> service.changeRole("+user/admin", USER))
+			.isInstanceOf(AccessDeniedException.class);
+		assertThatThrownBy(() -> service.setActive("+user/admin", false))
+			.isInstanceOf(AccessDeniedException.class);
+		assertThatThrownBy(() -> service.delete("+user/admin"))
+			.isInstanceOf(AccessDeniedException.class);
+		verify(profileManager, never()).getUser(anyString());
 	}
 
 	@Test
