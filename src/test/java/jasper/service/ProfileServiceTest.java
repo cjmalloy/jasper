@@ -6,7 +6,14 @@ import jasper.security.Auth;
 import jasper.service.dto.ProfileDto;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 import static jasper.security.AuthoritiesConstants.ADMIN;
 import static jasper.security.AuthoritiesConstants.MOD;
@@ -17,22 +24,41 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+@SpringJUnitConfig(classes = { ProfileServiceTest.TestConfig.class, ProfileService.class })
+@ActiveProfiles("scim")
+@WithMockUser
 class ProfileServiceTest {
 
+	@Configuration
+	@EnableMethodSecurity
+	static class TestConfig {
+		@Bean
+		ProfileManager profileManager() {
+			return mock(ProfileManager.class);
+		}
+
+		@Bean
+		Auth auth() {
+			return mock(Auth.class);
+		}
+	}
+
+	@Autowired
 	ProfileService service;
+
+	@Autowired
 	ProfileManager profileManager;
+
+	@Autowired
 	Auth auth;
 
 	@BeforeEach
 	void setup() {
-		service = new ProfileService();
-		profileManager = mock(ProfileManager.class);
-		auth = mock(Auth.class);
-		service.profileManager = profileManager;
-		service.auth = auth;
+		reset(profileManager, auth);
 	}
 
 	ProfileDto profile(String tag, String role) {
@@ -43,10 +69,56 @@ class ProfileServiceTest {
 		return dto;
 	}
 
+	void stubMod() {
+		when(auth.rootMod()).thenReturn(true);
+		when(auth.hasRole("ADMIN")).thenReturn(false);
+		when(auth.hasRole(ADMIN)).thenReturn(false);
+		when(auth.hasRole("MOD")).thenReturn(true);
+		when(auth.hasRole(MOD)).thenReturn(true);
+		when(auth.hasRole(USER)).thenReturn(true);
+		when(auth.hasRole("VIEWER")).thenReturn(true);
+		when(auth.canReadTag(anyString())).thenReturn(true);
+		when(auth.canWriteUserTag(anyString())).thenReturn(true);
+		when(auth.freshLogin()).thenReturn(true);
+		when(auth.getUserTag()).thenReturn(QualifiedTag.qt("+user/mod"));
+	}
+
+	void stubAdmin() {
+		when(auth.rootMod()).thenReturn(true);
+		when(auth.hasRole("ADMIN")).thenReturn(true);
+		when(auth.hasRole(ADMIN)).thenReturn(true);
+		when(auth.hasRole("MOD")).thenReturn(true);
+		when(auth.hasRole(MOD)).thenReturn(true);
+		when(auth.hasRole(USER)).thenReturn(true);
+		when(auth.hasRole("VIEWER")).thenReturn(true);
+		when(auth.canReadTag(anyString())).thenReturn(true);
+		when(auth.canWriteUserTag(anyString())).thenReturn(true);
+		when(auth.freshLogin()).thenReturn(true);
+		when(auth.getUserTag()).thenReturn(QualifiedTag.qt("+user/root"));
+	}
+
+	@Test
+	void testModCannotCreateAdmin() {
+		stubMod();
+
+		assertThatThrownBy(() -> service.create("+user/newadmin", "secret", ADMIN))
+			.isInstanceOf(AccessDeniedException.class);
+		verify(profileManager, never()).createUser(anyString(), anyString(), any());
+	}
+
+	@Test
+	void testModCannotPromoteToAdmin() {
+		stubMod();
+		when(profileManager.getUser("alice")).thenReturn(profile("+user/alice", USER));
+
+		assertThatThrownBy(() -> service.changeRole("+user/alice", ADMIN))
+			.isInstanceOf(AccessDeniedException.class);
+		verify(profileManager, never()).changeRoles(anyString(), any());
+	}
+
 	@Test
 	void testModCannotDemoteScimAdmin() {
-		when(auth.hasRole(ADMIN)).thenReturn(false);
-		when(auth.canWriteUserTag("+user/admin")).thenReturn(true);
+		stubMod();
 		when(profileManager.getUser("admin")).thenReturn(profile("+user/admin", ADMIN));
 
 		assertThatThrownBy(() -> service.changeRole("+user/admin", USER))
@@ -56,9 +128,8 @@ class ProfileServiceTest {
 
 	@Test
 	void testModCannotChangeScimAdminPassword() {
+		stubMod();
 		when(auth.isUser("+user/admin")).thenReturn(false);
-		when(auth.hasRole(ADMIN)).thenReturn(false);
-		when(auth.canWriteUserTag("+user/admin")).thenReturn(true);
 		when(profileManager.getUser("admin")).thenReturn(profile("+user/admin", ADMIN));
 
 		assertThatThrownBy(() -> service.changePassword("+user/admin", "secret"))
@@ -68,9 +139,7 @@ class ProfileServiceTest {
 
 	@Test
 	void testModCannotDeactivateScimAdmin() {
-		when(auth.getUserTag()).thenReturn(QualifiedTag.qt("+user/mod"));
-		when(auth.hasRole(ADMIN)).thenReturn(false);
-		when(auth.canWriteUserTag("+user/admin")).thenReturn(true);
+		stubMod();
 		when(profileManager.getUser("admin")).thenReturn(profile("+user/admin", ADMIN));
 
 		assertThatThrownBy(() -> service.setActive("+user/admin", false))
@@ -80,8 +149,7 @@ class ProfileServiceTest {
 
 	@Test
 	void testModCannotDeleteScimAdmin() {
-		when(auth.hasRole(ADMIN)).thenReturn(false);
-		when(auth.canWriteUserTag("+user/admin")).thenReturn(true);
+		stubMod();
 		when(profileManager.getUser("admin")).thenReturn(profile("+user/admin", ADMIN));
 
 		assertThatThrownBy(() -> service.delete("+user/admin"))
@@ -91,10 +159,8 @@ class ProfileServiceTest {
 
 	@Test
 	void testModCanModifyNonAdminProfile() {
-		when(auth.getUserTag()).thenReturn(QualifiedTag.qt("+user/mod"));
+		stubMod();
 		when(auth.isUser("+user/alice")).thenReturn(false);
-		when(auth.hasRole(ADMIN)).thenReturn(false);
-		when(auth.canWriteUserTag("+user/alice")).thenReturn(true);
 		when(profileManager.getUser("alice")).thenReturn(profile("+user/alice", USER));
 
 		service.changeRole("+user/alice", MOD);
@@ -110,9 +176,8 @@ class ProfileServiceTest {
 
 	@Test
 	void testAdminCanModifyScimAdmin() {
-		when(auth.getUserTag()).thenReturn(QualifiedTag.qt("+user/root"));
+		stubAdmin();
 		when(auth.isUser("+user/admin")).thenReturn(false);
-		when(auth.hasRole(ADMIN)).thenReturn(true);
 
 		service.changeRole("+user/admin", MOD);
 		service.changePassword("+user/admin", "secret");
@@ -123,11 +188,13 @@ class ProfileServiceTest {
 		verify(profileManager).changePassword("admin", "secret");
 		verify(profileManager).setActive("admin", false);
 		verify(profileManager).deleteUser("admin");
+		verify(profileManager, never()).getUser(anyString());
 	}
 
 	@Test
 	void testUserCanChangeOwnPassword() {
 		when(auth.isUser("+user/alice")).thenReturn(true);
+		when(auth.freshLogin()).thenReturn(true);
 
 		service.changePassword("+user/alice", "secret");
 
