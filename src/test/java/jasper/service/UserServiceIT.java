@@ -139,7 +139,7 @@ public class UserServiceIT {
 		return Stream.of(
 			Arguments.of("ed25519", null, "ssh-ed25519 ", 256),
 			Arguments.of("ed25519", 4096, "ssh-ed25519 ", 256),
-			Arguments.of("ecdsa", null, "ecdsa-sha2-nistp256 ", 256),
+			Arguments.of("ecdsa", null, "ecdsa-sha2-nistp521 ", 521),
 			Arguments.of("ecdsa", 256, "ecdsa-sha2-nistp256 ", 256),
 			Arguments.of("ecdsa", 384, "ecdsa-sha2-nistp384 ", 384),
 			Arguments.of("ecdsa", 521, "ecdsa-sha2-nistp521 ", 521),

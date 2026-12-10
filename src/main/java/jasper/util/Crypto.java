@@ -14,7 +14,7 @@ public class Crypto {
 	/**
 	 * Generate an SSH key pair.
 	 * @param type "ed25519", "ecdsa" or "rsa"
-	 * @param size bits for "ecdsa" (256, 384 or 521, default 256) and "rsa" (default 4096). Ignored for "ed25519".
+	 * @param size bits for "ecdsa" (256, 384 or 521, default 521) and "rsa" (default 4096). Ignored for "ed25519".
 	 */
 	public static KeyPair keyPair(String type, Integer size) throws GeneralSecurityException {
 		var kpg = switch (type) {
@@ -24,7 +24,7 @@ public class Crypto {
 			default -> throw new IllegalArgumentException("Unsupported key type " + type);
 		};
 		kpg.initialize(switch (type) {
-			case "ecdsa" -> size == null ? 256 : size;
+			case "ecdsa" -> size == null ? 521 : size;
 			case "rsa" -> size == null ? 4096 : size;
 			default -> 256;
 		});
