@@ -59,7 +59,7 @@ public class TaggerTest {
 
 	@Test
 	void testInitPluginCreateRaceReturnsWinner() {
-		when(refRepository.findOneByUrlAndOrigin(URL, ""))
+		when(refRepository.findCurrent(URL, ""))
 			.thenReturn(Optional.empty())
 			.thenReturn(Optional.of(winner()));
 		doThrow(new AlreadyExistsException()).when(ingest).create(eq(""), any(Ref.class));
@@ -75,7 +75,7 @@ public class TaggerTest {
 
 	@Test
 	void testInitPluginUpdateRaceReturnsWinner() {
-		when(refRepository.findOneByUrlAndOrigin(URL, ""))
+		when(refRepository.findCurrent(URL, ""))
 			.thenReturn(Optional.of(from(URL, "")))
 			.thenReturn(Optional.of(winner()));
 		doThrow(new ModifiedException("Ref")).when(ingest).update(eq(""), any(Ref.class));
@@ -91,7 +91,7 @@ public class TaggerTest {
 
 	@Test
 	void testInitPluginCreateAddsSource() {
-		when(refRepository.findOneByUrlAndOrigin(URL, "")).thenReturn(Optional.empty());
+		when(refRepository.findCurrent(URL, "")).thenReturn(Optional.empty());
 
 		var ref = tagger.initPlugin(SOURCE, URL, "", "_plugin/cache", Cache.builder().id("id").build(), "_plugin/delta/cache");
 
@@ -101,7 +101,7 @@ public class TaggerTest {
 
 	@Test
 	void testInitPluginExistingReservationAddsSource() {
-		when(refRepository.findOneByUrlAndOrigin(URL, ""))
+		when(refRepository.findCurrent(URL, ""))
 			.thenReturn(Optional.of(from(URL, "", "internal", "_plugin/delta/cache")
 				.setPlugin("_plugin/cache", Cache.builder().id("winner").build())));
 
@@ -114,7 +114,7 @@ public class TaggerTest {
 
 	@Test
 	void testInitPluginGivesUpAfterUpdateConflicts() {
-		when(refRepository.findOneByUrlAndOrigin(URL, "")).thenAnswer(i -> Optional.of(from(URL, "")));
+		when(refRepository.findCurrent(URL, "")).thenAnswer(i -> Optional.of(from(URL, "")));
 		doThrow(new ModifiedException("Ref")).when(ingest).update(eq(""), any(Ref.class));
 
 		var ref = tagger.initPlugin(SOURCE, URL, "", "_plugin/cache", Cache.builder().id("id").build(), "_plugin/delta/cache");
@@ -122,12 +122,12 @@ public class TaggerTest {
 		assertThat(ref).isNotNull();
 		assertThat(ref.hasPlugin("_plugin/cache")).isFalse();
 		verify(ingest, times(Tagger.INIT_PLUGIN_RETRIES)).update(eq(""), any(Ref.class));
-		verify(refRepository, times(Tagger.INIT_PLUGIN_RETRIES + 1)).findOneByUrlAndOrigin(URL, "");
+		verify(refRepository, times(Tagger.INIT_PLUGIN_RETRIES + 1)).findCurrent(URL, "");
 	}
 
 	@Test
 	void testInitPluginGivesUpAfterCreateConflicts() {
-		when(refRepository.findOneByUrlAndOrigin(URL, "")).thenReturn(Optional.empty());
+		when(refRepository.findCurrent(URL, "")).thenReturn(Optional.empty());
 		doThrow(new AlreadyExistsException()).when(ingest).create(eq(""), any(Ref.class));
 
 		var ref = tagger.initPlugin(SOURCE, URL, "", "_plugin/cache", Cache.builder().id("id").build(), "_plugin/delta/cache");
@@ -222,7 +222,7 @@ public class TaggerTest {
 			progress.update(1, 2);
 		}
 
-		verify(refRepository, never()).findOneByUrlAndOrigin(any(), any());
+		verify(refRepository, never()).findCurrent(any(), any());
 		verify(ingest, never()).silent(any(), any(Ref.class));
 	}
 
@@ -254,7 +254,7 @@ public class TaggerTest {
 	void testProgressReplacesTagAndClears() {
 		when(tagger.configs.getPlugin("plugin/progress", "")).thenReturn(Optional.of(new Plugin()));
 		var ref = from(URL, "", "public", "plugin/progress/1/10");
-		when(refRepository.findOneByUrlAndOrigin(URL, "")).thenReturn(Optional.of(ref));
+		when(refRepository.findCurrent(URL, "")).thenReturn(Optional.of(ref));
 		var saved = ArgumentCaptor.forClass(Ref.class);
 
 		try (var progress = tagger.progress(URL, "")) {
@@ -272,7 +272,7 @@ public class TaggerTest {
 	void testProgressDoesNotClearTagItDidNotWrite() {
 		when(tagger.configs.getPlugin("plugin/progress", "")).thenReturn(Optional.of(new Plugin()));
 		var ref = from(URL, "", "public", "plugin/progress/1/2");
-		when(refRepository.findOneByUrlAndOrigin(URL, "")).thenReturn(Optional.of(ref));
+		when(refRepository.findCurrent(URL, "")).thenReturn(Optional.of(ref));
 
 		try (var progress = tagger.progress(URL, "")) {
 			progress.last = Instant.EPOCH;
@@ -286,13 +286,13 @@ public class TaggerTest {
 	@Test
 	void testProgressDoesNotClearAfterFailedWrite() {
 		when(tagger.configs.getPlugin("plugin/progress", "")).thenReturn(Optional.of(new Plugin()));
-		when(refRepository.findOneByUrlAndOrigin(URL, "")).thenReturn(Optional.of(from(URL, "", "public")));
+		when(refRepository.findCurrent(URL, "")).thenReturn(Optional.of(from(URL, "", "public")));
 		doThrow(new RuntimeException("fail")).when(ingest).silent(eq(""), any(Ref.class));
 
 		try (var progress = tagger.progress(URL, "")) {
 			progress.last = Instant.EPOCH;
 			progress.update(1, 2);
-			when(refRepository.findOneByUrlAndOrigin(URL, "")).thenReturn(Optional.of(from(URL, "", "public", "plugin/progress/1/2")));
+			when(refRepository.findCurrent(URL, "")).thenReturn(Optional.of(from(URL, "", "public", "plugin/progress/1/2")));
 		}
 
 		verify(ingest, times(1)).silent(eq(""), any(Ref.class));

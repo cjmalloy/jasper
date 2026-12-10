@@ -52,7 +52,7 @@ public class CronIT {
 		// Simulate a lost decrement: the count is left over but the run response is gone
 		var feed = refRepository.findOneByUrlAndOrigin(URL, "").orElseThrow();
 		feed.getMetadata().addPlugins(List.of("+plugin/user/run"), null, true);
-		refRepository.updateMetadata(URL, "", feed.getMetadata());
+		refRepository.updateMetadata(URL, "", feed.getModified(), feed.getMetadata());
 
 		cron.runSchedule(URL, "");
 
@@ -72,7 +72,7 @@ public class CronIT {
 		refRepository.save(run);
 		var feed = refRepository.findOneByUrlAndOrigin(URL, "").orElseThrow();
 		feed.getMetadata().addPlugins(List.of("+plugin/user/run"), null, true);
-		refRepository.updateMetadata(URL, "", feed.getMetadata());
+		refRepository.updateMetadata(URL, "", feed.getModified(), feed.getMetadata());
 
 		cron.runSchedule(URL, "");
 
@@ -99,7 +99,7 @@ public class CronIT {
 		refRepository.save(remoteRun);
 		var feed = refRepository.findOneByUrlAndOrigin(URL, "").orElseThrow();
 		feed.getMetadata().addPlugins(List.of("+plugin/user/run"), null, true);
-		refRepository.updateMetadata(URL, "", feed.getMetadata());
+		refRepository.updateMetadata(URL, "", feed.getModified(), feed.getMetadata());
 
 		cron.runSchedule(URL, "");
 
