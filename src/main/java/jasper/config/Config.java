@@ -112,7 +112,7 @@ public interface Config {
 		@Builder.Default
 		private String keyType = "rsa";
 		/**
-		 * Bits for generated "ecdsa" (256, 384 or 521, default 256) and "rsa" (default 4096) keys.
+		 * Bits for generated "ecdsa" (256, 384 or 521, default 521) and "rsa" (default 4096) keys.
 		 */
 		@Builder.Default
 		private Integer keySize = null;

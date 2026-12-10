@@ -705,7 +705,7 @@ different nodes to run different workloads.
 | `maxReplEntityBatch`       | Maximum batch size for the replicate controller.                                                | `500`                                      |
 | `sshOrigins`               | Whitelist of origins allowed to open SSH tunnels.                                               | `[""]` (root origin only)                  |
 | `keyType`                  | Type of generated SSH keys: `ed25519`, `ecdsa` or `rsa`.                                        | `"rsa"`                                    |
-| `keySize`                  | Bits for `ecdsa` (256, 384 or 521) and `rsa` keys.                                              | `256` (ecdsa), `4096` (rsa)                |
+| `keySize`                  | Bits for `ecdsa` (256, 384 or 521) and `rsa` keys.                                              | `521` (ecdsa), `4096` (rsa)                |
 | `maxPushEntityBatch`       | Maximum batch size for push replication.                                                        | `5000`                                     |
 | `maxPullEntityBatch`       | Maximum batch size for pull replication.                                                        | `5000`                                     |
 | `scriptSelectors`          | Whitelist of selectors (tag + origin) to run scripts. Supports `@*`, `@origin.*` (one level).   | `[""]` (root origin only)                  |
