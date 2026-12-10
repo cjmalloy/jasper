@@ -100,6 +100,7 @@ jasper:
   cache-api: ''
   override:
     server:
+      audit: true
       web-origins:
         - ''
         - '@a'

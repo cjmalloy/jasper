@@ -1,6 +1,7 @@
 package jasper.component;
 
 import jasper.IntegrationTest;
+import jasper.config.Props;
 import jasper.domain.Ref;
 import jasper.domain.proj.Tag;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,12 @@ public class SealIT {
 
 	@Autowired
 	Seal seal;
+
+	@Autowired
+	Props props;
+
+	@Autowired
+	ConfigCache configCache;
 
 	static final String URL = "https://www.example.com/";
 
@@ -43,6 +50,24 @@ public class SealIT {
 		assertThat(ref.getTags().get(2))
 			.matches("_seal/system/\\d{8}t\\d{6}z")
 			.matches(Tag.REGEX);
+	}
+
+	@Test
+	@WithMockUser(value = "+user/tester", roles = {"USER"})
+	void testAuditDisabled() {
+		props.getOverride().getServer().setAudit(false);
+		configCache.clearTemplateCache();
+		try {
+			assertThat(sealed("public", "seal", "_seal/user/other").getTags())
+				.containsExactly("public");
+			props.getOverride().getServer().setAudit(null);
+			configCache.clearTemplateCache();
+			assertThat(sealed("public", "seal", "_seal/user/other").getTags())
+				.containsExactly("public");
+		} finally {
+			props.getOverride().getServer().setAudit(true);
+			configCache.clearTemplateCache();
+		}
 	}
 
 	@Test

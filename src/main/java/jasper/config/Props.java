@@ -256,6 +256,10 @@ public class Props {
 		 */
 		private List<String> cursorSeals;
 		/**
+		 * Override the server audit seal toggle.
+		 */
+		private Boolean audit;
+		/**
 		 * Override the server origins with web access.
 		 */
 		private List<String> webOrigins;

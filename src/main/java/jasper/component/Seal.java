@@ -52,8 +52,10 @@ public class Seal {
 	/**
 	 * Add an audit seal for the current user, or a timestamped system seal
 	 * for system edits such as replication (which preserves modified and created).
+	 * Does nothing unless audit is enabled in the server config.
 	 */
 	public void audit(Ref ref) {
+		if (!configs.root().isAudit()) return;
 		QualifiedTag editor = null;
 		try {
 			if (auth.getAuthentication() != null) {
