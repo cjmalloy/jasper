@@ -38,6 +38,14 @@ class ConfigTest {
 	}
 
 	@Test
+	void testAuditOffByDefault() {
+		var props = new Props();
+		assertThat(Config.ServerConfig.builder().build().wrap(props).isAudit()).isFalse();
+		props.getOverride().getServer().setAudit(true);
+		assertThat(Config.ServerConfig.builder().build().wrap(props).isAudit()).isTrue();
+	}
+
+	@Test
 	void testScriptWithPluginAndOrigin_MatchesExactOrigin() {
 		var config = Config.ServerConfig.builder()
 			.scriptSelectors(List.of("_plugin/delta/scrape@alice"))

@@ -60,6 +60,11 @@ public interface Config {
 		@Builder.Default
 		private List<String> cursorSeals = List.of("seal", "+seal", "_seal");
 		/**
+		 * Record the editor of each Ref as an audit seal: _seal/user/... or _seal/system/<timestamp>.
+		 */
+		@Builder.Default
+		private boolean audit = false;
+		/**
 		 * Whitelist origins to be allowed web access.
 		 */
 		@Builder.Default
@@ -226,6 +231,7 @@ public interface Config {
 			if (isNotEmpty(server.getModSeals())) wrapped = wrapped.withModSeals(server.getModSeals());
 			if (isNotEmpty(server.getEditorSeals())) wrapped = wrapped.withEditorSeals(server.getEditorSeals());
 			if (isNotEmpty(server.getCursorSeals())) wrapped = wrapped.withCursorSeals(server.getCursorSeals());
+			if (server.getAudit() != null) wrapped = wrapped.withAudit(server.getAudit());
 			if (isNotEmpty(server.getWebOrigins())) wrapped = wrapped.withWebOrigins(server.getWebOrigins());
 			if (server.getMaxReplEntityBatch() != null) wrapped = wrapped.withMaxReplEntityBatch(server.getMaxReplEntityBatch());
 			if (isNotEmpty(server.getSshOrigins())) wrapped = wrapped.withSshOrigins(server.getSshOrigins());
