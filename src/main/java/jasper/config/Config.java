@@ -60,7 +60,7 @@ public interface Config {
 		@Builder.Default
 		private List<String> cursorSeals = List.of("seal", "+seal", "_seal");
 		/**
-		 * Record the editor of each Ref as an audit seal: _seal/user/... or _seal/system/<timestamp>.
+		 * Record the editor of each Ref as an audit seal: _seal/user/... or _seal/system/[<worker>/]<timestamp>.
 		 */
 		@Builder.Default
 		private boolean audit = false;

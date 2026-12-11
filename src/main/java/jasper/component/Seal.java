@@ -1,5 +1,6 @@
 package jasper.component;
 
+import jasper.config.Props;
 import jasper.domain.Ref;
 import jasper.repository.spec.QualifiedTag;
 import jasper.security.Auth;
@@ -17,6 +18,7 @@ import static jasper.domain.proj.Tag.publicTag;
 import static jasper.security.AuthoritiesConstants.ADMIN;
 import static jasper.security.AuthoritiesConstants.EDITOR;
 import static jasper.security.AuthoritiesConstants.MOD;
+import static org.apache.commons.lang3.StringUtils.isBlank;
 
 @Component
 public class Seal {
@@ -24,6 +26,9 @@ public class Seal {
 	 * Lowercase basic ISO-8601 so the timestamp is a valid tag, e.g. 20261202t121800z.
 	 */
 	private static final DateTimeFormatter SYSTEM_SEAL_FORMAT = DateTimeFormatter.ofPattern("uuuuMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC);
+
+	@Autowired
+	Props props;
 
 	@Autowired
 	Auth auth;
@@ -52,6 +57,7 @@ public class Seal {
 	/**
 	 * Add an audit seal for the current user, or a timestamped system seal
 	 * for system edits such as replication (which preserves modified and created).
+	 * System seals include the worker ID when set: _seal/system/<worker>/<timestamp>.
 	 * Does nothing unless audit is enabled in the server config.
 	 */
 	public void audit(Ref ref) {
@@ -69,7 +75,18 @@ public class Seal {
 			ref.addTag(prefix("_seal", publicTag(editor.tag)));
 		} else {
 			ref.removeTag("_seal/system");
-			ref.addTag("_seal/system/" + SYSTEM_SEAL_FORMAT.format(Instant.now()).toLowerCase());
+			var worker = workerTag();
+			ref.addTag("_seal/system/" + (isBlank(worker) ? "" : worker + "/") + SYSTEM_SEAL_FORMAT.format(Instant.now()).toLowerCase());
 		}
+	}
+
+	/**
+	 * Worker ID converted to a valid tag, e.g. jasper-worker-1 becomes jasper.worker.1.
+	 */
+	private String workerTag() {
+		if (isBlank(props.getWorker())) return null;
+		return props.getWorker().toLowerCase()
+			.replaceAll("[^a-z0-9]+", ".")
+			.replaceAll("^\\.|\\.$", "");
 	}
 }

@@ -53,6 +53,21 @@ public class SealIT {
 	}
 
 	@Test
+	void testSystemSealIncludesWorker() {
+		props.setWorker("Jasper-Worker-1");
+		try {
+			var ref = sealed("public", "_seal/system/20200101t000000z");
+
+			assertThat(ref.getTags()).hasSize(2);
+			assertThat(ref.getTags().get(1))
+				.matches("_seal/system/jasper\\.worker\\.1/\\d{8}t\\d{6}z")
+				.matches(Tag.REGEX);
+		} finally {
+			props.setWorker(null);
+		}
+	}
+
+	@Test
 	@WithMockUser(value = "+user/tester", roles = {"USER"})
 	void testAuditDisabled() {
 		props.getOverride().getServer().setAudit(false);
