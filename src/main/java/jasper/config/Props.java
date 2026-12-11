@@ -45,8 +45,12 @@ public class Props {
 	 */
 	public String getWorkerOrigin() {
 		if (isNotEmpty(workload) && isNotBlank(worker)) {
-			var index = worker.replaceAll("\\D", "");
-			return workload[isBlank(index) ? 0 : parseInt(index)];
+			var index = worker.replaceAll("^.*?(\\d*)$", "$1");
+			try {
+				return workload[isBlank(index) ? 0 : parseInt(index)];
+			} catch (NumberFormatException | ArrayIndexOutOfBoundsException e) {
+				throw new IllegalStateException("Worker " + worker + " has no entry in workload of size " + workload.length, e);
+			}
 		} else {
 			return "";
 		}

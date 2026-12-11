@@ -700,7 +700,7 @@ different nodes to run different workloads.
 | `modSeals`                 | List of tags that act as mod seals (protected tags that only mods can add/remove).              | `["_moderated"]`                           |
 | `editorSeals`              | List of tags that act as editor seals.                                                          | `["plugin/qc"]`                            |
 | `cursorSeals`              | Seals removed on every non-admin edit. System edits (e.g. replication) keep them.               | `["seal", "+seal", "_seal"]`               |
-| `audit`                    | Record the editor as `_seal/user/...`, or `_seal/system/<timestamp>` for system edits.          | `false`                                    |
+| `audit`                    | Record the editor as `_seal/user/...`, or `_seal/system/[<worker>/]<timestamp>` for system edits. | `false`                                    |
 | `webOrigins`               | Whitelist of origins allowed web access. Supports wildcards.                                    | `[""]` (root origin only)                  |
 | `maxReplEntityBatch`       | Maximum batch size for the replicate controller.                                                | `500`                                      |
 | `sshOrigins`               | Whitelist of origins allowed to open SSH tunnels.                                               | `[""]` (root origin only)                  |
