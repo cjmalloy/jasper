@@ -84,16 +84,7 @@ public class Messages {
 		// TODO: Debounce
 		var update = mapper.domainToDto(ref);
 		sendAndRetry(() -> refTxChannel.send(createMessage(update, refHeaders(ref.getOrigin(), update))));
-		if (update.getTags() != null) {
-			for (var path : ref.getExpandedTags()) {
-				var headers = tagHeaders(ref.getOrigin(), path);
-				for (var tag : update.getTags()) {
-					if (matchesTag(path, tag)) {
-						sendAndRetry(() -> tagTxChannel.send(createMessage(tag, headers)));
-					}
-				}
-			}
-		}
+		updateTags(ref, update.getTags());
 		if (ref.getSources() != null) {
 			for (var source : ref.getSources()) {
 				if (source.equals(ref.getUrl())) continue;
@@ -126,6 +117,20 @@ public class Messages {
 	@Async
 	public void deleteRef(Ref ref) {
 		updateRef(deleteNotice(ref));
+		// The delete notice has no tags, so notify the tags of the deleted Ref
+		updateTags(ref, ref.getTags());
+	}
+
+	private void updateTags(Ref ref, List<String> tags) {
+		if (tags == null) return;
+		for (var path : ref.getExpandedTags()) {
+			var headers = tagHeaders(ref.getOrigin(), path);
+			for (var tag : tags) {
+				if (matchesTag(path, tag)) {
+					sendAndRetry(() -> tagTxChannel.send(createMessage(tag, headers)));
+				}
+			}
+		}
 	}
 
 	@Async

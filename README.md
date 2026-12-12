@@ -1147,6 +1147,49 @@ const timePlugin = {
 };
 ```
 
+### Functions and webhooks
+Templates can also expose scripts over HTTP, using the
+[AWS Lambda proxy format](https://docs.aws.amazon.com/apigateway/latest/developerguide/set-up-lambda-proxy-integrations.html)
+for requests and responses. Both accept any HTTP method.
+
+| Endpoint                    | Template                            | Auth             |
+|-----------------------------|-------------------------------------|------------------|
+| `/api/v1/fn/{tag}`          | `_fn/{tag}` or `fn/{tag}`           | User with `role` |
+| `/pub/api/v1/webhook/{tag}` | `_webhook/{tag}` or `webhook/{tag}` | Shared `secret`  |
+
+The script receives the request on stdin (`httpMethod`, `path`, `queryStringParameters`, `headers`, `body`,
+`isBase64Encoded`, `requestContext`). Only headers listed in the Template `headers` config are passed.
+`requestContext` has the `origin`, and for functions also the `user` and `role`.
+The script writes a normal bundle, plus an optional Lambda `response`:
+
+```json
+{
+  "ref": [],
+  "response": {
+    "statusCode": 200,
+    "headers": { "Cache-Control": "max-age=60" },
+    "body": "{\"ok\": true}",
+    "isBase64Encoded": false
+  }
+}
+```
+
+Without a `response` the server returns `204 No Content`. Set `isBase64Encoded` to return binary data.
+Bundle entities are created or updated in the origin of the request.
+
+Function Template config adds `role` (default `ROLE_USER`). Fixed endpoints such as `/api/v1/fn/scrape/web`,
+`/api/v1/fn/scrape/rss` and `/api/v1/fn/oembed` take precedence and cannot be overridden.
+
+Webhooks are only served for origins with web access, and use the `origin` query parameter. Webhook Template config:
+* `auth`: `token` (default), `hmac` or `none`
+* `secret`: required unless `auth` is `none`
+* `header`: defaults to `Authorization` for `token` and `X-Signature` for `hmac`
+* `prefix`: defaults to `Bearer ` for `token` and none for `hmac`
+* `algorithm` (default `HmacSHA256`) and `encoding` (`hex` or `base64`) of the HMAC of the raw body
+
+A webhook Template with no script uses the built-in handler, if one exists. The `webhook/smtp` Template ingests
+emails like the deprecated `/api/v1/webhook/smtp` endpoint.
+
 ## Remote Origin
 The `+plugin/origin` tag marks a Ref as a Remote Origin and associates it with a local alias. These may be either pulled from or pushed to.
 ```json

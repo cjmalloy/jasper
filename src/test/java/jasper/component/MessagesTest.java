@@ -1,5 +1,6 @@
 package jasper.component;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jasper.component.dto.ComponentDtoMapper;
 import jasper.domain.Metadata;
 import jasper.domain.Ref;
@@ -15,9 +16,12 @@ import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 
 import java.time.Instant;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -41,6 +45,8 @@ class MessagesTest {
 	void init() {
 		messages.cursorTxChannel = cursorTxChannel;
 		messages.refTxChannel = refTxChannel;
+		messages.tagTxChannel = mock(MessageChannel.class);
+		messages.objectMapper = new ObjectMapper();
 		messages.init();
 	}
 
@@ -87,5 +93,23 @@ class MessagesTest {
 		verify(cursorTxChannel).send(captor.capture());
 		assertThat(captor.getValue().getPayload()).isEqualTo(cursor);
 		assertThat(captor.getValue().getHeaders().get("origin")).isEqualTo("@other");
+	}
+
+	@Test
+	void testDeleteRefNotifiesTags() {
+		var ref = new Ref();
+		ref.setUrl("https://www.example.com/");
+		ref.setOrigin("@other");
+		ref.setTags(List.of("+plugin/oembed"));
+		var dto = new RefDto();
+		dto.setUrl(ref.getUrl());
+		when(mapper.domainToDto(any(Ref.class))).thenReturn(dto);
+
+		messages.deleteRef(ref);
+
+		var captor = ArgumentCaptor.forClass(Message.class);
+		verify(messages.tagTxChannel, atLeastOnce()).send(captor.capture());
+		assertThat(captor.getAllValues())
+			.anyMatch(m -> "+plugin/oembed".equals(m.getHeaders().get("tag")) && "@other".equals(m.getHeaders().get("origin")));
 	}
 }
