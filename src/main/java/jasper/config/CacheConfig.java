@@ -17,7 +17,7 @@ public class CacheConfig {
 		var cacheManager = new CaffeineCacheManager();
 		cacheManager.registerCustomCache("oembed-cache", Caffeine.newBuilder()
 			.maximumSize(10_000)
-			.expireAfterWrite(1, TimeUnit.HOURS)
+			.expireAfterAccess(1, TimeUnit.HOURS)
 			.recordStats()
 			.build());
 		cacheManager.registerCustomCache("config-cache", Caffeine.newBuilder()
