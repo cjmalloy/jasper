@@ -24,6 +24,10 @@ public class Fn implements Serializable {
 	@Builder.Default
 	private String role = "ROLE_USER";
 	/**
+	 * Tags the user must have write access to, in addition to the role.
+	 */
+	private List<String> auth;
+	/**
 	 * Request headers passed to the script (case-insensitive).
 	 */
 	private List<String> headers;

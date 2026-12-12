@@ -23,13 +23,12 @@ import org.springframework.web.bind.annotation.RestController;
 import static jasper.domain.proj.HasOrigin.ORIGIN_LEN;
 
 /**
- * Fixed smtp webhook. Only enabled by the _webhook/smtp or webhook/smtp Template, and checks its
- * role (default ROLE_USER) instead of webhook auth.
+ * Fixed smtp function. Only enabled by the _fn/smtp or fn/smtp Template.
  */
 @ClearIdle
 @RestController
 @Validated
-@Tag(name = "webhook")
+@Tag(name = "smtp")
 @ApiResponses({
 	@ApiResponse(responseCode = "204"),
 	@ApiResponse(responseCode = "400", content = @Content()),
@@ -42,9 +41,9 @@ public class SmtpController {
 	@Autowired
 	SmtpService smtpService;
 
-	@PostMapping("pub/api/v1/webhook/smtp")
+	@PostMapping("api/v1/fn/smtp")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	void smtpWebhook(
+	void smtpFn(
 		@RequestParam(defaultValue = "") @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin,
 		@RequestBody SmtpWebhookDto email
 	) {
@@ -52,7 +51,7 @@ public class SmtpController {
 	}
 
 	/**
-	 * @deprecated Use the smtp webhook: POST /pub/api/v1/webhook/smtp
+	 * @deprecated Use the smtp function: POST /api/v1/fn/smtp
 	 */
 	@Deprecated
 	@PostMapping("api/v1/webhook/smtp")
@@ -61,6 +60,6 @@ public class SmtpController {
 		@RequestParam(defaultValue = "") @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin,
 		@RequestBody SmtpWebhookDto email
 	) {
-		smtpWebhook(origin, email);
+		smtpFn(origin, email);
 	}
 }

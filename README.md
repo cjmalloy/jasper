@@ -1185,9 +1185,10 @@ fails instead of returning the script's response. Earlier writes may already hav
 Like other scripts, the Template must match the `scriptSelectors` of the origin, and runs share the script
 concurrency limits; requests over the limit get `503 Service Unavailable`.
 
-Function Template config adds `role` (default `ROLE_USER`). Fixed endpoints such as `/api/v1/fn/scrape/web`,
-`/api/v1/fn/scrape/rss` and `/api/v1/fn/oembed` take precedence and cannot be overridden. They, and their
-deprecated aliases, return 404 unless their Template (e.g. `fn/scrape/web`) exists, and check its `role`.
+Function Template config adds `role` (default `ROLE_USER`) and `auth`, a list of tags the user must also have
+write access to. Fixed endpoints such as `/api/v1/fn/scrape/web`, `/api/v1/fn/scrape/rss`, `/api/v1/fn/oembed`
+and `/api/v1/fn/smtp?origin=` (ingests emails) take precedence and cannot be overridden. They, and their
+deprecated aliases, return 404 unless their Template (e.g. `fn/scrape/web`) exists, and check its `role` and `auth`.
 
 Webhooks are only served for origins with web access, and use the `origin` query parameter. Webhook Template config:
 * `auth`: `token` (default), `hmac` or `none`
@@ -1195,11 +1196,6 @@ Webhooks are only served for origins with web access, and use the `origin` query
 * `header`: defaults to `Authorization` for `token` and `X-Signature` for `hmac`
 * `prefix`: defaults to `Bearer ` for `token` and none for `hmac`
 * `algorithm` (default `HmacSHA256`) and `encoding` (`hex` or `base64`) of the HMAC of the raw body
-
-The fixed `/pub/api/v1/webhook/smtp?origin=` endpoint ingests emails, and does not need the `webhook` profile.
-Like a fixed function, it returns 404 unless the `webhook/smtp` Template exists, and checks its `role` (e.g.
-`ROLE_ADMIN`) instead of the webhook auth config. The `origin` must be the local origin of the user. The
-deprecated `/api/v1/webhook/smtp` endpoint works the same.
 
 ## Remote Origin
 The `+plugin/origin` tag marks a Ref as a Remote Origin and associates it with a local alias. These may be either pulled from or pushed to.

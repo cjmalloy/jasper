@@ -36,7 +36,7 @@ import static org.springframework.web.bind.annotation.RequestMethod.PUT;
 
 /**
  * Webhooks run the script in the webhook/{tag} Template. They have no CSRF protection or user,
- * so the Template authenticates the request. The fixed smtp webhook takes precedence.
+ * so the Template authenticates the request.
  */
 @Profile("webhook")
 @ClearIdle

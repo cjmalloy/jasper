@@ -1131,23 +1131,22 @@ public class Auth {
 	}
 
 	/**
-	 * Is the fixed function enabled by its _fn/{tag} or fn/{tag} Template, and does the user have its role?
+	 * Is the function enabled by its _fn/{tag} or fn/{tag} Template (_fn or fn for a blank tag), does the user
+	 * have its role (default ROLE_USER), and write access to every tag in its auth list?
 	 */
 	public boolean canRunFn(String tag) {
-		return canRunTemplate("fn/" + tag, getOrigin());
-	}
-
-	/**
-	 * Is the fixed endpoint enabled by its _{tag} or {tag} Template, and does the user have its role
-	 * (default ROLE_USER)?
-	 */
-	public boolean canRunTemplate(String tag, String origin) {
-		var config = configs.getTemplate("_" + tag, origin)
-			.or(() -> configs.getTemplate(tag, origin))
-			.orElseThrow(() -> new NotFoundException(tag + origin))
+		var template = isBlank(tag) ? "fn" : "fn/" + tag;
+		var config = configs.getTemplate("_" + template, getOrigin())
+			.or(() -> configs.getTemplate(template, getOrigin()))
+			.orElseThrow(() -> new NotFoundException(template + getOrigin()))
 			.getConfig();
-		var role = config == null ? "" : config.path("role").asText();
-		return hasRole(isBlank(role) ? USER : role);
+		if (config == null) return hasRole(USER);
+		var role = config.path("role").asText();
+		if (!hasRole(isBlank(role) ? USER : role)) return false;
+		for (var auth : config.path("auth")) {
+			if (!canWriteTag(auth.asText() + getOrigin())) return false;
+		}
+		return true;
 	}
 
 	public boolean hasAuthority(String authority) {

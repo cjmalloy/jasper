@@ -61,7 +61,7 @@ public class FnService {
 			.orElseThrow(() -> new NotFoundException("Function " + tag));
 		if (!configs.root().script(template.getTag(), auth.getOrigin())) throw new AccessDeniedException("Function " + tag);
 		var fn = config(objectMapper, template, Fn.class);
-		if (!auth.hasRole(isBlank(fn.getRole()) ? USER : fn.getRole())) throw new AccessDeniedException("Function " + tag);
+		if (!auth.canRunFn(tag)) throw new AccessDeniedException("Function " + tag);
 		var script = config(objectMapper, template, Script.class);
 		if (isBlank(script.getScript())) throw new NotFoundException("Function " + tag);
 		var user = auth.getUserTag();

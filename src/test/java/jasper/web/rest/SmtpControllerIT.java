@@ -4,10 +4,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jasper.IntegrationTest;
 import jasper.component.Ingest;
+import jasper.config.Props;
 import jasper.domain.Ref;
 import jasper.domain.Template;
 import jasper.repository.RefRepository;
 import jasper.repository.TemplateRepository;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,6 +57,15 @@ class SmtpControllerIT {
 	@Autowired
 	ObjectMapper objectMapper;
 
+	@Autowired
+	Props props;
+
+	@AfterEach
+	void cleanup() {
+		props.setAllowUserTagHeader(false);
+		props.setAllowUserRoleHeader(false);
+	}
+
 	@BeforeEach
 	void setup() {
 		templateRepository.deleteAll();
@@ -71,11 +82,12 @@ class SmtpControllerIT {
 
 	@Test
 	void testSmtp() throws Exception {
-		template("webhook/smtp", Map.of());
+		template("fn/smtp", Map.of());
 
-		mockMvc.perform(post("/pub/api/v1/webhook/smtp")
+		mockMvc.perform(post("/api/v1/fn/smtp")
 				.contentType(MediaType.APPLICATION_JSON)
-				.content(EMAIL))
+				.content(EMAIL)
+				.with(csrf().asHeader()))
 			.andExpect(status().isNoContent());
 
 		var refs = refRepository.findAll(hasTag("plugin/email"));
@@ -86,7 +98,7 @@ class SmtpControllerIT {
 
 	@Test
 	void testSmtpThreadsWithinOrigin() throws Exception {
-		template("_webhook/smtp", Map.of());
+		template("_fn/smtp", Map.of());
 		var other = new Ref();
 		other.setUrl("comment:other-origin");
 		other.setOrigin("@b");
@@ -95,9 +107,10 @@ class SmtpControllerIT {
 		other.setPublished(Instant.parse("2024-01-01T00:00:00Z"));
 		ingest.create("@b", other);
 
-		mockMvc.perform(post("/pub/api/v1/webhook/smtp")
+		mockMvc.perform(post("/api/v1/fn/smtp")
 				.contentType(MediaType.APPLICATION_JSON)
-				.content(EMAIL))
+				.content(EMAIL)
+				.with(csrf().asHeader()))
 			.andExpect(status().isNoContent());
 
 		var refs = refRepository.findAll(hasTag("plugin/email")).stream()
@@ -109,21 +122,49 @@ class SmtpControllerIT {
 
 	@Test
 	void testSmtpRole() throws Exception {
-		template("webhook/smtp", Map.of("role", "ROLE_ADMIN"));
+		template("fn/smtp", Map.of("role", "ROLE_ADMIN"));
 
-		mockMvc.perform(post("/pub/api/v1/webhook/smtp")
+		mockMvc.perform(post("/api/v1/fn/smtp")
 				.contentType(MediaType.APPLICATION_JSON)
-				.content(EMAIL))
+				.content(EMAIL)
+				.with(csrf().asHeader()))
 			.andExpect(status().isForbidden());
 
 		assertThat(refRepository.findAll(hasTag("plugin/email"))).isEmpty();
 	}
 
 	@Test
-	void testSmtpWithoutTemplate() throws Exception {
-		mockMvc.perform(post("/pub/api/v1/webhook/smtp")
+	void testSmtpAuth() throws Exception {
+		template("fn/smtp", Map.of("auth", List.of("+news")));
+
+		mockMvc.perform(post("/api/v1/fn/smtp")
 				.contentType(MediaType.APPLICATION_JSON)
-				.content(EMAIL))
+				.content(EMAIL)
+				.with(csrf().asHeader()))
+			.andExpect(status().isForbidden());
+	}
+
+	@Test
+	void testSmtpAuthMod() throws Exception {
+		template("fn/smtp", Map.of("auth", List.of("+news")));
+		props.setAllowUserTagHeader(true);
+		props.setAllowUserRoleHeader(true);
+
+		mockMvc.perform(post("/api/v1/fn/smtp")
+				.header("User-Tag", "+user/tester")
+				.header("User-Role", "ROLE_MOD")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(EMAIL)
+				.with(csrf().asHeader()))
+			.andExpect(status().isNoContent());
+	}
+
+	@Test
+	void testSmtpWithoutTemplate() throws Exception {
+		mockMvc.perform(post("/api/v1/fn/smtp")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(EMAIL)
+				.with(csrf().asHeader()))
 			.andExpect(status().isNotFound());
 	}
 
@@ -135,7 +176,7 @@ class SmtpControllerIT {
 				.with(csrf().asHeader()))
 			.andExpect(status().isNotFound());
 
-		template("webhook/smtp", Map.of());
+		template("fn/smtp", Map.of());
 
 		mockMvc.perform(post("/api/v1/webhook/smtp")
 				.contentType(MediaType.APPLICATION_JSON)

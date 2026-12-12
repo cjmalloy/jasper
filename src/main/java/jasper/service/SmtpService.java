@@ -46,7 +46,7 @@ public class SmtpService {
 	@Autowired
 	ConfigCache configs;
 
-	@PreAuthorize("@auth.canRunTemplate('webhook/smtp', #origin) and @auth.local(#origin)")
+	@PreAuthorize("@auth.local(#origin) and @auth.canRunFn('smtp')")
 	@Timed(value = "jasper.service", extraTags = {"service", "smtp"}, histogram = true)
 	public void create(SmtpWebhookDto email, String origin) {
 		refService.create(toRef(email, origin));

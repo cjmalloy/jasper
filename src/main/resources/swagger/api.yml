@@ -3237,13 +3237,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-  /api/v1/webhook/smtp:
+  /api/v1/fn/smtp:
     post:
-      deprecated: true
-      description: Deprecated, use /pub/api/v1/webhook/smtp. Requires the webhook/smtp Template.
+      description: Ingest an email into the origin. Requires the fn/smtp Template. The origin must be the local origin of the user.
       tags:
-        - webhook
-      operationId: smtp
+        - smtp
+      operationId: smtpFn
       parameters:
         - name: origin
           in: query
@@ -3267,12 +3266,13 @@ paths:
           $ref: '#/components/responses/Conflict'
         '404':
           $ref: '#/components/responses/NotFound'
-  /pub/api/v1/webhook/smtp:
+  /api/v1/webhook/smtp:
     post:
-      description: Ingest an email into the origin. Requires the _webhook/smtp or webhook/smtp Template, and checks its role (default ROLE_USER) instead of webhook auth. No CSRF protection. Takes precedence over /pub/api/v1/webhook/{tag}.
+      deprecated: true
+      description: Deprecated, use /api/v1/fn/smtp. Requires the fn/smtp Template.
       tags:
-        - webhook
-      operationId: smtpWebhook
+        - smtp
+      operationId: smtp
       parameters:
         - name: origin
           in: query
