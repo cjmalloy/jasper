@@ -39,6 +39,7 @@ import static org.assertj.core.api.Assertions.within;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -1130,7 +1131,7 @@ public class IngestIT {
 		try {
 			action.run();
 			var captor = ArgumentCaptor.forClass(Ref.class);
-			verify(mockMessages).updateRef(captor.capture());
+			verify(mockMessages).updateRef(captor.capture(), any());
 			return captor.getValue();
 		} finally {
 			setField(target, "messages", messages);
@@ -1242,7 +1243,7 @@ public class IngestIT {
 		try {
 			ingest.update("", ref);
 
-			verify(mockMessages).removedTags("", List.of("+plugin/oembed"));
+			verify(mockMessages).updateRef(eq(ref), argThat(e -> e.getTags().contains("+plugin/oembed")));
 		} finally {
 			setField(target, "messages", messages);
 		}
@@ -1264,7 +1265,7 @@ public class IngestIT {
 		try {
 			ingest.push("", ref, false, false);
 
-			verify(mockMessages).removedTags("", List.of("+plugin/oembed"));
+			verify(mockMessages).updateRef(eq(ref), argThat(e -> e.getTags().contains("+plugin/oembed")));
 		} finally {
 			setField(target, "messages", messages);
 		}

@@ -80,12 +80,21 @@ public class Messages {
 		ready = true;
 	}
 
+	/**
+	 * @param existing the Ref before the update, used to notify removed tags
+	 */
 	@Async
-	public void updateRef(Ref ref) {
+	public void updateRef(Ref ref, Ref existing) {
 		// TODO: Debounce
 		var update = mapper.domainToDto(ref);
 		sendAndRetry(() -> refTxChannel.send(createMessage(update, refHeaders(ref.getOrigin(), update))));
 		updateTags(ref.getOrigin(), ref.getExpandedTags(), update.getTags());
+		if (existing != null && existing.getTags() != null) {
+			var removed = existing.getTags().stream()
+				.filter(t -> ref.getTags() == null || !ref.getTags().contains(t))
+				.toList();
+			updateTags(ref.getOrigin(), expandTags(removed), removed);
+		}
 		if (ref.getSources() != null) {
 			for (var source : ref.getSources()) {
 				if (source.equals(ref.getUrl())) continue;
@@ -117,17 +126,7 @@ public class Messages {
 
 	@Async
 	public void deleteRef(Ref ref) {
-		updateRef(deleteNotice(ref));
-		// The delete notice has no tags, so notify the tags of the deleted Ref
-		updateTags(ref.getOrigin(), ref.getExpandedTags(), ref.getTags());
-	}
-
-	/**
-	 * Notify tags removed from a Ref, which are missing from the update.
-	 */
-	@Async
-	public void removedTags(String origin, List<String> tags) {
-		updateTags(origin, expandTags(tags), tags);
+		updateRef(deleteNotice(ref), ref);
 	}
 
 	private void updateTags(String origin, List<String> paths, List<String> tags) {

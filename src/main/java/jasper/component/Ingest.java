@@ -28,7 +28,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.List;
 
 import static jasper.component.Meta.expandTags;
 import static jasper.util.DbConstraint.isPkViolation;
@@ -79,7 +78,7 @@ public class Ingest {
 		meta.ref(rootOrigin, ref);
 		ensureCreateUniqueModified(ref);
 		meta.sources(rootOrigin, ref, null, true);
-		messages.updateRef(ref);
+		messages.updateRef(ref, null);
 	}
 
 	@Timed(value = "jasper.ref", histogram = true)
@@ -99,11 +98,9 @@ public class Ingest {
 		seal.audit(ref);
 		rng.update(rootOrigin, ref, maybeExisting.get());
 		meta.update(rootOrigin, ref, maybeExisting.get());
-		var removed = removedTags(maybeExisting.get(), ref);
 		ensureUpdateUniqueModified(ref);
 		meta.sources(rootOrigin, ref, maybeExisting.get(), syncSources);
-		messages.updateRef(ref);
-		if (!removed.isEmpty()) messages.removedTags(ref.getOrigin(), removed);
+		messages.updateRef(ref, maybeExisting.get());
 	}
 
 	@Timed(value = "jasper.ref", histogram = true)
@@ -115,11 +112,9 @@ public class Ingest {
 		seal.audit(ref);
 		rng.update(rootOrigin, ref, maybeExisting.get());
 		meta.response(rootOrigin, ref);
-		var removed = removedTags(maybeExisting.get(), ref);
 		ensureUpdateUniqueModified(ref);
 		meta.responseSource(rootOrigin, ref, maybeExisting.get());
-		messages.updateRef(ref);
-		if (!removed.isEmpty()) messages.removedTags(ref.getOrigin(), removed);
+		messages.updateRef(ref, maybeExisting.get());
 	}
 
 	@Timed(value = "jasper.ref", histogram = true)
@@ -170,18 +165,9 @@ public class Ingest {
 				.build());
 		}
 		ref.getMetadata().setIgnored(ignored);
-		var removed = maybeExisting == null ? List.<String>of() : removedTags(maybeExisting, ref);
 		pushUniqueModified(ref);
 		if (generateMetadata) meta.sources(rootOrigin, ref, maybeExisting);
-		messages.updateRef(ref);
-		if (!removed.isEmpty()) messages.removedTags(ref.getOrigin(), removed);
-	}
-
-	private static List<String> removedTags(Ref existing, Ref ref) {
-		if (existing.getTags() == null) return List.of();
-		return existing.getTags().stream()
-			.filter(t -> ref.getTags() == null || !ref.getTags().contains(t))
-			.toList();
+		messages.updateRef(ref, maybeExisting);
 	}
 
 	@Transactional

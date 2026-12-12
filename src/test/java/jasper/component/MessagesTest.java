@@ -66,7 +66,7 @@ class MessagesTest {
 	void testUpdateRefSendsCursor() {
 		var ref = ref(false);
 
-		messages.updateRef(ref);
+		messages.updateRef(ref, null);
 
 		var captor = ArgumentCaptor.forClass(Message.class);
 		verify(cursorTxChannel).send(captor.capture());
@@ -77,7 +77,7 @@ class MessagesTest {
 	void testUpdateIgnoredRefSkipsCursor() {
 		var ref = ref(true);
 
-		messages.updateRef(ref);
+		messages.updateRef(ref, null);
 
 		verify(refTxChannel).send(any());
 		verify(cursorTxChannel, never()).send(any());
@@ -114,8 +114,13 @@ class MessagesTest {
 	}
 
 	@Test
-	void testRemovedTagsNotifiesTags() {
-		messages.removedTags("@other", List.of("+plugin/oembed"));
+	void testUpdateRefNotifiesRemovedTags() {
+		var existing = new Ref();
+		existing.setTags(List.of("+plugin/oembed", "public"));
+		var ref = ref(false);
+		ref.setTags(List.of("public"));
+
+		messages.updateRef(ref, existing);
 
 		var captor = ArgumentCaptor.forClass(Message.class);
 		verify(messages.tagTxChannel, atLeastOnce()).send(captor.capture());
