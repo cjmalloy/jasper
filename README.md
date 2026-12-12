@@ -1180,7 +1180,8 @@ The script writes a normal bundle, plus an optional Lambda `response`:
 ```
 
 Without a `response` the server returns `204 No Content`. Set `isBase64Encoded` to return binary data.
-Bundle entities are created or updated in the origin of the request.
+Bundle entities are created or updated in the origin of the request. If a database write fails, the request
+fails instead of returning the script's response. Earlier writes may already have succeeded.
 Like other scripts, the Template must match the `scriptSelectors` of the origin, and runs share the script
 concurrency limits; requests over the limit get `503 Service Unavailable`.
 

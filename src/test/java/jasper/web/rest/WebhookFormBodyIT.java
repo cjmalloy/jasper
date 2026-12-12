@@ -6,7 +6,8 @@ import jasper.JasperApplication;
 import jasper.domain.Template;
 import jasper.repository.TemplateRepository;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -48,11 +49,12 @@ class WebhookFormBodyIT {
 		templateRepository.save(t);
 	}
 
-	@Test
-	void testFormBody() throws Exception {
+	@ParameterizedTest
+	@ValueSource(strings = {"webhook", "%77ebhook"})
+	void testFormBody(String endpoint) throws Exception {
 		for (var method : new String[]{ "POST", "PUT", "PATCH", "DELETE" }) {
 			var res = HttpClient.newHttpClient().send(HttpRequest.newBuilder()
-					.uri(URI.create("http://localhost:" + port + "/pub/api/v1/webhook/form?origin="))
+					.uri(URI.create("http://localhost:" + port + "/pub/api/v1/" + endpoint + "/form?origin="))
 					.header("Content-Type", "application/x-www-form-urlencoded")
 					.method(method, HttpRequest.BodyPublishers.ofString("a=b&c=d"))
 					.build(),

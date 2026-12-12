@@ -229,7 +229,7 @@ public class ScriptRunner {
 			tagger.attachError(url, origin, "Error parsing script " + tag + " output", output);
 			throw new ScriptException("Error parsing script output", null);
 		}
-		ingest.createOrUpdate(bundle, origin, url);
+		ingest.createOrUpdate(bundle, origin, url, true);
 		return bundle;
 	}
 

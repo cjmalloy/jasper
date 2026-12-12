@@ -25,6 +25,18 @@ import static org.mockito.Mockito.when;
 
 class RateLimitConfigTest {
 
+	@Test
+	void testEncodedWebhookOrigin() {
+		var request = new MockHttpServletRequest("PUT", "/app/pub/api/v1/%77ebhook/test");
+		request.setContextPath("/app");
+		request.addHeader("Local-Origin", "@other");
+		request.setQueryString("x=1&%6Frigin=%40target");
+		assertThat(RateLimitConfig.originHeader(request)).isEqualTo("@target");
+
+		request.setRequestURI("/app/pub/api/v1/webhook-extra");
+		assertThat(RateLimitConfig.originHeader(request)).isEqualTo("@other");
+	}
+
 	RateLimitConfig rateLimitConfig(ConfigCache configs) {
 		var config = new RateLimitConfig();
 		config.configs = configs;

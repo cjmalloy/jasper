@@ -20,6 +20,7 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.web.filter.CorsFilter;
+import org.springframework.web.util.UrlPathHelper;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -114,6 +115,10 @@ public class WebConfigurer implements ServletContextInitializer, WebServerFactor
         return registration;
     }
 
+    static boolean isWebhook(String path) {
+        return path.equals("/pub/api/v1/webhook") || path.startsWith("/pub/api/v1/webhook/");
+    }
+
     /**
      * Functions and webhooks read the raw body of form PUT, PATCH and DELETE requests.
      */
@@ -122,8 +127,8 @@ public class WebConfigurer implements ServletContextInitializer, WebServerFactor
         return new OrderedFormContentFilter() {
             @Override
             protected boolean shouldNotFilter(HttpServletRequest request) {
-                var path = request.getRequestURI().substring(request.getContextPath().length());
-                return path.startsWith("/api/v1/fn") || path.startsWith("/pub/api/v1/webhook");
+                var path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
+                return path.equals("/api/v1/fn") || path.startsWith("/api/v1/fn/") || isWebhook(path);
             }
         };
     }

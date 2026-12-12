@@ -27,10 +27,10 @@ import org.springframework.integration.annotation.ServiceActivator;
 import org.springframework.messaging.Message;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.filter.GenericFilterBean;
-import org.springframework.web.util.UriComponentsBuilder;
-import org.springframework.web.util.UriUtils;
+import org.springframework.web.util.UrlPathHelper;
 
 import java.io.IOException;
+import java.net.URLDecoder;
 import java.sql.SQLTransientConnectionException;
 import java.time.Duration;
 import java.util.Collections;
@@ -168,21 +168,23 @@ public class RateLimitConfig {
 	}
 
 	/**
-	 * Runs before Spring Security, so rejected requests skip JWT validation and the security filters.
-	 * The origin only depends on the Local-Origin header, or the origin query parameter for webhooks.
-	 */
-	/**
 	 * Webhooks run in the origin query parameter. Parse the query string directly, since
 	 * getParameter would consume form bodies.
 	 */
 	static String originHeader(HttpServletRequest request) {
-		var path = request.getRequestURI().substring(request.getContextPath().length());
-		if (!path.equals("/pub/api/v1/webhook") && !path.startsWith("/pub/api/v1/webhook/")) return request.getHeader(LOCAL_ORIGIN_HEADER);
+		var path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
+		if (!WebConfigurer.isWebhook(path)) return request.getHeader(LOCAL_ORIGIN_HEADER);
 		if (request.getQueryString() == null) return null;
-		var origin = UriComponentsBuilder.newInstance().query(request.getQueryString()).build().getQueryParams().getFirst("origin");
-		return origin == null ? null : UriUtils.decode(origin, UTF_8);
+		for (var param : request.getQueryString().split("&")) {
+			var kv = param.split("=", 2);
+			if (URLDecoder.decode(kv[0], UTF_8).equals("origin")) {
+				return kv.length > 1 ? URLDecoder.decode(kv[1], UTF_8) : "";
+			}
+		}
+		return null;
 	}
 
+	/** Runs before Spring Security, so rejected requests skip JWT validation and the security filters. */
 	@Bean
 	public FilterRegistrationBean<Filter> rateLimitInterceptor() {
 		var registration = new FilterRegistrationBean<Filter>(new GenericFilterBean() {
@@ -190,7 +192,14 @@ public class RateLimitConfig {
 			public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain) throws IOException, ServletException {
 				HttpServletRequest httpRequest = (HttpServletRequest) request;
 				HttpServletResponse httpResponse = (HttpServletResponse) response;
-				var origin = resolveOrigin(props, originHeader(httpRequest));
+				String header;
+				try {
+					header = originHeader(httpRequest);
+				} catch (IllegalArgumentException e) {
+					httpResponse.sendError(400, "Invalid request encoding");
+					return;
+				}
+				var origin = resolveOrigin(props, header);
 				try {
 					// Creating an origin rate limiter loads its config from the database
 					if (!getOriginRateLimiter(origin).acquirePermission()) {
