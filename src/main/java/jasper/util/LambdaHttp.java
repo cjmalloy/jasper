@@ -1,4 +1,4 @@
-package jasper.web.rest;
+package jasper.util;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
@@ -78,7 +78,7 @@ public final class LambdaHttp {
 	/**
 	 * Declared charset, or UTF-8 when missing or unsupported.
 	 */
-	static Charset charset(String contentType) {
+	private static Charset charset(String contentType) {
 		if (isBlank(contentType)) return UTF_8;
 		try {
 			var charset = MediaType.parseMediaType(contentType).getCharset();
@@ -88,7 +88,7 @@ public final class LambdaHttp {
 		}
 	}
 
-	static boolean isText(String contentType) {
+	private static boolean isText(String contentType) {
 		if (isBlank(contentType)) return true;
 		try {
 			var type = MediaType.parseMediaType(contentType);
@@ -99,7 +99,7 @@ public final class LambdaHttp {
 		}
 	}
 
-	static boolean isJson(String body) {
+	private static boolean isJson(String body) {
 		if (isBlank(body)) return false;
 		try {
 			json.readTree(body);

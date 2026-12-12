@@ -10,6 +10,7 @@ import jasper.aop.ClearIdle;
 import jasper.errors.ScriptException;
 import jasper.errors.UntrustedScriptException;
 import jasper.service.FnService;
+import jasper.util.LambdaHttp;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;

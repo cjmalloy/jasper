@@ -225,7 +225,7 @@ jasper:
     management-include-pattern: ${server.servlet.context-path:}/management/**
     title: Jasper Protocol
     description: REST API for the Jasper Protocol
-    version: 1.5.5
+    version: 1.6.0
     terms-of-service-url:
     contact-name:
     contact-url:

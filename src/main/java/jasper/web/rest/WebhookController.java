@@ -14,6 +14,7 @@ import jasper.errors.UntrustedScriptException;
 import jasper.service.SmtpService;
 import jasper.service.WebhookService;
 import jasper.service.dto.SmtpWebhookDto;
+import jasper.util.LambdaHttp;
 import org.hibernate.validator.constraints.Length;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
