@@ -2,9 +2,11 @@ package jasper.config;
 
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterProperties;
+import org.springframework.boot.servlet.filter.OrderedFormContentFilter;
 import org.springframework.boot.web.server.WebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.boot.web.server.servlet.ConfigurableServletWebServerFactory;
@@ -110,5 +112,19 @@ public class WebConfigurer implements ServletContextInitializer, WebServerFactor
         var registration = new FilterRegistrationBean<>(corsFilter);
         registration.setOrder(SecurityFilterProperties.DEFAULT_FILTER_ORDER - 2);
         return registration;
+    }
+
+    /**
+     * Functions and webhooks read the raw body of form PUT, PATCH and DELETE requests.
+     */
+    @Bean
+    public OrderedFormContentFilter formContentFilter() {
+        return new OrderedFormContentFilter() {
+            @Override
+            protected boolean shouldNotFilter(HttpServletRequest request) {
+                var path = request.getRequestURI().substring(request.getContextPath().length());
+                return path.startsWith("/api/v1/fn") || path.startsWith("/pub/api/v1/webhook");
+            }
+        };
     }
 }

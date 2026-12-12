@@ -59,13 +59,13 @@ public final class LambdaHttp {
 
 	public static ResponseEntity<byte[]> response(LambdaResponse response) {
 		if (response == null) return ResponseEntity.noContent().build();
-		var body = response.body() == null ? null
-			: response.isBase64Encoded() ? Base64.getDecoder().decode(response.body())
-			: response.body().getBytes(UTF_8);
 		var headers = new HttpHeaders();
 		if (response.headers() != null) response.headers().forEach((k, v) -> {
 			if (!SKIP_HEADERS.contains(k.toLowerCase())) headers.set(k, v);
 		});
+		var body = response.body() == null ? null
+			: response.isBase64Encoded() ? Base64.getDecoder().decode(response.body())
+			: response.body().getBytes(charset(headers.getFirst(HttpHeaders.CONTENT_TYPE)));
 		if (body != null && headers.getContentType() == null) {
 			headers.setContentType(response.isBase64Encoded() ? MediaType.APPLICATION_OCTET_STREAM
 				: isJson(response.body()) ? MediaType.APPLICATION_JSON

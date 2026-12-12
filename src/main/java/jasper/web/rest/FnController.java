@@ -11,6 +11,7 @@ import jasper.errors.ScriptException;
 import jasper.errors.UntrustedScriptException;
 import jasper.service.FnService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -29,6 +30,7 @@ import static org.springframework.web.bind.annotation.RequestMethod.PUT;
  * Functions run the script in the fn/{tag} Template. Fixed endpoints under fn/ (scrape, oembed)
  * take precedence and cannot be overridden.
  */
+@Profile("fn")
 @ClearIdle
 @RestController
 @RequestMapping("api/v1/fn")

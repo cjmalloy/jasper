@@ -880,6 +880,9 @@ The `preload` profile lets you preload static files. Zip files in the preload fo
 
 The `scripts` profile enables server side scripting through the `plugin/delta` Plugin.
 
+The `fn` and `webhook` profiles enable [functions and webhooks](#functions-and-webhooks). They do not need the
+`scripts` profile.
+
 ## Access Control
 Jasper uses a combination of simple roles and Tag Based Access Control (TBAC). There are five
 hierarchical roles which cover broad access control, Admin, Mod, Editor, User, and Viewer. The
@@ -1150,7 +1153,7 @@ const timePlugin = {
 ### Functions and webhooks
 Templates can also expose scripts over HTTP, using the
 [AWS Lambda proxy format](https://docs.aws.amazon.com/apigateway/latest/developerguide/set-up-lambda-proxy-integrations.html)
-for requests and responses. Both accept any HTTP method.
+for requests and responses. Both accept any HTTP method, and are enabled with the `fn` and `webhook` profiles.
 
 | Endpoint                    | Template                            | Auth             |
 |-----------------------------|-------------------------------------|------------------|

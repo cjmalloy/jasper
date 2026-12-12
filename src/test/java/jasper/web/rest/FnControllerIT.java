@@ -163,6 +163,19 @@ class FnControllerIT {
 	}
 
 	@Test
+	void testResponseCharset() throws Exception {
+		// language=Bash
+		var script = """
+			echo '{"response": {"headers": {"Content-Type": "text/plain; charset=ISO-8859-1"}, "body": "café"}}'
+			""";
+		template("fn/test/latin", Map.of("language", "shell", "script", script));
+
+		mockMvc.perform(post("/api/v1/fn/test/latin").with(csrf().asHeader()))
+			.andExpect(status().isOk())
+			.andExpect(content().bytes("café".getBytes(ISO_8859_1)));
+	}
+
+	@Test
 	void testFunctionNotFound() throws Exception {
 		mockMvc.perform(get("/api/v1/fn/test/missing"))
 			.andExpect(status().isNotFound());

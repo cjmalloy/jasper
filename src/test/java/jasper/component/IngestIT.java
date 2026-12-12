@@ -1249,6 +1249,28 @@ public class IngestIT {
 	}
 
 	@Test
+	void testPushNotifiesRemovedTags() {
+		var existing = new Ref();
+		existing.setUrl(URL);
+		existing.setTags(new ArrayList<>(List.of("+plugin/oembed", "public")));
+		ingest.create("", existing);
+		var ref = new Ref();
+		ref.setUrl(URL);
+		ref.setTags(new ArrayList<>(List.of("public")));
+		Ingest target = getTargetObject(ingest);
+		var messages = getField(target, "messages");
+		var mockMessages = mock(Messages.class);
+		setField(target, "messages", mockMessages);
+		try {
+			ingest.push("", ref, false, false);
+
+			verify(mockMessages).removedTags("", List.of("+plugin/oembed"));
+		} finally {
+			setField(target, "messages", messages);
+		}
+	}
+
+	@Test
 	void testDeleteNoticeSentAfterCommit() {
 		var ref = new Ref();
 		ref.setUrl(URL);

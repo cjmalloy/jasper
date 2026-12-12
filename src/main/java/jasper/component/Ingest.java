@@ -170,9 +170,11 @@ public class Ingest {
 				.build());
 		}
 		ref.getMetadata().setIgnored(ignored);
+		var removed = maybeExisting == null ? List.<String>of() : removedTags(maybeExisting, ref);
 		pushUniqueModified(ref);
 		if (generateMetadata) meta.sources(rootOrigin, ref, maybeExisting);
 		messages.updateRef(ref);
+		if (!removed.isEmpty()) messages.removedTags(ref.getOrigin(), removed);
 	}
 
 	private static List<String> removedTags(Ref existing, Ref ref) {

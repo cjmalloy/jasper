@@ -17,6 +17,7 @@ import jasper.plugin.config.Fn;
 import jasper.plugin.config.Script;
 import jasper.security.Auth;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Profile;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
@@ -30,6 +31,7 @@ import static jasper.security.AuthoritiesConstants.USER;
 import static jasper.security.AuthoritiesConstants.VIEWER;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 
+@Profile("fn")
 @Service
 public class FnService {
 	static final String TAG_REGEX = "[a-z0-9]+(?:[./][a-z0-9]+)*";

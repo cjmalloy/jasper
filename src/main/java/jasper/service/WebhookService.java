@@ -20,8 +20,11 @@ import jasper.service.dto.SmtpWebhookDto;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
+import org.springframework.context.annotation.Profile;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionException;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -35,6 +38,7 @@ import static org.apache.commons.codec.binary.Hex.encodeHexString;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.apache.commons.lang3.StringUtils.isNotBlank;
 
+@Profile("webhook")
 @Service
 public class WebhookService {
 	private static final Logger logger = LoggerFactory.getLogger(WebhookService.class);
@@ -92,6 +96,8 @@ public class WebhookService {
 						? Base64.getDecoder().decode(request.body())
 						: request.body().getBytes(UTF_8), SmtpWebhookDto.class);
 					ref = smtpService.toRef(email, origin);
+				} catch (DataAccessException | TransactionException e) {
+					throw e;
 				} catch (Exception e) {
 					logger.warn("{} Invalid email webhook: {}", origin, e.getMessage());
 					return new LambdaResponse(400, null, null, false);
