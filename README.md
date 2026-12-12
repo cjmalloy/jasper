@@ -1187,7 +1187,7 @@ concurrency limits; requests over the limit get `503 Service Unavailable`.
 
 Function Template config adds `role` (default `ROLE_USER`) and `auth`, a list of tags the user must also have
 write access to. Fixed endpoints such as `/api/v1/fn/scrape/web`, `/api/v1/fn/scrape/rss`, `/api/v1/fn/oembed`
-and `/api/v1/fn/smtp?origin=` (ingests emails) take precedence and cannot be overridden. They, and their
+and `/api/v1/fn/smtp` (ingests emails) take precedence and cannot be overridden. They, and their
 deprecated aliases, return 404 unless their Template (e.g. `fn/scrape/web`) exists, and check its `role` and `auth`.
 
 Webhooks are only served for origins with web access, and use the `origin` query parameter. Webhook Template config:

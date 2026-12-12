@@ -3239,16 +3239,10 @@ paths:
           $ref: '#/components/responses/NotFound'
   /api/v1/fn/smtp:
     post:
-      description: Ingest an email into the origin. Requires the fn/smtp Template. The origin must be the local origin of the user.
+      description: Ingest an email into the origin. Requires the fn/smtp Template.
       tags:
         - smtp
       operationId: smtpFn
-      parameters:
-        - name: origin
-          in: query
-          required: false
-          schema:
-            $ref: '#/components/schemas/origin'
       requestBody:
         content:
           application/json:
@@ -3273,12 +3267,6 @@ paths:
       tags:
         - smtp
       operationId: smtp
-      parameters:
-        - name: origin
-          in: query
-          required: false
-          schema:
-            $ref: '#/components/schemas/origin'
       requestBody:
         content:
           application/json:

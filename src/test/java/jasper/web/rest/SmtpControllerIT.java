@@ -121,6 +121,25 @@ class SmtpControllerIT {
 	}
 
 	@Test
+	void testSmtpLocalOrigin() throws Exception {
+		var t = new Template();
+		t.setTag("fn/smtp");
+		t.setOrigin("@a");
+		templateRepository.save(t);
+
+		mockMvc.perform(post("/api/v1/fn/smtp")
+				.header("Local-Origin", "@a")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(EMAIL)
+				.with(csrf().asHeader()))
+			.andExpect(status().isNoContent());
+
+		var refs = refRepository.findAll(hasTag("plugin/email"));
+		assertThat(refs).hasSize(1);
+		assertThat(refs.getFirst().getOrigin()).isEqualTo("@a");
+	}
+
+	@Test
 	void testSmtpRole() throws Exception {
 		template("fn/smtp", Map.of("role", "ROLE_ADMIN"));
 

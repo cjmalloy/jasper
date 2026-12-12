@@ -5,22 +5,16 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.validation.constraints.Pattern;
 import jasper.aop.ClearIdle;
-import jasper.domain.proj.HasOrigin;
 import jasper.service.SmtpService;
 import jasper.service.dto.SmtpWebhookDto;
-import org.hibernate.validator.constraints.Length;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-
-import static jasper.domain.proj.HasOrigin.ORIGIN_LEN;
 
 /**
  * Fixed smtp function. Only enabled by the _fn/smtp or fn/smtp Template.
@@ -43,11 +37,8 @@ public class SmtpController {
 
 	@PostMapping("api/v1/fn/smtp")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	void smtpFn(
-		@RequestParam(defaultValue = "") @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin,
-		@RequestBody SmtpWebhookDto email
-	) {
-		smtpService.create(email, origin);
+	void smtpFn(@RequestBody SmtpWebhookDto email) {
+		smtpService.create(email);
 	}
 
 	/**
@@ -56,10 +47,7 @@ public class SmtpController {
 	@Deprecated
 	@PostMapping("api/v1/webhook/smtp")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	void smtp(
-		@RequestParam(defaultValue = "") @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin,
-		@RequestBody SmtpWebhookDto email
-	) {
-		smtpFn(origin, email);
+	void smtp(@RequestBody SmtpWebhookDto email) {
+		smtpFn(email);
 	}
 }
