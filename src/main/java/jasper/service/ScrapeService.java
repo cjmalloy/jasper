@@ -26,7 +26,7 @@ public class ScrapeService {
 	@Autowired
 	Scraper scraper;
 
-	@PreAuthorize("@auth.hasRole('USER')")
+	@PreAuthorize("@auth.canRunFn('scrape/web')")
 	@Timed(value = "jasper.service", extraTags = {"service", "scrape"}, histogram = true)
 	public RefDto webpage(String url) throws IOException, URISyntaxException {
 		var ref = scraper.web(url, auth.getOrigin());
@@ -34,7 +34,7 @@ public class ScrapeService {
 		return mapper.domainToDto(ref);
 	}
 
-	@PreAuthorize("@auth.hasRole('USER')")
+	@PreAuthorize("@auth.canRunFn('scrape/rss')")
 	@Timed(value = "jasper.service", extraTags = {"service", "scrape"}, histogram = true)
 	public String rss(String url) throws IOException {
 		return scraper.rss(url);

@@ -8,7 +8,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Pattern;
 import jasper.aop.ClearIdle;
 import jasper.domain.proj.HasOrigin;
-import jasper.service.FnService;
 import jasper.service.SmtpService;
 import jasper.service.dto.SmtpWebhookDto;
 import org.hibernate.validator.constraints.Length;
@@ -41,9 +40,6 @@ import static jasper.domain.proj.HasOrigin.ORIGIN_LEN;
 public class SmtpController {
 
 	@Autowired
-	FnService fnService;
-
-	@Autowired
 	SmtpService smtpService;
 
 	@PostMapping("pub/api/v1/webhook/smtp")
@@ -52,7 +48,6 @@ public class SmtpController {
 		@RequestParam(defaultValue = "") @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin,
 		@RequestBody SmtpWebhookDto email
 	) {
-		fnService.check("webhook", "smtp", origin);
 		smtpService.create(email, origin);
 	}
 

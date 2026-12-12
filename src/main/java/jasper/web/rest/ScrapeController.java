@@ -6,7 +6,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jasper.aop.ClearIdle;
-import jasper.service.FnService;
 import jasper.service.ScrapeService;
 import jasper.service.dto.RefDto;
 import org.hibernate.validator.constraints.Length;
@@ -38,16 +37,12 @@ public class ScrapeController {
 	@Autowired
 	ScrapeService scrapeService;
 
-	@Autowired
-	FnService fnService;
-
 	@ApiResponses({
 		@ApiResponse(responseCode = "200"),
 		@ApiResponse(responseCode = "500", content = @Content(schema = @Schema(ref = "https://opensource.zalando.com/problem/schema.yaml#/Problem"))),
 	})
 	@GetMapping("web")
 	ResponseEntity<RefDto> scrapeWebpage(@RequestParam @Length(max = URL_LEN) @URL String url) throws IOException, URISyntaxException {
-		fnService.check("scrape/web");
 		return ResponseEntity.ok()
 			.cacheControl(CacheControl.maxAge(100, TimeUnit.DAYS).cachePrivate())
 			.body(scrapeService.webpage(url));
@@ -59,7 +54,6 @@ public class ScrapeController {
 	})
 	@GetMapping("rss")
 	ResponseEntity<String> rss(@RequestParam @Length(max = URL_LEN) String url) throws IOException {
-		fnService.check("scrape/rss");
 		return ResponseEntity.ok()
 			.cacheControl(CacheControl.maxAge(100, TimeUnit.DAYS).cachePrivate())
 			.body(scrapeService.rss(url));

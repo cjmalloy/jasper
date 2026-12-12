@@ -17,6 +17,7 @@ import jasper.plugin.config.Fn;
 import jasper.plugin.config.Script;
 import jasper.security.Auth;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Profile;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
@@ -30,6 +31,7 @@ import static jasper.security.AuthoritiesConstants.USER;
 import static jasper.security.AuthoritiesConstants.VIEWER;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 
+@Profile("fn")
 @Service
 public class FnService {
 	static final String TAG_REGEX = "[a-z0-9]+(?:[./][a-z0-9]+)*";
@@ -66,22 +68,6 @@ public class FnService {
 		var context = new RequestContext(auth.getOrigin(), user == null ? null : user.toString(), role());
 		return scriptExecutorFactory.call(template.getTag(), auth.getOrigin(), () -> scriptRunner.runLambda(auth.getOrigin(), template.getTag(), script, request.with(fn.getHeaders(), context)))
 			.getResponse();
-	}
-
-	/**
-	 * Fixed endpoints are only enabled by their _fn/{tag} or fn/{tag} Template, and check its role.
-	 */
-	public void check(String tag) {
-		check("fn", tag, auth.getOrigin());
-	}
-
-	/**
-	 * Fixed endpoints are only enabled by their _{prefix}/{tag} or {prefix}/{tag} Template, and check its role.
-	 */
-	public void check(String prefix, String tag, String origin) {
-		var fn = config(objectMapper, template(configs, prefix, tag, origin)
-			.orElseThrow(() -> new NotFoundException(prefix + "/" + tag + origin)), Fn.class);
-		if (!auth.hasRole(isBlank(fn.getRole()) ? USER : fn.getRole())) throw new AccessDeniedException(prefix + "/" + tag + origin);
 	}
 
 	private String role() {

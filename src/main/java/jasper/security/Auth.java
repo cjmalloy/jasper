@@ -1130,6 +1130,26 @@ public class Auth {
 		return tagWriteAccess;
 	}
 
+	/**
+	 * Is the fixed function enabled by its _fn/{tag} or fn/{tag} Template, and does the user have its role?
+	 */
+	public boolean canRunFn(String tag) {
+		return canRunTemplate("fn/" + tag, getOrigin());
+	}
+
+	/**
+	 * Is the fixed endpoint enabled by its _{tag} or {tag} Template, and does the user have its role
+	 * (default ROLE_USER)?
+	 */
+	public boolean canRunTemplate(String tag, String origin) {
+		var config = configs.getTemplate("_" + tag, origin)
+			.or(() -> configs.getTemplate(tag, origin))
+			.orElseThrow(() -> new NotFoundException(tag + origin))
+			.getConfig();
+		var role = config == null ? "" : config.path("role").asText();
+		return hasRole(isBlank(role) ? USER : role);
+	}
+
 	public boolean hasAuthority(String authority) {
 		return hasAnyAuthority(authority);
 	}

@@ -6,7 +6,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jasper.aop.ClearIdle;
-import jasper.service.FnService;
 import jasper.service.OembedService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.CacheControl;
@@ -34,9 +33,6 @@ public class OEmbedController {
 	@Autowired
 	OembedService oembedService;
 
-	@Autowired
-	FnService fnService;
-
 	@ApiResponses({
 		@ApiResponse(responseCode = "200"),
 		@ApiResponse(responseCode = "400", content = @Content()),
@@ -44,7 +40,6 @@ public class OEmbedController {
 	})
 	@GetMapping
 	ResponseEntity<JsonNode> oembed(@RequestParam Map<String, String> params) {
-		fnService.check("oembed");
 		return ResponseEntity.ok()
 			.cacheControl(CacheControl.maxAge(100, TimeUnit.DAYS).cachePrivate())
 			.body(oembedService.get(params));
@@ -56,7 +51,6 @@ public class OEmbedController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	@PostMapping("defaults")
 	void defaults() throws IOException {
-		fnService.check("oembed/defaults");
 		oembedService.restoreDefaults();
 	}
 }
