@@ -107,6 +107,17 @@ class FnControllerIT {
 	}
 
 	@Test
+	void testBareTemplate() throws Exception {
+		template("fn", Map.of("language", "shell", "script", ECHO));
+
+		mockMvc.perform(post("/api/v1/fn").with(csrf().asHeader()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.path").value("/api/v1/fn"));
+		mockMvc.perform(post("/api/v1/fn/").with(csrf().asHeader()))
+			.andExpect(status().isOk());
+	}
+
+	@Test
 	void testBinaryResponse() throws Exception {
 		// language=Bash
 		var script = """

@@ -26,9 +26,9 @@ import java.util.UUID;
 import static jasper.repository.spec.QualifiedTag.concat;
 import static jasper.repository.spec.QualifiedTag.qt;
 import static jasper.repository.spec.QualifiedTag.selector;
+import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.springframework.data.domain.Sort.Order.desc;
 import static org.springframework.data.domain.Sort.by;
-import static org.apache.commons.lang3.StringUtils.isBlank;
 
 @Service
 public class SmtpService {

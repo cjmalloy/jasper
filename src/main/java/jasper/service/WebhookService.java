@@ -1,9 +1,11 @@
 package jasper.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import io.micrometer.core.annotation.Timed;
 import jasper.component.ConfigCache;
 import jasper.component.Ingest;
+import jasper.component.ScriptExecutorFactory;
 import jasper.component.ScriptRunner;
 import jasper.component.dto.LambdaRequest;
 import jasper.component.dto.LambdaRequest.RequestContext;
@@ -41,6 +43,9 @@ public class WebhookService {
 	ConfigCache configs;
 
 	@Autowired
+	ScriptExecutorFactory scriptExecutorFactory;
+
+	@Autowired
 	ScriptRunner scriptRunner;
 
 	@Autowired
@@ -56,6 +61,7 @@ public class WebhookService {
 	 * Authenticate the request with the _webhook/{tag} or webhook/{tag} Template and run its script.
 	 * Without a script, the built-in default for the tag runs.
 	 */
+	@Bulkhead(name = "script")
 	@Timed(value = "jasper.service", extraTags = {"service", "webhook"}, histogram = true)
 	public LambdaResponse run(String origin, String tag, LambdaRequest request, byte[] body) throws UntrustedScriptException, ScriptException {
 		if (!configs.root().web(origin)) throw new AccessDeniedException("Webhook " + tag + origin);
@@ -73,7 +79,7 @@ public class WebhookService {
 		}
 		var script = config(objectMapper, template, Script.class);
 		if (isBlank(script.getScript())) return runDefault(origin, tag, request);
-		return scriptRunner.runLambda(origin, template.getTag(), script, request.with(webhook.getHeaders(), new RequestContext(origin, null, null)))
+		return scriptExecutorFactory.call(template.getTag(), origin, () -> scriptRunner.runLambda(origin, template.getTag(), script, request.with(webhook.getHeaders(), new RequestContext(origin, null, null))))
 			.getResponse();
 	}
 

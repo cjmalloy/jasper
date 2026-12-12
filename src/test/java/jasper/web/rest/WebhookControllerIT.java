@@ -138,6 +138,16 @@ class WebhookControllerIT {
 	}
 
 	@Test
+	void testBareTemplate() throws Exception {
+		template("_webhook", "", Map.of("secret", "s3cret", "language", "shell", "script", ECHO));
+
+		mockMvc.perform(post("/pub/api/v1/webhook")
+				.header("Authorization", "Bearer s3cret")
+				.content("hi"))
+			.andExpect(status().isAccepted());
+	}
+
+	@Test
 	void testOutsideScriptSelectors() throws Exception {
 		template("webhook/test", "@a", Map.of("auth", "none", "language", "shell", "script", ECHO));
 

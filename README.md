@@ -1157,6 +1157,8 @@ for requests and responses. Both accept any HTTP method.
 | `/api/v1/fn/{tag}`          | `_fn/{tag}` or `fn/{tag}`           | User with `role` |
 | `/pub/api/v1/webhook/{tag}` | `_webhook/{tag}` or `webhook/{tag}` | Shared `secret`  |
 
+Without a `{tag}`, the bare `_fn`/`fn` or `_webhook`/`webhook` Template runs.
+
 The script receives the request on stdin (`httpMethod`, `path`, `queryStringParameters`, `headers`, `body`,
 `isBase64Encoded`, `requestContext`). Only headers listed in the Template `headers` config are passed.
 `requestContext` has the `origin`, and for functions also the `user` and `role`.

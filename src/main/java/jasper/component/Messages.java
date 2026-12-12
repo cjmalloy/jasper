@@ -85,7 +85,7 @@ public class Messages {
 		// TODO: Debounce
 		var update = mapper.domainToDto(ref);
 		sendAndRetry(() -> refTxChannel.send(createMessage(update, refHeaders(ref.getOrigin(), update))));
-		updateTags(ref, update.getTags());
+		updateTags(ref.getOrigin(), ref.getExpandedTags(), update.getTags());
 		if (ref.getSources() != null) {
 			for (var source : ref.getSources()) {
 				if (source.equals(ref.getUrl())) continue;
@@ -128,10 +128,6 @@ public class Messages {
 	@Async
 	public void removedTags(String origin, List<String> tags) {
 		updateTags(origin, expandTags(tags), tags);
-	}
-
-	private void updateTags(Ref ref, List<String> tags) {
-		updateTags(ref.getOrigin(), ref.getExpandedTags(), tags);
 	}
 
 	private void updateTags(String origin, List<String> paths, List<String> tags) {

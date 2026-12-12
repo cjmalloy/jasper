@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import static org.apache.commons.lang3.StringUtils.removeStart;
 import static org.springframework.web.bind.annotation.RequestMethod.DELETE;
 import static org.springframework.web.bind.annotation.RequestMethod.GET;
 import static org.springframework.web.bind.annotation.RequestMethod.PATCH;
@@ -51,6 +52,6 @@ public class FnController {
 		@RequestBody(required = false) byte[] body,
 		HttpServletRequest request
 	) throws UntrustedScriptException, ScriptException {
-		return LambdaHttp.response(fnService.run(tag.substring(1), LambdaHttp.request(request, body)));
+		return LambdaHttp.response(fnService.run(removeStart(tag, "/"), LambdaHttp.request(request, body)));
 	}
 }

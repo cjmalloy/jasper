@@ -15,6 +15,8 @@ import jasper.service.SmtpService;
 import jasper.service.WebhookService;
 import jasper.service.dto.SmtpWebhookDto;
 import org.hibernate.validator.constraints.Length;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -28,6 +30,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import static jasper.domain.proj.HasOrigin.ORIGIN_LEN;
+import static org.apache.commons.lang3.StringUtils.removeStart;
 import static org.springframework.web.bind.annotation.RequestMethod.DELETE;
 import static org.springframework.web.bind.annotation.RequestMethod.GET;
 import static org.springframework.web.bind.annotation.RequestMethod.PATCH;
@@ -43,6 +46,7 @@ import static org.springframework.web.bind.annotation.RequestMethod.PUT;
 @Validated
 @Tag(name = "webhook")
 public class WebhookController {
+	private static final Logger logger = LoggerFactory.getLogger(WebhookController.class);
 
 	@Autowired
 	SmtpService smtpService;
@@ -65,7 +69,7 @@ public class WebhookController {
 		@RequestBody(required = false) byte[] body,
 		HttpServletRequest request
 	) throws UntrustedScriptException, ScriptException {
-		return LambdaHttp.response(webhookService.run(origin, tag.substring(1), LambdaHttp.request(request, body), body));
+		return LambdaHttp.response(webhookService.run(origin, removeStart(tag, "/"), LambdaHttp.request(request, body), body));
 	}
 
 	/**

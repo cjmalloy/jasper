@@ -1,8 +1,10 @@
 package jasper.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import io.micrometer.core.annotation.Timed;
 import jasper.component.ConfigCache;
+import jasper.component.ScriptExecutorFactory;
 import jasper.component.ScriptRunner;
 import jasper.component.dto.LambdaRequest;
 import jasper.component.dto.LambdaRequest.RequestContext;
@@ -39,6 +41,9 @@ public class FnService {
 	ConfigCache configs;
 
 	@Autowired
+	ScriptExecutorFactory scriptExecutorFactory;
+
+	@Autowired
 	ScriptRunner scriptRunner;
 
 	@Autowired
@@ -47,6 +52,7 @@ public class FnService {
 	/**
 	 * Run the script in the _fn/{tag} or fn/{tag} Template.
 	 */
+	@Bulkhead(name = "script")
 	@Timed(value = "jasper.service", extraTags = {"service", "fn"}, histogram = true)
 	public LambdaResponse run(String tag, LambdaRequest request) throws UntrustedScriptException, ScriptException {
 		var template = template(configs, "fn", tag, auth.getOrigin())
@@ -58,7 +64,7 @@ public class FnService {
 		if (isBlank(script.getScript())) throw new NotFoundException("Function " + tag);
 		var user = auth.getUserTag();
 		var context = new RequestContext(auth.getOrigin(), user == null ? null : user.toString(), role());
-		return scriptRunner.runLambda(auth.getOrigin(), template.getTag(), script, request.with(fn.getHeaders(), context))
+		return scriptExecutorFactory.call(template.getTag(), auth.getOrigin(), () -> scriptRunner.runLambda(auth.getOrigin(), template.getTag(), script, request.with(fn.getHeaders(), context)))
 			.getResponse();
 	}
 
@@ -71,9 +77,12 @@ public class FnService {
 
 	/**
 	 * The private _{prefix}/{tag} Template, or the public {prefix}/{tag} Template.
+	 * A blank tag selects the bare _{prefix} or {prefix} Template.
 	 */
 	static Optional<Template> template(ConfigCache configs, String prefix, String tag, String origin) {
-		if (tag == null || !tag.matches(TAG_REGEX)) return Optional.empty();
+		if (isBlank(tag)) return configs.getTemplate("_" + prefix, origin)
+			.or(() -> configs.getTemplate(prefix, origin));
+		if (!tag.matches(TAG_REGEX)) return Optional.empty();
 		return configs.getTemplate("_" + prefix + "/" + tag, origin)
 			.or(() -> configs.getTemplate(prefix + "/" + tag, origin));
 	}

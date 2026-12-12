@@ -6,6 +6,8 @@ import io.github.resilience4j.bulkhead.BulkheadFullException;
 import io.github.resilience4j.bulkhead.BulkheadRegistry;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import jasper.errors.ScriptException;
+import jasper.errors.UntrustedScriptException;
 import jasper.service.dto.PluginDto;
 import jasper.service.dto.TemplateDto;
 import org.slf4j.Logger;
@@ -18,7 +20,6 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -118,18 +119,30 @@ public class ScriptExecutorFactory {
 		}
 	}
 
+	public interface ScriptCall<T> {
+		T call() throws UntrustedScriptException, ScriptException;
+	}
+
 	/**
 	 * Run in the calling thread without waiting for the per-tag/origin limit.
 	 *
 	 * @throws BulkheadFullException when the limit is reached
 	 */
-	public <T> T call(String tag, String origin, Callable<T> callable) throws Exception {
+	public <T> T call(String tag, String origin, ScriptCall<T> call) throws UntrustedScriptException, ScriptException {
 		var res = getResources(tag, origin, ZERO);
+		try {
+			res.bulkhead().acquirePermission();
+		} catch (BulkheadFullException e) {
+			var config = res.bulkhead().getBulkheadConfig();
+			logger.warn("{} Rate limited {} (max {})", origin, tag, config.getMaxConcurrentCalls());
+			throw e;
+		}
 		var sample = start(meterRegistry);
 		try {
-			return res.bulkhead().executeCallable(callable);
+			return call.call();
 		} finally {
 			sample.stop(res.timer());
+			res.bulkhead().onComplete();
 		}
 	}
 
