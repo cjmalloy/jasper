@@ -40,14 +40,4 @@ public class SmtpController {
 	void smtpFn(@RequestBody SmtpWebhookDto email) {
 		smtpService.create(email);
 	}
-
-	/**
-	 * @deprecated Use the smtp function: POST /api/v1/fn/smtp
-	 */
-	@Deprecated
-	@PostMapping("api/v1/webhook/smtp")
-	@ResponseStatus(HttpStatus.NO_CONTENT)
-	void smtp(@RequestBody SmtpWebhookDto email) {
-		smtpFn(email);
-	}
 }

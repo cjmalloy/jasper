@@ -186,21 +186,4 @@ class SmtpControllerIT {
 				.with(csrf().asHeader()))
 			.andExpect(status().isNotFound());
 	}
-
-	@Test
-	void testDeprecatedSmtp() throws Exception {
-		mockMvc.perform(post("/api/v1/webhook/smtp")
-				.contentType(MediaType.APPLICATION_JSON)
-				.content(EMAIL)
-				.with(csrf().asHeader()))
-			.andExpect(status().isNotFound());
-
-		template("fn/smtp", Map.of());
-
-		mockMvc.perform(post("/api/v1/webhook/smtp")
-				.contentType(MediaType.APPLICATION_JSON)
-				.content(EMAIL)
-				.with(csrf().asHeader()))
-			.andExpect(status().isNoContent());
-	}
 }

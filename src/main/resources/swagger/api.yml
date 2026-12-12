@@ -3260,30 +3260,6 @@ paths:
           $ref: '#/components/responses/Conflict'
         '404':
           $ref: '#/components/responses/NotFound'
-  /api/v1/webhook/smtp:
-    post:
-      deprecated: true
-      description: Deprecated, use /api/v1/fn/smtp. Requires the fn/smtp Template.
-      tags:
-        - smtp
-      operationId: smtp
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SmtpWebhookDto'
-        required: true
-      responses:
-        '204':
-          description: No Content
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '404':
-          $ref: '#/components/responses/NotFound'
   /pub/api/v1/webhook/{tag}:
     get:
       tags:
