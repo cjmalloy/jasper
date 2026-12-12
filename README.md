@@ -1184,7 +1184,7 @@ Function Template config adds `role` (default `ROLE_USER`). Fixed endpoints such
 
 Webhooks are only served for origins with web access, and use the `origin` query parameter. Webhook Template config:
 * `auth`: `token` (default), `hmac` or `none`
-* `secret`: required unless `auth` is `none`; only allowed in a private `_webhook/` Template
+* `secret`: required unless `auth` is `none`; a public `webhook/` Template with a secret is denied
 * `header`: defaults to `Authorization` for `token` and `X-Signature` for `hmac`
 * `prefix`: defaults to `Bearer ` for `token` and none for `hmac`
 * `algorithm` (default `HmacSHA256`) and `encoding` (`hex` or `base64`) of the HMAC of the raw body

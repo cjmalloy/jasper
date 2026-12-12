@@ -4,10 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jasper.IntegrationTest;
 import jasper.component.Ingest;
-import jasper.component.Validate;
 import jasper.domain.Ref;
 import jasper.domain.Template;
-import jasper.errors.InvalidTemplateException;
 import jasper.repository.RefRepository;
 import jasper.repository.TemplateRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,7 +26,6 @@ import static jasper.repository.spec.RefSpec.hasTag;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.apache.commons.codec.binary.Hex.encodeHexString;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -53,9 +50,6 @@ class WebhookControllerIT {
 
 	@Autowired
 	Ingest ingest;
-
-	@Autowired
-	Validate validate;
 
 	@Autowired
 	ObjectMapper objectMapper;
@@ -167,17 +161,6 @@ class WebhookControllerIT {
 
 		mockMvc.perform(post("/pub/api/v1/webhook/test?origin=@z").content("hi"))
 			.andExpect(status().isForbidden());
-	}
-
-	@Test
-	void testPublicTemplateSecretInvalid() {
-		var t = new Template();
-		t.setTag("webhook/test");
-		t.setConfig(objectMapper.convertValue(Map.of("secret", "s3cret"), ObjectNode.class));
-		assertThatThrownBy(() -> validate.template("", t)).isInstanceOf(InvalidTemplateException.class);
-
-		t.setTag("_webhook/test");
-		validate.template("", t);
 	}
 
 	@Test

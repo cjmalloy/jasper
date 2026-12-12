@@ -190,9 +190,6 @@ public class ConfigCache {
 	}
 
 	public void clearOembedCache(String origin) {
-		// Evict the providers first, otherwise the config cache cooldown could refill embeds from stale providers
-		var providers = cacheManager.getCache("config-cache");
-		if (providers != null) providers.evict("+plugin/oembed" + origin(origin));
 		evict(origin, false, "oembed-cache");
 		logger.debug("{} Cleared oEmbed cache.", origin);
 	}
