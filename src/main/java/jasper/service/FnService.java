@@ -51,6 +51,7 @@ public class FnService {
 	public LambdaResponse run(String tag, LambdaRequest request) throws UntrustedScriptException, ScriptException {
 		var template = template(configs, "fn", tag, auth.getOrigin())
 			.orElseThrow(() -> new NotFoundException("Function " + tag));
+		if (!configs.root().script(template.getTag(), auth.getOrigin())) throw new AccessDeniedException("Function " + tag);
 		var fn = config(objectMapper, template, Fn.class);
 		if (!auth.hasRole(isBlank(fn.getRole()) ? USER : fn.getRole())) throw new AccessDeniedException("Function " + tag);
 		var script = config(objectMapper, template, Script.class);

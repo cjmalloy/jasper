@@ -60,6 +60,7 @@ public class SmtpService {
 		ref.setOrigin(origin);
 		Page<Ref> source = refRepository.findAll(
 				RefFilter.builder()
+						.origin(origin)
 						.query("plugin/email:!internal")
 						.endsTitle(ref.getTitle())
 						.filter(List.of("published/before/" + ref.getPublished())).build().spec(),

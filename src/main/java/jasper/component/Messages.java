@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 
+import static jasper.component.Meta.expandTags;
 import static jasper.component.Replicator.deletorTag;
 import static jasper.domain.proj.HasOrigin.formatOrigin;
 import static jasper.domain.proj.HasTags.formatTag;
@@ -118,13 +119,25 @@ public class Messages {
 	public void deleteRef(Ref ref) {
 		updateRef(deleteNotice(ref));
 		// The delete notice has no tags, so notify the tags of the deleted Ref
-		updateTags(ref, ref.getTags());
+		updateTags(ref.getOrigin(), ref.getExpandedTags(), ref.getTags());
+	}
+
+	/**
+	 * Notify tags removed from a Ref, which are missing from the update.
+	 */
+	@Async
+	public void removedTags(String origin, List<String> tags) {
+		updateTags(origin, expandTags(tags), tags);
 	}
 
 	private void updateTags(Ref ref, List<String> tags) {
-		if (tags == null) return;
-		for (var path : ref.getExpandedTags()) {
-			var headers = tagHeaders(ref.getOrigin(), path);
+		updateTags(ref.getOrigin(), ref.getExpandedTags(), tags);
+	}
+
+	private void updateTags(String origin, List<String> paths, List<String> tags) {
+		if (tags == null || paths == null) return;
+		for (var path : paths) {
+			var headers = tagHeaders(origin, path);
 			for (var tag : tags) {
 				if (matchesTag(path, tag)) {
 					sendAndRetry(() -> tagTxChannel.send(createMessage(tag, headers)));

@@ -3,7 +3,11 @@ package jasper.web.rest;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jasper.IntegrationTest;
+import jasper.component.Ingest;
+import jasper.component.Validate;
+import jasper.domain.Ref;
 import jasper.domain.Template;
+import jasper.errors.InvalidTemplateException;
 import jasper.repository.RefRepository;
 import jasper.repository.TemplateRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,6 +19,8 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -22,6 +28,7 @@ import static jasper.repository.spec.RefSpec.hasTag;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.apache.commons.codec.binary.Hex.encodeHexString;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -43,6 +50,12 @@ class WebhookControllerIT {
 
 	@Autowired
 	RefRepository refRepository;
+
+	@Autowired
+	Ingest ingest;
+
+	@Autowired
+	Validate validate;
 
 	@Autowired
 	ObjectMapper objectMapper;
@@ -115,19 +128,37 @@ class WebhookControllerIT {
 	}
 
 	@Test
-	void testOriginIngest() throws Exception {
+	void testIngest() throws Exception {
 		// language=Bash
 		var script = """
 			echo '{"ref": [{"url": "comment:webhook-test", "title": "From webhook"}]}'
 			""";
-		template("webhook/test", "@a", Map.of("auth", "none", "language", "shell", "script", script));
+		template("webhook/test", "", Map.of("auth", "none", "language", "shell", "script", script));
 
-		mockMvc.perform(post("/pub/api/v1/webhook/test").content("hi"))
-			.andExpect(status().isNotFound());
 		mockMvc.perform(post("/pub/api/v1/webhook/test?origin=@a").content("hi"))
+			.andExpect(status().isNotFound());
+		mockMvc.perform(post("/pub/api/v1/webhook/test").content("hi"))
 			.andExpect(status().isNoContent());
 
-		assertThat(refRepository.findOneByUrlAndOrigin("comment:webhook-test", "@a")).isPresent();
+		assertThat(refRepository.findOneByUrlAndOrigin("comment:webhook-test", "")).isPresent();
+	}
+
+	@Test
+	void testOutsideScriptSelectors() throws Exception {
+		template("webhook/test", "@a", Map.of("auth", "none", "language", "shell", "script", ECHO));
+
+		mockMvc.perform(post("/pub/api/v1/webhook/test?origin=@a").content("hi"))
+			.andExpect(status().isForbidden());
+	}
+
+	@Test
+	void testPublicTemplateSecretDenied() throws Exception {
+		template("webhook/test", "", Map.of("secret", "s3cret", "language", "shell", "script", ECHO));
+
+		mockMvc.perform(post("/pub/api/v1/webhook/test")
+				.header("Authorization", "Bearer s3cret")
+				.content("hi"))
+			.andExpect(status().isForbidden());
 	}
 
 	@Test
@@ -136,6 +167,17 @@ class WebhookControllerIT {
 
 		mockMvc.perform(post("/pub/api/v1/webhook/test?origin=@z").content("hi"))
 			.andExpect(status().isForbidden());
+	}
+
+	@Test
+	void testPublicTemplateSecretInvalid() {
+		var t = new Template();
+		t.setTag("webhook/test");
+		t.setConfig(objectMapper.convertValue(Map.of("secret", "s3cret"), ObjectNode.class));
+		assertThatThrownBy(() -> validate.template("", t)).isInstanceOf(InvalidTemplateException.class);
+
+		t.setTag("_webhook/test");
+		validate.template("", t);
 	}
 
 	@Test
@@ -158,6 +200,36 @@ class WebhookControllerIT {
 		assertThat(refs).hasSize(1);
 		assertThat(refs.getFirst().getTitle()).isEqualTo("Hello");
 		assertThat(refs.getFirst().getComment()).isEqualTo("Hi there");
+	}
+
+	@Test
+	void testSmtpThreadsWithinOrigin() throws Exception {
+		template("_webhook/smtp", "", Map.of("auth", "none"));
+		var other = new Ref();
+		other.setUrl("comment:other-origin");
+		other.setOrigin("@b");
+		other.setTitle("Hello");
+		other.setTags(new ArrayList<>(List.of("plugin/email")));
+		other.setPublished(Instant.parse("2024-01-01T00:00:00Z"));
+		ingest.create("@b", other);
+		var email = """
+			{
+			  "date": "2024-01-02 03:04:05 +0000 UTC",
+			  "subject": "Re: Hello",
+			  "body": { "text": "Hi there" }
+			}
+			""";
+
+		mockMvc.perform(post("/pub/api/v1/webhook/smtp")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(email))
+			.andExpect(status().isNoContent());
+
+		var refs = refRepository.findAll(hasTag("plugin/email")).stream()
+			.filter(r -> r.getOrigin().isEmpty())
+			.toList();
+		assertThat(refs).hasSize(1);
+		assertThat(refs.getFirst().getSources()).isNullOrEmpty();
 	}
 
 	@Test

@@ -1,5 +1,6 @@
 package jasper.web.rest.errors;
 
+import io.github.resilience4j.bulkhead.BulkheadFullException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import jasper.errors.AlreadyExistsException;
@@ -160,6 +161,7 @@ public class ExceptionTranslator extends ResponseEntityExceptionHandler {
 		m.put(NotAvailableException.class, new ErrorMapping(ERR_NOT_AVAILABLE, UNAVAILABLE_TYPE));
 		m.put(CannotCreateTransactionException.class, new ErrorMapping(ERR_NOT_AVAILABLE, UNAVAILABLE_TYPE, HttpStatus.SERVICE_UNAVAILABLE));
 		m.put(SQLTransientConnectionException.class, new ErrorMapping(ERR_NOT_AVAILABLE, UNAVAILABLE_TYPE, HttpStatus.SERVICE_UNAVAILABLE));
+		m.put(BulkheadFullException.class, new ErrorMapping(ERR_NOT_AVAILABLE, UNAVAILABLE_TYPE, HttpStatus.SERVICE_UNAVAILABLE));
 		ERROR_MAPPINGS = Collections.unmodifiableMap(m);
 	}
 

@@ -16,6 +16,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.List;
 import java.util.Map;
 
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -136,6 +137,18 @@ class FnControllerIT {
 
 		mockMvc.perform(get("/api/v1/fn/test/admin"))
 			.andExpect(status().isForbidden());
+	}
+
+	@Test
+	void testRequestCharset() throws Exception {
+		template("fn/test/echo", Map.of("language", "shell", "script", ECHO));
+
+		mockMvc.perform(post("/api/v1/fn/test/echo")
+				.contentType("text/plain; charset=ISO-8859-1")
+				.content("café".getBytes(ISO_8859_1))
+				.with(csrf().asHeader()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.body").value("café"));
 	}
 
 	@Test

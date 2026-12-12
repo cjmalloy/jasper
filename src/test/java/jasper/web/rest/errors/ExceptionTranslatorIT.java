@@ -1,5 +1,6 @@
 package jasper.web.rest.errors;
 
+import io.github.resilience4j.bulkhead.BulkheadFullException;
 import jasper.IntegrationTest;
 import jasper.errors.AlreadyExistsException;
 import jasper.errors.DeactivateSelfException;
@@ -112,6 +113,7 @@ class ExceptionTranslatorIT {
 			Arguments.of(ModifiedException.class, "modified", HttpStatus.CONFLICT, ERR_MODIFIED, CONFLICT_TYPE, "TestEntity already modified"),
 			Arguments.of(NotAvailableException.class, "not-available", HttpStatus.SERVICE_UNAVAILABLE, ERR_NOT_AVAILABLE, UNAVAILABLE_TYPE, null),
 			Arguments.of(CannotCreateTransactionException.class, "no-connection", HttpStatus.SERVICE_UNAVAILABLE, ERR_NOT_AVAILABLE, UNAVAILABLE_TYPE, "Hikari - Connection is not available, request timed out after 5000ms."),
+			Arguments.of(BulkheadFullException.class, "bulkhead-full", HttpStatus.SERVICE_UNAVAILABLE, ERR_NOT_AVAILABLE, UNAVAILABLE_TYPE, "Bulkhead 'script' is full and does not permit further calls"),
 			Arguments.of(SQLTransientConnectionException.class, "connection-timeout", HttpStatus.SERVICE_UNAVAILABLE, ERR_NOT_AVAILABLE, UNAVAILABLE_TYPE, "Hikari - Connection is not available, request timed out after 5000ms."),
 			Arguments.of(NotFoundException.class, "not-found", HttpStatus.NOT_FOUND, ERR_NOT_FOUND, NOT_FOUND_TYPE, "Ref https://www.example.com/"),
 			Arguments.of(OperationForbiddenOnOriginException.class, "origin-forbidden", HttpStatus.FORBIDDEN, ERR_ORIGIN_FORBIDDEN, ORIGIN_ERROR_TYPE, "Origin @other is not whitelisted for this operation."),

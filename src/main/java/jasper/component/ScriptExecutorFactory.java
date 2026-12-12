@@ -15,8 +15,10 @@ import org.springframework.integration.annotation.ServiceActivator;
 import org.springframework.messaging.Message;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -28,6 +30,7 @@ import static jasper.config.BulkheadConfiguration.updateBulkheadConfig;
 import static jasper.domain.proj.Tag.defaultOrigin;
 import static jasper.domain.proj.Tag.localTag;
 import static jasper.domain.proj.Tag.tagOrigin;
+import static java.time.Duration.ZERO;
 import static java.time.Duration.ofMinutes;
 import static java.util.concurrent.CompletableFuture.runAsync;
 import static java.util.concurrent.ConcurrentHashMap.newKeySet;
@@ -115,7 +118,26 @@ public class ScriptExecutorFactory {
 		}
 	}
 
+	/**
+	 * Run in the calling thread without waiting for the per-tag/origin limit.
+	 *
+	 * @throws BulkheadFullException when the limit is reached
+	 */
+	public <T> T call(String tag, String origin, Callable<T> callable) throws Exception {
+		var res = getResources(tag, origin, ZERO);
+		var sample = start(meterRegistry);
+		try {
+			return res.bulkhead().executeCallable(callable);
+		} finally {
+			sample.stop(res.timer());
+		}
+	}
+
 	private ScriptResources getResources(String tag, String origin) {
+		return getResources(tag, origin, ofMinutes(60));
+	}
+
+	private ScriptResources getResources(String tag, String origin, Duration maxWait) {
 		return resources.computeIfAbsent(tag + origin, k -> new ScriptResources(
 			Timer.builder("script.executor.task.duration")
 				.description("Duration of script executor tasks")
@@ -125,7 +147,7 @@ public class ScriptExecutorFactory {
 				.register(meterRegistry),
 			bulkheadRegistry.bulkhead(k, BulkheadConfig.custom()
 				.maxConcurrentCalls(configs.security(origin).scriptLimit(tag, origin))
-				.maxWaitDuration(ofMinutes(60))
+				.maxWaitDuration(maxWait)
 				.build())
 		));
 	}

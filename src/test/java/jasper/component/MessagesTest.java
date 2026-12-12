@@ -112,4 +112,14 @@ class MessagesTest {
 		assertThat(captor.getAllValues())
 			.anyMatch(m -> "+plugin/oembed".equals(m.getHeaders().get("tag")) && "@other".equals(m.getHeaders().get("origin")));
 	}
+
+	@Test
+	void testRemovedTagsNotifiesTags() {
+		messages.removedTags("@other", List.of("+plugin/oembed"));
+
+		var captor = ArgumentCaptor.forClass(Message.class);
+		verify(messages.tagTxChannel, atLeastOnce()).send(captor.capture());
+		assertThat(captor.getAllValues())
+			.anyMatch(m -> "+plugin/oembed".equals(m.getHeaders().get("tag")) && "@other".equals(m.getHeaders().get("origin")));
+	}
 }

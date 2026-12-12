@@ -35,9 +35,12 @@ import java.util.Objects;
 
 import static jasper.component.Meta.SYNC_SOURCES;
 import static jasper.component.Meta.expandTags;
+import static jasper.domain.proj.Tag.matchesTag;
 import static jasper.domain.proj.Tag.matchesTemplate;
+import static jasper.domain.proj.Tag.publicTag;
 import static jasper.domain.proj.Tag.urlForTag;
 import static jasper.repository.spec.QualifiedTag.qt;
+import static org.apache.commons.lang3.StringUtils.isNotBlank;
 
 @Component
 public class Validate {
@@ -145,6 +148,12 @@ public class Validate {
 
 	@Timed("jasper.validate")
 	public void template(String rootOrigin, Template template) {
+		if (!template.getTag().startsWith("_")
+			&& matchesTag("webhook", publicTag(template.getTag()))
+			&& template.getConfig() != null
+			&& isNotBlank(template.getConfig().path("secret").asText())) {
+			throw new InvalidTemplateException(template.getTag(), ValidationErrors.CONFIG, "webhook secret requires a private _webhook/ Template");
+		}
 		try {
 			switch (template.getTag()) {
 				case "_config/server":

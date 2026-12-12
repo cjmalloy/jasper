@@ -1176,13 +1176,15 @@ The script writes a normal bundle, plus an optional Lambda `response`:
 
 Without a `response` the server returns `204 No Content`. Set `isBase64Encoded` to return binary data.
 Bundle entities are created or updated in the origin of the request.
+Like other scripts, the Template must match the `scriptSelectors` of the origin, and runs share the script
+concurrency limits; requests over the limit get `503 Service Unavailable`.
 
 Function Template config adds `role` (default `ROLE_USER`). Fixed endpoints such as `/api/v1/fn/scrape/web`,
 `/api/v1/fn/scrape/rss` and `/api/v1/fn/oembed` take precedence and cannot be overridden.
 
 Webhooks are only served for origins with web access, and use the `origin` query parameter. Webhook Template config:
 * `auth`: `token` (default), `hmac` or `none`
-* `secret`: required unless `auth` is `none`
+* `secret`: required unless `auth` is `none`; only allowed in a private `_webhook/` Template
 * `header`: defaults to `Authorization` for `token` and `X-Signature` for `hmac`
 * `prefix`: defaults to `Bearer ` for `token` and none for `hmac`
 * `algorithm` (default `HmacSHA256`) and `encoding` (`hex` or `base64`) of the HMAC of the raw body

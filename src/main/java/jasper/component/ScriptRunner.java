@@ -2,6 +2,8 @@ package jasper.component;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.resilience4j.bulkhead.BulkheadFullException;
+import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import io.micrometer.core.annotation.Timed;
 import jasper.component.dto.Bundle;
 import jasper.component.dto.ComponentDtoMapper;
@@ -38,6 +40,9 @@ public class ScriptRunner {
 
 	@Autowired
 	ConfigCache configs;
+
+	@Autowired
+	ScriptExecutorFactory scriptExecutorFactory;
 
 	@Autowired
 	IngestBundle ingest;
@@ -157,6 +162,7 @@ public class ScriptRunner {
 	 * writes a Bundle with an optional Lambda proxy response. The Bundle is ingested
 	 * into the origin.
 	 */
+	@Bulkhead(name = "script")
 	@Timed("jasper.scripts")
 	public LambdaBundle runLambda(String origin, String tag, Script config, LambdaRequest request) throws UntrustedScriptException, ScriptException {
 		validateScript(config.getScript());
@@ -171,7 +177,11 @@ public class ScriptRunner {
 		}
 		String output;
 		try {
-			output = execute(config, (yaml ? yamlMapper : objectMapper).writeValueAsString(request));
+			var input = (yaml ? yamlMapper : objectMapper).writeValueAsString(request);
+			output = scriptExecutorFactory.call(tag, origin, () -> execute(config, input));
+		} catch (BulkheadFullException e) {
+			logger.warn("{} Rate limited script {}", origin, tag);
+			throw e;
 		} catch (ScriptException e) {
 			logger.error("{} Error running script {}: {}", origin, tag, getMessage(e));
 			tagger.attachError(url, origin, getMessage(e), e.getLogs());

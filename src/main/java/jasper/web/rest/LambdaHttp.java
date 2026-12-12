@@ -9,6 +9,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
 import java.net.URLDecoder;
+import java.nio.charset.Charset;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -51,7 +52,7 @@ public final class LambdaHttp {
 			request.getRequestURI(),
 			query,
 			headers,
-			empty ? null : text ? new String(body, UTF_8) : Base64.getEncoder().encodeToString(body),
+			empty ? null : text ? new String(body, charset(request.getContentType())) : Base64.getEncoder().encodeToString(body),
 			!empty && !text,
 			null);
 	}
@@ -72,6 +73,19 @@ public final class LambdaHttp {
 		}
 		var status = response.statusCode() != null ? response.statusCode() : body == null ? 204 : 200;
 		return ResponseEntity.status(status).headers(headers).body(body);
+	}
+
+	/**
+	 * Declared charset, or UTF-8 when missing or unsupported.
+	 */
+	static Charset charset(String contentType) {
+		if (isBlank(contentType)) return UTF_8;
+		try {
+			var charset = MediaType.parseMediaType(contentType).getCharset();
+			return charset == null ? UTF_8 : charset;
+		} catch (Exception e) {
+			return UTF_8;
+		}
 	}
 
 	static boolean isText(String contentType) {

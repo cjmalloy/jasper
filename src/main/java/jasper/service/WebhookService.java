@@ -8,6 +8,7 @@ import jasper.component.ScriptRunner;
 import jasper.component.dto.LambdaRequest;
 import jasper.component.dto.LambdaRequest.RequestContext;
 import jasper.component.dto.LambdaResponse;
+import jasper.domain.Ref;
 import jasper.errors.NotFoundException;
 import jasper.errors.ScriptException;
 import jasper.errors.UntrustedScriptException;
@@ -60,7 +61,12 @@ public class WebhookService {
 		if (!configs.root().web(origin)) throw new AccessDeniedException("Webhook " + tag + origin);
 		var template = template(configs, "webhook", tag, origin)
 			.orElseThrow(() -> new NotFoundException("Webhook " + tag + origin));
+		if (!configs.root().script(template.getTag(), origin)) throw new AccessDeniedException("Webhook " + tag + origin);
 		var webhook = config(objectMapper, template, Webhook.class);
+		if (!template.getTag().startsWith("_") && isNotBlank(webhook.getSecret())) {
+			logger.error("{} Webhook {} secret is in a public Template", origin, tag);
+			throw new AccessDeniedException("Webhook " + tag + origin);
+		}
 		if (!authenticate(webhook, request, body)) {
 			logger.warn("{} Webhook {} authentication failed", origin, tag);
 			throw new AccessDeniedException("Webhook " + tag + origin);
@@ -74,15 +80,17 @@ public class WebhookService {
 	private LambdaResponse runDefault(String origin, String tag, LambdaRequest request) {
 		switch (tag) {
 			case "smtp":
+				Ref ref;
 				try {
 					var email = objectMapper.readValue(request.isBase64Encoded()
 						? Base64.getDecoder().decode(request.body())
 						: request.body().getBytes(UTF_8), SmtpWebhookDto.class);
-					ingest.create(origin, smtpService.toRef(email, origin));
+					ref = smtpService.toRef(email, origin);
 				} catch (Exception e) {
 					logger.warn("{} Invalid email webhook: {}", origin, e.getMessage());
 					return new LambdaResponse(400, null, null, false);
 				}
+				ingest.create(origin, ref);
 				return null;
 		}
 		throw new NotFoundException("Webhook " + tag + origin);
