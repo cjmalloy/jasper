@@ -17,7 +17,6 @@ import jasper.plugin.config.Fn;
 import jasper.plugin.config.Script;
 import jasper.security.Auth;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.annotation.Profile;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
@@ -31,7 +30,6 @@ import static jasper.security.AuthoritiesConstants.USER;
 import static jasper.security.AuthoritiesConstants.VIEWER;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 
-@Profile("fn")
 @Service
 public class FnService {
 	static final String TAG_REGEX = "[a-z0-9]+(?:[./][a-z0-9]+)*";
@@ -70,6 +68,15 @@ public class FnService {
 			.getResponse();
 	}
 
+	/**
+	 * Fixed endpoints are only enabled by their _fn/{tag} or fn/{tag} Template, and check its role.
+	 */
+	public void check(String tag) {
+		var fn = config(objectMapper, template(configs, "fn", tag, auth.getOrigin())
+			.orElseThrow(() -> new NotFoundException("Function " + tag)), Fn.class);
+		if (!auth.hasRole(isBlank(fn.getRole()) ? USER : fn.getRole())) throw new AccessDeniedException("Function " + tag);
+	}
+
 	private String role() {
 		for (var role : List.of(ADMIN, MOD, EDITOR, USER, VIEWER)) {
 			if (auth.hasRole(role)) return role;
@@ -81,7 +88,7 @@ public class FnService {
 	 * The private _{prefix}/{tag} Template, or the public {prefix}/{tag} Template.
 	 * A blank tag selects the bare _{prefix} or {prefix} Template.
 	 */
-	public static Optional<Template> template(ConfigCache configs, String prefix, String tag, String origin) {
+	static Optional<Template> template(ConfigCache configs, String prefix, String tag, String origin) {
 		if (isBlank(tag)) return configs.getTemplate("_" + prefix, origin)
 			.or(() -> configs.getTemplate(prefix, origin));
 		if (!tag.matches(TAG_REGEX)) return Optional.empty();
@@ -89,7 +96,7 @@ public class FnService {
 			.or(() -> configs.getTemplate(prefix + "/" + tag, origin));
 	}
 
-	public static <T> T config(ObjectMapper objectMapper, Template template, Class<T> type) {
+	static <T> T config(ObjectMapper objectMapper, Template template, Class<T> type) {
 		return objectMapper.convertValue(template.getConfig() == null ? objectMapper.createObjectNode() : template.getConfig(), type);
 	}
 }

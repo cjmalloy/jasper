@@ -62,6 +62,13 @@ public class WebhookService {
 	ObjectMapper objectMapper;
 
 	/**
+	 * Fixed endpoints are only enabled by their _webhook/{tag} or webhook/{tag} Template.
+	 */
+	public void check(String origin, String tag) {
+		template(configs, "webhook", tag, origin).orElseThrow(() -> new NotFoundException("Webhook " + tag + origin));
+	}
+
+	/**
 	 * Authenticate the request with the _webhook/{tag} or webhook/{tag} Template and run its script.
 	 * Without a script, the built-in default for the tag runs.
 	 */

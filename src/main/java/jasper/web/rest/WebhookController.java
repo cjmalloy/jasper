@@ -92,6 +92,7 @@ public class WebhookController {
 		@RequestParam(defaultValue = "") @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin,
 		@RequestBody SmtpWebhookDto email
 	) {
+		webhookService.check(origin, "smtp");
 		smtpService.create(email, origin);
 	}
 }
