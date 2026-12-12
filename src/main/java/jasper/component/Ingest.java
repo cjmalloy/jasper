@@ -78,7 +78,7 @@ public class Ingest {
 		meta.ref(rootOrigin, ref);
 		ensureCreateUniqueModified(ref);
 		meta.sources(rootOrigin, ref, null, true);
-		messages.updateRef(ref);
+		messages.updateRef(ref, null);
 	}
 
 	@Timed(value = "jasper.ref", histogram = true)
@@ -100,7 +100,7 @@ public class Ingest {
 		meta.update(rootOrigin, ref, maybeExisting.get());
 		ensureUpdateUniqueModified(ref);
 		meta.sources(rootOrigin, ref, maybeExisting.get(), syncSources);
-		messages.updateRef(ref);
+		messages.updateRef(ref, maybeExisting.get());
 	}
 
 	@Timed(value = "jasper.ref", histogram = true)
@@ -114,7 +114,7 @@ public class Ingest {
 		meta.response(rootOrigin, ref);
 		ensureUpdateUniqueModified(ref);
 		meta.responseSource(rootOrigin, ref, maybeExisting.get());
-		messages.updateRef(ref);
+		messages.updateRef(ref, maybeExisting.get());
 	}
 
 	@Timed(value = "jasper.ref", histogram = true)
@@ -167,7 +167,7 @@ public class Ingest {
 		ref.getMetadata().setIgnored(ignored);
 		pushUniqueModified(ref);
 		if (generateMetadata) meta.sources(rootOrigin, ref, maybeExisting);
-		messages.updateRef(ref);
+		messages.updateRef(ref, maybeExisting);
 	}
 
 	@Transactional

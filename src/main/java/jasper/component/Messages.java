@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 
+import static jasper.component.Meta.expandTags;
 import static jasper.component.Replicator.deletorTag;
 import static jasper.domain.proj.HasOrigin.formatOrigin;
 import static jasper.domain.proj.HasTags.formatTag;
@@ -79,20 +80,20 @@ public class Messages {
 		ready = true;
 	}
 
+	/**
+	 * @param existing the Ref before the update, used to notify removed tags
+	 */
 	@Async
-	public void updateRef(Ref ref) {
+	public void updateRef(Ref ref, Ref existing) {
 		// TODO: Debounce
 		var update = mapper.domainToDto(ref);
 		sendAndRetry(() -> refTxChannel.send(createMessage(update, refHeaders(ref.getOrigin(), update))));
-		if (update.getTags() != null) {
-			for (var path : ref.getExpandedTags()) {
-				var headers = tagHeaders(ref.getOrigin(), path);
-				for (var tag : update.getTags()) {
-					if (matchesTag(path, tag)) {
-						sendAndRetry(() -> tagTxChannel.send(createMessage(tag, headers)));
-					}
-				}
-			}
+		updateTags(ref.getOrigin(), ref.getExpandedTags(), update.getTags());
+		if (existing != null && existing.getTags() != null) {
+			var removed = existing.getTags().stream()
+				.filter(t -> ref.getTags() == null || !ref.getTags().contains(t))
+				.toList();
+			updateTags(ref.getOrigin(), expandTags(removed), removed);
 		}
 		if (ref.getSources() != null) {
 			for (var source : ref.getSources()) {
@@ -125,7 +126,19 @@ public class Messages {
 
 	@Async
 	public void deleteRef(Ref ref) {
-		updateRef(deleteNotice(ref));
+		updateRef(deleteNotice(ref), ref);
+	}
+
+	private void updateTags(String origin, List<String> paths, List<String> tags) {
+		if (tags == null || paths == null) return;
+		for (var path : paths) {
+			var headers = tagHeaders(origin, path);
+			for (var tag : tags) {
+				if (matchesTag(path, tag)) {
+					sendAndRetry(() -> tagTxChannel.send(createMessage(tag, headers)));
+				}
+			}
+		}
 	}
 
 	@Async

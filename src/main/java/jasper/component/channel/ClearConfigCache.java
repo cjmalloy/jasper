@@ -36,6 +36,9 @@ public class ClearConfigCache {
 	@Order(Ordered.HIGHEST_PRECEDENCE)
 	@ServiceActivator(inputChannel = "tagRxChannel")
 	public void handleTagUpdate(Message<String> message) {
+		if ("+plugin/oembed".equals(message.getHeaders().get("tag"))) {
+			configs.clearOembedCache(origin(message.getHeaders().get("origin").toString()));
+		}
 		if (!configs.isConfigTag((String) message.getHeaders().get("tag"))) return;
 		if (clearingConfig.compareAndSet(false, true)) {
 			clearConfig();

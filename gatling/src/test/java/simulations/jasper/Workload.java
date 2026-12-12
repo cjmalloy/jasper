@@ -392,7 +392,7 @@ public class Workload {
 		});
 		if (!UPSTREAM.isEmpty()) {
 			chain = chain.exec(req(http("Scrape Link")
-				.get("/api/v1/scrape/web")
+				.get("/api/v1/fn/scrape/web")
 				.queryParam("url", UPSTREAM + "/article.html")));
 		}
 		return chain

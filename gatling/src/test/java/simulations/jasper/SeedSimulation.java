@@ -49,6 +49,12 @@ public class SeedSimulation extends Simulation {
 						.post("/api/v1/template")
 						.body(StringBody("{\"tag\":\"kb\",\"origin\":\"" + origin + "\",\"name\":\"Knowledge Base\"}"))
 						.check(status().in(201, 409)))
+					.exec(Workload.csrf())
+					.exec(http("Install Scrape Template")
+						.post("/api/v1/template")
+						// Enables /api/v1/fn/scrape/web
+						.body(StringBody("{\"tag\":\"fn/scrape/web\",\"origin\":\"" + origin + "\"}"))
+						.check(status().in(201, 409)))
 					.exec(http("Push Exts")
 						.post("/pub/api/v1/repl/ext")
 						.queryParam("origin", origin)

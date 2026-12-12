@@ -29,6 +29,7 @@ logging:
 spring:
   profiles:
     active: 'test,scripts'
+    include: 'fn,webhook'
   application:
     name: jasper
   datasource:

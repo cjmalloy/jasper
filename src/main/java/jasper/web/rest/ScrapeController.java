@@ -29,7 +29,7 @@ import static jasper.domain.Ref.URL_LEN;
 @Profile("proxy | file-cache")
 @ClearIdle
 @RestController
-@RequestMapping("api/v1/scrape")
+@RequestMapping({"api/v1/scrape", "api/v1/fn/scrape"})
 @Validated
 @Tag(name = "Scrape")
 public class ScrapeController {

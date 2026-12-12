@@ -2,6 +2,9 @@ package jasper.web.rest.errors;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import io.github.resilience4j.bulkhead.Bulkhead;
+import io.github.resilience4j.bulkhead.BulkheadConfig;
+import io.github.resilience4j.bulkhead.BulkheadFullException;
 import jasper.errors.AlreadyExistsException;
 import jasper.errors.DeactivateSelfException;
 import jasper.errors.DuplicateModifiedDateException;
@@ -236,6 +239,11 @@ public class ExceptionTranslatorTestController {
 	@GetMapping("/connection-timeout")
 	public void connectionTimeout() throws SQLTransientConnectionException {
 		throw new SQLTransientConnectionException("Hikari - Connection is not available, request timed out after 5000ms.");
+	}
+
+	@GetMapping("/bulkhead-full")
+	public void bulkheadFull() {
+		throw BulkheadFullException.createBulkheadFullException(Bulkhead.of("script", BulkheadConfig.ofDefaults()));
 	}
 
 	@GetMapping("/not-found")

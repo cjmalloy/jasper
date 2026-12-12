@@ -189,6 +189,14 @@ public class ConfigCache {
 		clearTemplateCache(origin, null);
 	}
 
+	public void clearOembedCache(String origin) {
+		// Evict the providers first, otherwise the config cache cooldown could refill embeds from stale providers
+		var providers = cacheManager.getCache("config-cache");
+		if (providers != null) providers.evict("+plugin/oembed" + origin(origin));
+		evict(origin, false, "oembed-cache");
+		logger.debug("{} Cleared oEmbed cache.", origin);
+	}
+
 	/**
 	 * Only notifies security listeners when the changed template may be _config/security (tag is null, matches, or deletes it).
 	 */

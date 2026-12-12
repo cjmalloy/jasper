@@ -37,9 +37,9 @@ public class OembedService {
 	@Autowired
 	ObjectMapper objectMapper;
 
-	@Cacheable(value = "oembed-cache", key = "#params.get('theme') + '-' + #params.get('maxwidth') + '-' + #params.get('maxheight') + '-' + #params.get('url')")
+	@Cacheable(value = "oembed-cache", key = "{@auth.getOrigin(), #params.get('theme'), #params.get('maxwidth'), #params.get('maxheight'), #params.get('url')}", unless = "#result == null")
 	@Transactional(readOnly = true)
-	@PreAuthorize("@auth.hasRole('VIEWER')")
+	@PreAuthorize("@auth.canRunFn('oembed')")
 	@Timed(value = "jasper.service", extraTags = {"service", "oembed"}, histogram = true)
 	public JsonNode get(Map<String, String> params) {
 		if (isBlank(params.get("url"))) return null;
@@ -53,7 +53,7 @@ public class OembedService {
 		}
 	}
 
-	@PreAuthorize("@auth.canAddTag('+plugin/oembed')")
+	@PreAuthorize("@auth.canRunFn('oembed/defaults') and @auth.canAddTag('+plugin/oembed')")
 	@Timed(value = "jasper.service", extraTags = {"service", "oembed"}, histogram = true)
 	public void restoreDefaults() throws IOException {
 		oembedProviders.defaults(auth.getOrigin());

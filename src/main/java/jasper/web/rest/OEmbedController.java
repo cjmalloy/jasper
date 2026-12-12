@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit;
 
 @ClearIdle
 @RestController
-@RequestMapping("api/v1/oembed")
+@RequestMapping({"api/v1/oembed", "api/v1/fn/oembed"})
 @Validated
 @Tag(name = "oEmbed")
 public class OEmbedController {

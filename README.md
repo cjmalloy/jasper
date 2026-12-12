@@ -6,7 +6,7 @@ Knowledge Management Server
 [![Gatling](https://github.com/cjmalloy/jasper/actions/workflows/gatling.yml/badge.svg)](https://cjmalloy.github.io/jasper/reports/latest-gatling/)
 [![E2E](https://github.com/cjmalloy/jasper/actions/workflows/e2e.yml/badge.svg)](https://cjmalloy.github.io/jasper/reports/latest-e2e/)
 [![Dependabot](https://img.shields.io/endpoint?url=https://cjmalloy.github.io/jasper/reports/dependabot-badge.json)](https://github.com/cjmalloy/jasper/security/dependabot)
-[![OpenAPI](https://img.shields.io/badge/OpenAPI-1.5.5-brightgreen)](https://editor.swagger.io/?url=https://raw.githubusercontent.com/cjmalloy/jasper/refs/heads/master/src/main/resources/swagger/api.yml)
+[![OpenAPI](https://img.shields.io/badge/OpenAPI-1.5.6-brightgreen)](https://editor.swagger.io/?url=https://raw.githubusercontent.com/cjmalloy/jasper/refs/heads/master/src/main/resources/swagger/api.yml)
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/jasper)](https://artifacthub.io/packages/helm/jasper/jasper)
 
 ## Quickstart
@@ -880,6 +880,9 @@ The `preload` profile lets you preload static files. Zip files in the preload fo
 
 The `scripts` profile enables server side scripting through the `plugin/delta` Plugin.
 
+The `fn` and `webhook` profiles enable [functions and webhooks](#functions-and-webhooks). They do not need the
+`scripts` profile.
+
 ## Access Control
 Jasper uses a combination of simple roles and Tag Based Access Control (TBAC). There are five
 hierarchical roles which cover broad access control, Admin, Mod, Editor, User, and Viewer. The
@@ -1146,6 +1149,57 @@ const timePlugin = {
   },
 };
 ```
+
+### Functions and webhooks
+Templates can also expose scripts over HTTP, using the
+[AWS Lambda proxy format](https://docs.aws.amazon.com/apigateway/latest/developerguide/set-up-lambda-proxy-integrations.html)
+for requests and responses. Both accept any HTTP method, and are enabled with the `fn` and `webhook` profiles.
+
+| Endpoint                    | Template                            | Auth             |
+|-----------------------------|-------------------------------------|------------------|
+| `/api/v1/fn/{tag}`          | `_fn/{tag}` or `fn/{tag}`           | User with `role` |
+| `/pub/api/v1/webhook/{tag}` | `_webhook/{tag}` or `webhook/{tag}` | Shared `secret`  |
+
+Without a `{tag}`, the bare `_fn`/`fn` or `_webhook`/`webhook` Template runs.
+
+The script receives the request on stdin (`httpMethod`, `path`, `queryStringParameters`, `headers`, `body`,
+`isBase64Encoded`, `requestContext`). Only headers listed in the Template `headers` config are passed.
+`requestContext` has the `origin`, and for functions also the `user` and `role`.
+The script writes a normal bundle, plus an optional Lambda `response`:
+
+```json
+{
+  "ref": [],
+  "response": {
+    "statusCode": 200,
+    "headers": { "Cache-Control": "max-age=60" },
+    "body": "{\"ok\": true}",
+    "isBase64Encoded": false
+  }
+}
+```
+
+Without a `response` the server returns `204 No Content`. Set `isBase64Encoded` to return binary data.
+Bundle entities are created or updated in the origin of the request. If a database write fails, the request
+fails instead of returning the script's response. Earlier writes may already have succeeded.
+Like other scripts, the Template must match the `scriptSelectors` of the origin, and runs share the script
+concurrency limits; requests over the limit get `503 Service Unavailable`.
+
+Function Template config adds `role` (default `ROLE_USER`). Fixed endpoints such as `/api/v1/fn/scrape/web`,
+`/api/v1/fn/scrape/rss` and `/api/v1/fn/oembed` take precedence and cannot be overridden. They, and their
+deprecated aliases, return 404 unless their Template (e.g. `fn/scrape/web`) exists, and check its `role`.
+
+Webhooks are only served for origins with web access, and use the `origin` query parameter. Webhook Template config:
+* `auth`: `token` (default), `hmac` or `none`
+* `secret`: required unless `auth` is `none`; a public `webhook/` Template with a secret is denied
+* `header`: defaults to `Authorization` for `token` and `X-Signature` for `hmac`
+* `prefix`: defaults to `Bearer ` for `token` and none for `hmac`
+* `algorithm` (default `HmacSHA256`) and `encoding` (`hex` or `base64`) of the HMAC of the raw body
+
+The fixed `/pub/api/v1/webhook/smtp?origin=` endpoint ingests emails, and does not need the `webhook` profile.
+Like a fixed function, it returns 404 unless the `webhook/smtp` Template exists, and checks its `role` (e.g.
+`ROLE_ADMIN`) instead of the webhook auth config. The `origin` must be the local origin of the user. The
+deprecated `/api/v1/webhook/smtp` endpoint works the same.
 
 ## Remote Origin
 The `+plugin/origin` tag marks a Ref as a Remote Origin and associates it with a local alias. These may be either pulled from or pushed to.

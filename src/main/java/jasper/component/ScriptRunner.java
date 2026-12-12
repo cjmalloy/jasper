@@ -1,10 +1,13 @@
 package jasper.component;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.annotation.Timed;
 import jasper.component.dto.Bundle;
 import jasper.component.dto.ComponentDtoMapper;
+import jasper.component.dto.LambdaBundle;
+import jasper.component.dto.LambdaRequest;
 import jasper.component.script.ScriptDefaults;
 import jasper.component.vm.JavaScript;
 import jasper.component.vm.Python;
@@ -155,6 +158,79 @@ public class ScriptRunner {
 			return;
 		}
 		ingest.createOrUpdate(bundle, ref.getOrigin(), ref.getUrl());
+	}
+
+	/**
+	 * Run a function or webhook script. The script reads a Lambda proxy request and
+	 * writes a Bundle with an optional Lambda proxy response. The Bundle is ingested
+	 * into the origin.
+	 */
+	@Timed("jasper.scripts")
+	public LambdaBundle runLambda(String origin, String tag, Script config, LambdaRequest request) throws UntrustedScriptException, ScriptException {
+		validateScript(config.getScript());
+		logger.info("{} Running script {}", origin, tag);
+		var url = "tag:/" + tag;
+		String input;
+		try {
+			switch (config.getFormat().toLowerCase()) {
+			case "json":
+				input = objectMapper.writeValueAsString(request);
+				break;
+			case "yaml":
+				input = yamlMapper.writeValueAsString(request);
+				break;
+			default:
+				throw new ScriptException("Script format not supported: " + config.getFormat(), null);
+			}
+		} catch (JsonProcessingException e) {
+			logger.error("{} Error serializing script {} input", origin, tag, e);
+			throw new ScriptException("Error serializing script " + tag + " input", null);
+		}
+		String output;
+		try {
+			switch (config.getLanguage().toLowerCase()) {
+			case "javascript":
+				output = jsVm.runJavaScript(config.getScript(), input, config.getTimeoutMs());
+				break;
+			case "python":
+				output = pythonVm.runPython(config.getRequirements(), config.getScript(), input, config.getTimeoutMs());
+				break;
+			case "shell":
+				output = shell.runShellScript(config.getScript(), input, config.getTimeoutMs());
+				break;
+			default:
+				throw new ScriptException("Script runtime not supported: " + config.getLanguage(), null);
+			}
+		} catch (ScriptException e) {
+			logger.error("{} Error running script {}: {}", origin, tag, getMessage(e));
+			tagger.attachError(url, origin, getMessage(e), e.getLogs());
+			throw e;
+		} catch (Exception e) {
+			logger.error("{} Error running script {}: {}", origin, tag, getMessage(e));
+			tagger.attachError(url, origin, getMessage(e));
+			throw new ScriptException(getMessage(e), null);
+		}
+		if (isBlank(output)) return new LambdaBundle();
+		LambdaBundle bundle;
+		try {
+			switch (config.getFormat().toLowerCase()) {
+			case "json":
+				bundle = objectMapper.readValue(output, LambdaBundle.class);
+				break;
+			case "yaml":
+				bundle = yamlMapper.readValue(output, LambdaBundle.class);
+				break;
+			default:
+				// Unreachable
+				throw new IllegalStateException();
+			}
+		} catch (Exception e) {
+			logger.error("{} Error parsing script {} return value", origin, tag, e);
+			tagger.attachError(url, origin, "Error parsing script " + tag + " output", output);
+			throw new ScriptException("Error parsing script output", null);
+		}
+		ingest.createOrUpdate(bundle, origin, url, true);
+		return bundle;
 	}
 
 }
