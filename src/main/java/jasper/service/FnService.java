@@ -81,7 +81,7 @@ public class FnService {
 	 * The private _{prefix}/{tag} Template, or the public {prefix}/{tag} Template.
 	 * A blank tag selects the bare _{prefix} or {prefix} Template.
 	 */
-	static Optional<Template> template(ConfigCache configs, String prefix, String tag, String origin) {
+	public static Optional<Template> template(ConfigCache configs, String prefix, String tag, String origin) {
 		if (isBlank(tag)) return configs.getTemplate("_" + prefix, origin)
 			.or(() -> configs.getTemplate(prefix, origin));
 		if (!tag.matches(TAG_REGEX)) return Optional.empty();
@@ -89,7 +89,7 @@ public class FnService {
 			.or(() -> configs.getTemplate(prefix + "/" + tag, origin));
 	}
 
-	static <T> T config(ObjectMapper objectMapper, Template template, Class<T> type) {
+	public static <T> T config(ObjectMapper objectMapper, Template template, Class<T> type) {
 		return objectMapper.convertValue(template.getConfig() == null ? objectMapper.createObjectNode() : template.getConfig(), type);
 	}
 }

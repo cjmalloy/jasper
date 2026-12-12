@@ -1186,7 +1186,8 @@ Like other scripts, the Template must match the `scriptSelectors` of the origin,
 concurrency limits; requests over the limit get `503 Service Unavailable`.
 
 Function Template config adds `role` (default `ROLE_USER`). Fixed endpoints such as `/api/v1/fn/scrape/web`,
-`/api/v1/fn/scrape/rss` and `/api/v1/fn/oembed` take precedence and cannot be overridden.
+`/api/v1/fn/scrape/rss` and `/api/v1/fn/oembed` take precedence and cannot be overridden. They, and their
+deprecated aliases, return 404 unless their Template (e.g. `fn/scrape/web`) exists, and check its `role`.
 
 Webhooks are only served for origins with web access, and use the `origin` query parameter. Webhook Template config:
 * `auth`: `token` (default), `hmac` or `none`
@@ -1196,7 +1197,7 @@ Webhooks are only served for origins with web access, and use the `origin` query
 * `algorithm` (default `HmacSHA256`) and `encoding` (`hex` or `base64`) of the HMAC of the raw body
 
 A webhook Template with no script uses the built-in handler, if one exists. The `webhook/smtp` Template ingests
-emails like the deprecated `/api/v1/webhook/smtp` endpoint.
+emails like the deprecated `/api/v1/webhook/smtp` endpoint, which also requires it.
 
 ## Remote Origin
 The `+plugin/origin` tag marks a Ref as a Remote Origin and associates it with a local alias. These may be either pulled from or pushed to.

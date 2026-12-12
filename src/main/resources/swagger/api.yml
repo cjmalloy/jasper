@@ -887,7 +887,7 @@ paths:
       tags:
         - Scrape
       operationId: scrapeWebpage
-      description: Deprecated alias of /api/v1/fn/scrape/web. Immediately scrape a webpage and return a Ref of the contents. Will check and update cache. Currently only fills out the title.
+      description: Deprecated alias of /api/v1/fn/scrape/web. Immediately scrape a webpage and return a Ref of the contents. Will check and update cache. Currently only fills out the title. Requires the fn/scrape/web Template.
       parameters:
         - name: url
           in: query
@@ -909,13 +909,17 @@ paths:
             '*/*':
               schema:
                 $ref: 'https://opensource.zalando.com/problem/schema.yaml#/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/v1/scrape/rss:
     get:
       deprecated: true
       tags:
         - Scrape
       operationId: rss
-      description: Deprecated alias of /api/v1/fn/scrape/rss. Immediately scrape a webpage and check if it has an RSS feed linked.
+      description: Deprecated alias of /api/v1/fn/scrape/rss. Immediately scrape a webpage and check if it has an RSS feed linked. Requires the fn/scrape/rss Template.
       parameters:
         - name: url
           in: query
@@ -938,12 +942,16 @@ paths:
             '*/*':
               schema:
                 $ref: 'https://opensource.zalando.com/problem/schema.yaml#/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/v1/fn/scrape/web:
     get:
       tags:
         - Scrape
       operationId: fnScrapeWebpage
-      description: Immediately scrape a webpage and return a Ref of the contents. Will check and update cache. Currently only fills out the title.
+      description: Immediately scrape a webpage and return a Ref of the contents. Will check and update cache. Currently only fills out the title. Requires the fn/scrape/web Template.
       parameters:
         - name: url
           in: query
@@ -965,12 +973,16 @@ paths:
             '*/*':
               schema:
                 $ref: 'https://opensource.zalando.com/problem/schema.yaml#/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/v1/fn/scrape/rss:
     get:
       tags:
         - Scrape
       operationId: fnRss
-      description: Immediately scrape a webpage and check if it has an RSS feed linked.
+      description: Immediately scrape a webpage and check if it has an RSS feed linked. Requires the fn/scrape/rss Template.
       parameters:
         - name: url
           in: query
@@ -993,6 +1005,10 @@ paths:
             '*/*':
               schema:
                 $ref: 'https://opensource.zalando.com/problem/schema.yaml#/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/v1/fn/{tag}:
     get:
       tags:
@@ -3142,7 +3158,7 @@ paths:
   /api/v1/oembed:
     get:
       deprecated: true
-      description: Deprecated alias of /api/v1/fn/oembed.
+      description: Deprecated alias of /api/v1/fn/oembed. Requires the fn/oembed Template.
       tags:
         - oEmbed
       operationId: oembed
@@ -3163,23 +3179,30 @@ paths:
                 type: object
         '400':
           description: Bad Request
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
-          description: Not Found
+          $ref: '#/components/responses/NotFound'
   /api/v1/oembed/defaults:
     post:
       deprecated: true
-      description: Deprecated alias of /api/v1/fn/oembed/defaults.
+      description: Deprecated alias of /api/v1/fn/oembed/defaults. Requires the fn/oembed/defaults Template.
       tags:
         - oEmbed
       operationId: defaults
       responses:
         '204':
           description: No Content
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/v1/fn/oembed:
     get:
       tags:
         - oEmbed
       operationId: fnOembed
+      description: Requires the fn/oembed Template.
       parameters:
         - name: params
           in: query
@@ -3197,20 +3220,27 @@ paths:
                 type: object
         '400':
           description: Bad Request
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
-          description: Not Found
+          $ref: '#/components/responses/NotFound'
   /api/v1/fn/oembed/defaults:
     post:
       tags:
         - oEmbed
       operationId: fnOembedDefaults
+      description: Requires the fn/oembed/defaults Template.
       responses:
         '204':
           description: No Content
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/v1/webhook/smtp:
     post:
       deprecated: true
-      description: Deprecated, use /pub/api/v1/webhook/smtp.
+      description: Deprecated, use /pub/api/v1/webhook/smtp. Requires the webhook/smtp Template.
       tags:
         - webhook
       operationId: smtp
@@ -3235,6 +3265,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /pub/api/v1/webhook/{tag}:
     get:
       tags:

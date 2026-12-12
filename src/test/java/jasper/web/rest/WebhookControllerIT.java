@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
 import javax.crypto.Mac;
@@ -26,6 +27,7 @@ import static jasper.repository.spec.RefSpec.hasTag;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.apache.commons.codec.binary.Hex.encodeHexString;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -193,6 +195,28 @@ class WebhookControllerIT {
 		assertThat(refs).hasSize(1);
 		assertThat(refs.getFirst().getTitle()).isEqualTo("Hello");
 		assertThat(refs.getFirst().getComment()).isEqualTo("Hi there");
+	}
+
+	@Test
+	@WithMockUser(value = "+user/tester", roles = {"ADMIN"})
+	void testDeprecatedSmtpNeedsTemplate() throws Exception {
+		var email = """
+			{ "date": "2024-01-02 03:04:05 +0000 UTC", "subject": "Hello", "body": { "text": "Hi there" } }
+			""";
+
+		mockMvc.perform(post("/api/v1/webhook/smtp")
+				.with(csrf().asHeader())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(email))
+			.andExpect(status().isNotFound());
+
+		template("webhook/smtp", "", Map.of("auth", "none"));
+
+		mockMvc.perform(post("/api/v1/webhook/smtp")
+				.with(csrf().asHeader())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(email))
+			.andExpect(status().isNoContent());
 	}
 
 	@Test

@@ -192,6 +192,42 @@ class FnControllerIT {
 	}
 
 	@Test
+	void testFixedEndpointNeedsTemplate() throws Exception {
+		mockMvc.perform(post("/api/v1/fn/oembed/defaults").with(csrf().asHeader()))
+			.andExpect(status().isNotFound());
+		mockMvc.perform(post("/api/v1/oembed/defaults").with(csrf().asHeader()))
+			.andExpect(status().isNotFound());
+
+		template("fn/oembed/defaults", Map.of());
+
+		// Enabled, but users cannot restore the oEmbed defaults
+		mockMvc.perform(post("/api/v1/fn/oembed/defaults").with(csrf().asHeader()))
+			.andExpect(status().isForbidden());
+		mockMvc.perform(post("/api/v1/oembed/defaults").with(csrf().asHeader()))
+			.andExpect(status().isForbidden());
+	}
+
+	@Test
+	void testFixedEndpointTemplateRole() throws Exception {
+		mockMvc.perform(get("/api/v1/fn/oembed").param("url", "https://example.com/missing"))
+			.andExpect(status().isNotFound());
+		mockMvc.perform(get("/api/v1/oembed").param("url", "https://example.com/missing"))
+			.andExpect(status().isNotFound());
+
+		template("fn/oembed", Map.of());
+
+		mockMvc.perform(get("/api/v1/fn/oembed").param("url", "https://example.com/missing"))
+			.andExpect(status().isOk());
+
+		template("fn/oembed", Map.of("role", "ROLE_ADMIN"));
+
+		mockMvc.perform(get("/api/v1/fn/oembed").param("url", "https://example.com/missing"))
+			.andExpect(status().isForbidden());
+		mockMvc.perform(get("/api/v1/oembed").param("url", "https://example.com/missing"))
+			.andExpect(status().isForbidden());
+	}
+
+	@Test
 	void testCsrf() throws Exception {
 		template("fn/test/csrf", Map.of("language", "shell", "script", "echo '{}'"));
 
