@@ -11,6 +11,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.annotation.DirtiesContext;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -23,7 +24,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Form bodies are only consumed by a real servlet container, so MockMvc can't catch them.
  */
-@SpringBootTest(classes = JasperApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(
+	classes = JasperApplication.class,
+	webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+	// Separate context: keep its connections from exhausting the test database
+	properties = "spring.datasource.hikari.maximum-pool-size=2")
+@DirtiesContext
 class WebhookFormBodyIT {
 
 	@LocalServerPort
