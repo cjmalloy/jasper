@@ -176,6 +176,8 @@ public class ConfigCacheEvictTest {
 		put("oembed-cache", Arrays.asList("@a", null, null, null, "https://www.youtube.com/watch?v=x"));
 		put("oembed-cache", Arrays.asList("@b", null, null, null, "https://www.youtube.com/watch?v=x"));
 		put("oembed-cache", Arrays.asList("", null, null, null, "https://www.youtube.com/watch?v=x"));
+		put("config-cache", "+plugin/oembed@a");
+		put("config-cache", "+plugin/oembed@b");
 
 		configCache.clearOembedCache("@a");
 		configCache.clearOembedCache("default");
@@ -183,5 +185,7 @@ public class ConfigCacheEvictTest {
 		assertThat(cached("oembed-cache", Arrays.asList("@a", null, null, null, "https://www.youtube.com/watch?v=x"))).isFalse();
 		assertThat(cached("oembed-cache", Arrays.asList("@b", null, null, null, "https://www.youtube.com/watch?v=x"))).isTrue();
 		assertThat(cached("oembed-cache", Arrays.asList("", null, null, null, "https://www.youtube.com/watch?v=x"))).isFalse();
+		assertThat(cached("config-cache", "+plugin/oembed@a")).isFalse();
+		assertThat(cached("config-cache", "+plugin/oembed@b")).isTrue();
 	}
 }
