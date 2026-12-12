@@ -72,9 +72,16 @@ public class FnService {
 	 * Fixed endpoints are only enabled by their _fn/{tag} or fn/{tag} Template, and check its role.
 	 */
 	public void check(String tag) {
-		var fn = config(objectMapper, template(configs, "fn", tag, auth.getOrigin())
-			.orElseThrow(() -> new NotFoundException("Function " + tag)), Fn.class);
-		if (!auth.hasRole(isBlank(fn.getRole()) ? USER : fn.getRole())) throw new AccessDeniedException("Function " + tag);
+		check("fn", tag, auth.getOrigin());
+	}
+
+	/**
+	 * Fixed endpoints are only enabled by their _{prefix}/{tag} or {prefix}/{tag} Template, and check its role.
+	 */
+	public void check(String prefix, String tag, String origin) {
+		var fn = config(objectMapper, template(configs, prefix, tag, origin)
+			.orElseThrow(() -> new NotFoundException(prefix + "/" + tag + origin)), Fn.class);
+		if (!auth.hasRole(isBlank(fn.getRole()) ? USER : fn.getRole())) throw new AccessDeniedException(prefix + "/" + tag + origin);
 	}
 
 	private String role() {

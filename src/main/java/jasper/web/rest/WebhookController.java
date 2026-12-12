@@ -11,24 +11,19 @@ import jasper.aop.ClearIdle;
 import jasper.domain.proj.HasOrigin;
 import jasper.errors.ScriptException;
 import jasper.errors.UntrustedScriptException;
-import jasper.service.SmtpService;
 import jasper.service.WebhookService;
-import jasper.service.dto.SmtpWebhookDto;
 import jasper.web.LambdaHttp;
 import org.hibernate.validator.constraints.Length;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import static jasper.domain.proj.HasOrigin.ORIGIN_LEN;
@@ -41,7 +36,7 @@ import static org.springframework.web.bind.annotation.RequestMethod.PUT;
 
 /**
  * Webhooks run the script in the webhook/{tag} Template. They have no CSRF protection or user,
- * so the Template authenticates the request.
+ * so the Template authenticates the request. The fixed smtp webhook takes precedence.
  */
 @Profile("webhook")
 @ClearIdle
@@ -50,9 +45,6 @@ import static org.springframework.web.bind.annotation.RequestMethod.PUT;
 @Tag(name = "webhook")
 public class WebhookController {
 	private static final Logger logger = LoggerFactory.getLogger(WebhookController.class);
-
-	@Autowired
-	SmtpService smtpService;
 
 	@Autowired
 	WebhookService webhookService;
@@ -74,25 +66,5 @@ public class WebhookController {
 		HttpServletRequest request
 	) throws UntrustedScriptException, ScriptException {
 		return LambdaHttp.response(webhookService.run(origin, removeStart(tag, "/"), LambdaHttp.request(request, body), body));
-	}
-
-	/**
-	 * @deprecated Use the smtp webhook: POST /pub/api/v1/webhook/smtp
-	 */
-	@Deprecated
-	@ApiResponses({
-		@ApiResponse(responseCode = "204"),
-		@ApiResponse(responseCode = "400", content = @Content()),
-		@ApiResponse(responseCode = "403", content = @Content(schema = @Schema(ref = "https://opensource.zalando.com/problem/schema.yaml#/Problem"))),
-		@ApiResponse(responseCode = "409", content = @Content(schema = @Schema(ref = "https://opensource.zalando.com/problem/schema.yaml#/Problem"))),
-	})
-	@PostMapping("api/v1/webhook/smtp")
-	@ResponseStatus(HttpStatus.NO_CONTENT)
-	void smtp(
-		@RequestParam(defaultValue = "") @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin,
-		@RequestBody SmtpWebhookDto email
-	) {
-		webhookService.check(origin, "smtp");
-		smtpService.create(email, origin);
 	}
 }

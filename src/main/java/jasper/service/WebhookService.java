@@ -4,27 +4,22 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import io.micrometer.core.annotation.Timed;
 import jasper.component.ConfigCache;
-import jasper.component.Ingest;
 import jasper.component.ScriptExecutorFactory;
 import jasper.component.ScriptRunner;
 import jasper.component.dto.LambdaRequest;
 import jasper.component.dto.LambdaRequest.RequestContext;
 import jasper.component.dto.LambdaResponse;
-import jasper.domain.Ref;
 import jasper.errors.NotFoundException;
 import jasper.errors.ScriptException;
 import jasper.errors.UntrustedScriptException;
 import jasper.plugin.config.Script;
 import jasper.plugin.config.Webhook;
-import jasper.service.dto.SmtpWebhookDto;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DataAccessException;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.TransactionException;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -53,24 +48,10 @@ public class WebhookService {
 	ScriptRunner scriptRunner;
 
 	@Autowired
-	Ingest ingest;
-
-	@Autowired
-	SmtpService smtpService;
-
-	@Autowired
 	ObjectMapper objectMapper;
 
 	/**
-	 * Fixed endpoints are only enabled by their _webhook/{tag} or webhook/{tag} Template.
-	 */
-	public void check(String origin, String tag) {
-		template(configs, "webhook", tag, origin).orElseThrow(() -> new NotFoundException("Webhook " + tag + origin));
-	}
-
-	/**
 	 * Authenticate the request with the _webhook/{tag} or webhook/{tag} Template and run its script.
-	 * Without a script, the built-in default for the tag runs.
 	 */
 	@Bulkhead(name = "script")
 	@Timed(value = "jasper.service", extraTags = {"service", "webhook"}, histogram = true)
@@ -89,30 +70,9 @@ public class WebhookService {
 			throw new AccessDeniedException("Webhook " + tag + origin);
 		}
 		var script = config(objectMapper, template, Script.class);
-		if (isBlank(script.getScript())) return runDefault(origin, tag, request);
+		if (isBlank(script.getScript())) throw new NotFoundException("Webhook " + tag + origin);
 		return scriptExecutorFactory.call(template.getTag(), origin, () -> scriptRunner.runLambda(origin, template.getTag(), script, request.with(webhook.getHeaders(), new RequestContext(origin, null, null))))
 			.getResponse();
-	}
-
-	private LambdaResponse runDefault(String origin, String tag, LambdaRequest request) {
-		switch (tag) {
-			case "smtp":
-				Ref ref;
-				try {
-					var email = objectMapper.readValue(request.isBase64Encoded()
-						? Base64.getDecoder().decode(request.body())
-						: request.body().getBytes(UTF_8), SmtpWebhookDto.class);
-					ref = smtpService.toRef(email, origin);
-				} catch (DataAccessException | TransactionException e) {
-					throw e;
-				} catch (Exception e) {
-					logger.warn("{} Invalid email webhook: {}", origin, e.getMessage());
-					return new LambdaResponse(400, null, null, false);
-				}
-				ingest.create(origin, ref);
-				return null;
-		}
-		throw new NotFoundException("Webhook " + tag + origin);
 	}
 
 	static boolean authenticate(Webhook webhook, LambdaRequest request, byte[] body) {

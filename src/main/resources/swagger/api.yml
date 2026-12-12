@@ -3267,6 +3267,35 @@ paths:
           $ref: '#/components/responses/Conflict'
         '404':
           $ref: '#/components/responses/NotFound'
+  /pub/api/v1/webhook/smtp:
+    post:
+      description: Ingest an email into the origin. Requires the _webhook/smtp or webhook/smtp Template, and checks its role (default ROLE_USER) instead of webhook auth. No CSRF protection. Takes precedence over /pub/api/v1/webhook/{tag}.
+      tags:
+        - webhook
+      operationId: smtpWebhook
+      parameters:
+        - name: origin
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/origin'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SmtpWebhookDto'
+        required: true
+      responses:
+        '204':
+          description: No Content
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /pub/api/v1/webhook/{tag}:
     get:
       tags:

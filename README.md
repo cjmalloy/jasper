@@ -1196,8 +1196,10 @@ Webhooks are only served for origins with web access, and use the `origin` query
 * `prefix`: defaults to `Bearer ` for `token` and none for `hmac`
 * `algorithm` (default `HmacSHA256`) and `encoding` (`hex` or `base64`) of the HMAC of the raw body
 
-A webhook Template with no script uses the built-in handler, if one exists. The `webhook/smtp` Template ingests
-emails like the deprecated `/api/v1/webhook/smtp` endpoint, which also requires it.
+The fixed `/pub/api/v1/webhook/smtp?origin=` endpoint ingests emails, and does not need the `webhook` profile.
+Like a fixed function, it returns 404 unless the `webhook/smtp` Template exists, and checks its `role` (e.g.
+`ROLE_ADMIN`) instead of the webhook auth config. The `origin` must be the local origin of the user. The
+deprecated `/api/v1/webhook/smtp` endpoint works the same.
 
 ## Remote Origin
 The `+plugin/origin` tag marks a Ref as a Remote Origin and associates it with a local alias. These may be either pulled from or pushed to.

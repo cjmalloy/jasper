@@ -3,8 +3,6 @@ package jasper.web.rest;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jasper.IntegrationTest;
-import jasper.component.Ingest;
-import jasper.domain.Ref;
 import jasper.domain.Template;
 import jasper.repository.RefRepository;
 import jasper.repository.TemplateRepository;
@@ -13,21 +11,16 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
-import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import static jasper.repository.spec.RefSpec.hasTag;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.apache.commons.codec.binary.Hex.encodeHexString;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -49,9 +42,6 @@ class WebhookControllerIT {
 
 	@Autowired
 	RefRepository refRepository;
-
-	@Autowired
-	Ingest ingest;
 
 	@Autowired
 	ObjectMapper objectMapper;
@@ -176,84 +166,10 @@ class WebhookControllerIT {
 	}
 
 	@Test
-	void testSmtpDefault() throws Exception {
-		template("_webhook/smtp", "", Map.of("auth", "none"));
-		var email = """
-			{
-			  "date": "2024-01-02 03:04:05 +0000 UTC",
-			  "subject": "Hello",
-			  "body": { "text": "Hi there" }
-			}
-			""";
+	void testNoScript() throws Exception {
+		template("_webhook/test", "", Map.of("auth", "none"));
 
-		mockMvc.perform(post("/pub/api/v1/webhook/smtp")
-				.contentType(MediaType.APPLICATION_JSON)
-				.content(email))
-			.andExpect(status().isNoContent());
-
-		var refs = refRepository.findAll(hasTag("plugin/email"));
-		assertThat(refs).hasSize(1);
-		assertThat(refs.getFirst().getTitle()).isEqualTo("Hello");
-		assertThat(refs.getFirst().getComment()).isEqualTo("Hi there");
-	}
-
-	@Test
-	@WithMockUser(value = "+user/tester", roles = {"ADMIN"})
-	void testDeprecatedSmtpNeedsTemplate() throws Exception {
-		var email = """
-			{ "date": "2024-01-02 03:04:05 +0000 UTC", "subject": "Hello", "body": { "text": "Hi there" } }
-			""";
-
-		mockMvc.perform(post("/api/v1/webhook/smtp")
-				.with(csrf().asHeader())
-				.contentType(MediaType.APPLICATION_JSON)
-				.content(email))
-			.andExpect(status().isNotFound());
-
-		template("webhook/smtp", "", Map.of("auth", "none"));
-
-		mockMvc.perform(post("/api/v1/webhook/smtp")
-				.with(csrf().asHeader())
-				.contentType(MediaType.APPLICATION_JSON)
-				.content(email))
-			.andExpect(status().isNoContent());
-	}
-
-	@Test
-	void testSmtpThreadsWithinOrigin() throws Exception {
-		template("_webhook/smtp", "", Map.of("auth", "none"));
-		var other = new Ref();
-		other.setUrl("comment:other-origin");
-		other.setOrigin("@b");
-		other.setTitle("Hello");
-		other.setTags(new ArrayList<>(List.of("plugin/email")));
-		other.setPublished(Instant.parse("2024-01-01T00:00:00Z"));
-		ingest.create("@b", other);
-		var email = """
-			{
-			  "date": "2024-01-02 03:04:05 +0000 UTC",
-			  "subject": "Re: Hello",
-			  "body": { "text": "Hi there" }
-			}
-			""";
-
-		mockMvc.perform(post("/pub/api/v1/webhook/smtp")
-				.contentType(MediaType.APPLICATION_JSON)
-				.content(email))
-			.andExpect(status().isNoContent());
-
-		var refs = refRepository.findAll(hasTag("plugin/email")).stream()
-			.filter(r -> r.getOrigin().isEmpty())
-			.toList();
-		assertThat(refs).hasSize(1);
-		assertThat(refs.getFirst().getSources()).isNullOrEmpty();
-	}
-
-	@Test
-	void testSmtpWithoutTemplate() throws Exception {
-		mockMvc.perform(post("/pub/api/v1/webhook/smtp")
-				.contentType(MediaType.APPLICATION_JSON)
-				.content("{}"))
+		mockMvc.perform(post("/pub/api/v1/webhook/test").content("hi"))
 			.andExpect(status().isNotFound());
 	}
 }
