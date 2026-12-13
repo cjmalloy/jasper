@@ -17,7 +17,9 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Fixed smtp function. Only enabled by the _fn/smtp or fn/smtp Template.
+ * Fixed smtp webhook. Only enabled by the _webhook/smtp or webhook/smtp Template, which is checked like a
+ * function (role and auth tags) instead of with the webhook auth config. Public API, so internal services
+ * such as jasper-smtp do not need CSRF tokens. Takes precedence over webhook scripts.
  */
 @ClearIdle
 @RestController
@@ -35,9 +37,9 @@ public class SmtpController {
 	@Autowired
 	SmtpService smtpService;
 
-	@PostMapping("api/v1/fn/smtp")
+	@PostMapping("pub/api/v1/webhook/smtp")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	void smtpFn(@RequestBody SmtpWebhookDto email) {
+	void smtpWebhook(@RequestBody SmtpWebhookDto email) {
 		smtpService.create(email);
 	}
 }

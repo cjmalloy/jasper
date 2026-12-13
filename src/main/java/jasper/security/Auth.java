@@ -1135,7 +1135,20 @@ public class Auth {
 	 * have its role (default ROLE_USER), and write access to every tag in its auth list?
 	 */
 	public boolean canRunFn(String tag) {
-		var template = isBlank(tag) ? "fn" : "fn/" + tag;
+		return canRunTemplate("fn", tag);
+	}
+
+	/**
+	 * Is the fixed webhook enabled by its _webhook/{tag} or webhook/{tag} Template, does the user have its role
+	 * (default ROLE_USER), and write access to every tag in its auth list? Checked like a function, ignoring
+	 * the webhook auth config.
+	 */
+	public boolean canRunWebhook(String tag) {
+		return canRunTemplate("webhook", tag);
+	}
+
+	private boolean canRunTemplate(String prefix, String tag) {
+		var template = isBlank(tag) ? prefix : prefix + "/" + tag;
 		var config = configs.getTemplate("_" + template, getOrigin())
 			.or(() -> configs.getTemplate(template, getOrigin()))
 			.orElseThrow(() -> new NotFoundException(template + getOrigin()))

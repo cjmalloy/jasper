@@ -25,7 +25,6 @@ import java.util.Map;
 
 import static jasper.repository.spec.RefSpec.hasTag;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -82,12 +81,11 @@ class SmtpControllerIT {
 
 	@Test
 	void testSmtp() throws Exception {
-		template("fn/smtp", Map.of());
+		template("webhook/smtp", Map.of());
 
-		mockMvc.perform(post("/api/v1/fn/smtp")
+		mockMvc.perform(post("/pub/api/v1/webhook/smtp")
 				.contentType(MediaType.APPLICATION_JSON)
-				.content(EMAIL)
-				.with(csrf().asHeader()))
+				.content(EMAIL))
 			.andExpect(status().isNoContent());
 
 		var refs = refRepository.findAll(hasTag("plugin/email"));
@@ -98,7 +96,7 @@ class SmtpControllerIT {
 
 	@Test
 	void testSmtpThreadsWithinOrigin() throws Exception {
-		template("_fn/smtp", Map.of());
+		template("_webhook/smtp", Map.of());
 		var other = new Ref();
 		other.setUrl("comment:other-origin");
 		other.setOrigin("@b");
@@ -107,10 +105,9 @@ class SmtpControllerIT {
 		other.setPublished(Instant.parse("2024-01-01T00:00:00Z"));
 		ingest.create("@b", other);
 
-		mockMvc.perform(post("/api/v1/fn/smtp")
+		mockMvc.perform(post("/pub/api/v1/webhook/smtp")
 				.contentType(MediaType.APPLICATION_JSON)
-				.content(EMAIL)
-				.with(csrf().asHeader()))
+				.content(EMAIL))
 			.andExpect(status().isNoContent());
 
 		var refs = refRepository.findAll(hasTag("plugin/email")).stream()
@@ -123,15 +120,14 @@ class SmtpControllerIT {
 	@Test
 	void testSmtpLocalOrigin() throws Exception {
 		var t = new Template();
-		t.setTag("fn/smtp");
+		t.setTag("webhook/smtp");
 		t.setOrigin("@a");
 		templateRepository.save(t);
 
-		mockMvc.perform(post("/api/v1/fn/smtp")
+		mockMvc.perform(post("/pub/api/v1/webhook/smtp")
 				.header("Local-Origin", "@a")
 				.contentType(MediaType.APPLICATION_JSON)
-				.content(EMAIL)
-				.with(csrf().asHeader()))
+				.content(EMAIL))
 			.andExpect(status().isNoContent());
 
 		var refs = refRepository.findAll(hasTag("plugin/email"));
@@ -141,12 +137,11 @@ class SmtpControllerIT {
 
 	@Test
 	void testSmtpRole() throws Exception {
-		template("fn/smtp", Map.of("role", "ROLE_ADMIN"));
+		template("webhook/smtp", Map.of("role", "ROLE_ADMIN"));
 
-		mockMvc.perform(post("/api/v1/fn/smtp")
+		mockMvc.perform(post("/pub/api/v1/webhook/smtp")
 				.contentType(MediaType.APPLICATION_JSON)
-				.content(EMAIL)
-				.with(csrf().asHeader()))
+				.content(EMAIL))
 			.andExpect(status().isForbidden());
 
 		assertThat(refRepository.findAll(hasTag("plugin/email"))).isEmpty();
@@ -154,36 +149,33 @@ class SmtpControllerIT {
 
 	@Test
 	void testSmtpAuth() throws Exception {
-		template("fn/smtp", Map.of("auth", List.of("+news")));
+		template("webhook/smtp", Map.of("auth", List.of("+news")));
 
-		mockMvc.perform(post("/api/v1/fn/smtp")
+		mockMvc.perform(post("/pub/api/v1/webhook/smtp")
 				.contentType(MediaType.APPLICATION_JSON)
-				.content(EMAIL)
-				.with(csrf().asHeader()))
+				.content(EMAIL))
 			.andExpect(status().isForbidden());
 	}
 
 	@Test
 	void testSmtpAuthMod() throws Exception {
-		template("fn/smtp", Map.of("auth", List.of("+news")));
+		template("webhook/smtp", Map.of("auth", List.of("+news")));
 		props.setAllowUserTagHeader(true);
 		props.setAllowUserRoleHeader(true);
 
-		mockMvc.perform(post("/api/v1/fn/smtp")
+		mockMvc.perform(post("/pub/api/v1/webhook/smtp")
 				.header("User-Tag", "+user/tester")
 				.header("User-Role", "ROLE_MOD")
 				.contentType(MediaType.APPLICATION_JSON)
-				.content(EMAIL)
-				.with(csrf().asHeader()))
+				.content(EMAIL))
 			.andExpect(status().isNoContent());
 	}
 
 	@Test
 	void testSmtpWithoutTemplate() throws Exception {
-		mockMvc.perform(post("/api/v1/fn/smtp")
+		mockMvc.perform(post("/pub/api/v1/webhook/smtp")
 				.contentType(MediaType.APPLICATION_JSON)
-				.content(EMAIL)
-				.with(csrf().asHeader()))
+				.content(EMAIL))
 			.andExpect(status().isNotFound());
 	}
 }

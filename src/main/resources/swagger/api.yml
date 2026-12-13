@@ -3237,12 +3237,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-  /api/v1/fn/smtp:
+  /pub/api/v1/webhook/smtp:
     post:
-      description: Ingest an email into the origin. Requires the fn/smtp Template.
+      description: Ingest an email into the origin. Requires the _webhook/smtp or webhook/smtp Template, and checks its role and auth tags like a function instead of the webhook auth config. No CSRF protection. Takes precedence over /pub/api/v1/webhook/{tag}.
       tags:
         - smtp
-      operationId: smtpFn
+      operationId: smtpWebhook
       requestBody:
         content:
           application/json:
