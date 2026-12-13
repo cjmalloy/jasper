@@ -11,7 +11,7 @@ import static simulations.jasper.LoadConfig.*;
 /**
  * Fill the load test origin with a generated knowledge base before measuring.
  *
- * Skipped when the origin already holds LT_SEED_REFS Refs, so it is safe to run before every simulation.
+ * Always ensure the scrape Template exists, but skip data when the origin already holds LT_SEED_REFS Refs.
  * Pushes in batches through the replication API, which runs the same ingest and metadata generation as normal writes.
  */
 public class SeedSimulation extends Simulation {
@@ -27,6 +27,12 @@ public class SeedSimulation extends Simulation {
 	static ChainBuilder seed(String origin, int total) {
 		return exec(session -> session.set("auth", authorization(Dataset.userName("ADMIN", 0), "ADMIN")))
 			.exec(Workload.startCsrf())
+			.exec(Workload.csrf())
+			.exec(http("Install Scrape Template")
+				.post("/api/v1/template")
+				.body(StringBody("{\"tag\":\"fn/scrape/web\",\"origin\":\"" + origin + "\"}"))
+				.check(status().in(201, 409)))
+			.exitHereIfFailed()
 			.exec(http("Count Seeded Refs")
 				.get("/api/v1/ref/count")
 				.queryParam("query", origin)
@@ -48,12 +54,6 @@ public class SeedSimulation extends Simulation {
 					.exec(http("Install Template")
 						.post("/api/v1/template")
 						.body(StringBody("{\"tag\":\"kb\",\"origin\":\"" + origin + "\",\"name\":\"Knowledge Base\"}"))
-						.check(status().in(201, 409)))
-					.exec(Workload.csrf())
-					.exec(http("Install Scrape Template")
-						.post("/api/v1/template")
-						// Enables /api/v1/fn/scrape/web
-						.body(StringBody("{\"tag\":\"fn/scrape/web\",\"origin\":\"" + origin + "\"}"))
 						.check(status().in(201, 409)))
 					.exec(http("Push Exts")
 						.post("/pub/api/v1/repl/ext")

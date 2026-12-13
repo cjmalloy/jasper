@@ -2,6 +2,7 @@ package jasper.component;
 
 import jasper.component.dto.Bundle;
 import jasper.domain.Ref;
+import jasper.errors.ModifiedException;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
 
@@ -12,6 +13,20 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 class IngestBundleTest {
+	@Test
+	void testConflictsOnlySuppressedForBackgroundScripts() {
+		var ingest = new IngestBundle();
+		ingest.ingestRef = mock(Ingest.class);
+		var ref = new Ref();
+		var bundle = new Bundle();
+		bundle.setRef(new Ref[]{ref});
+		var conflict = new ModifiedException("Ref");
+		doThrow(conflict).when(ingest.ingestRef).update("", ref, true);
+
+		assertThatThrownBy(() -> ingest.createOrUpdate(bundle, "", "tag:/webhook", true)).isSameAs(conflict);
+		ingest.createOrUpdate(bundle, "", "tag:/background");
+	}
+
 	@Test
 	void testWriteFailurePropagatesOnlyForHttpScripts() {
 		var ingest = new IngestBundle();

@@ -3243,6 +3243,12 @@ paths:
       tags:
         - smtp
       operationId: smtpWebhook
+      parameters:
+        - name: origin
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/origin'
       requestBody:
         content:
           application/json:

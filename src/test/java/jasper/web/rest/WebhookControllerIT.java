@@ -61,6 +61,30 @@ class WebhookControllerIT {
 	}
 
 	@Test
+	void testRoleAndTagAuthorization() throws Exception {
+		template("webhook/role", "", Map.of("role", "ROLE_ADMIN", "language", "shell", "script", ECHO));
+		template("webhook/tags", "", Map.of("auth", List.of("+news"), "language", "shell", "script", ECHO));
+		template("webhook/user", "", Map.of("role", "ROLE_USER", "language", "shell",
+			"script", "jq '{response: {body: .requestContext.role}}'"));
+
+		mockMvc.perform(post("/pub/api/v1/webhook/role")).andExpect(status().isForbidden());
+		mockMvc.perform(post("/pub/api/v1/webhook/tags")).andExpect(status().isForbidden());
+		mockMvc.perform(post("/pub/api/v1/webhook/user"))
+			.andExpect(status().isOk())
+			.andExpect(content().string("ROLE_USER"));
+	}
+
+	@Test
+	void testRoleDoesNotReplaceConfiguredSecret() throws Exception {
+		template("_webhook/test", "", Map.of("role", "ROLE_USER", "secret", "s3cret",
+			"language", "shell", "script", ECHO));
+		mockMvc.perform(post("/pub/api/v1/webhook/test").content("hi"))
+			.andExpect(status().isForbidden());
+		mockMvc.perform(post("/pub/api/v1/webhook/test").header("Authorization", "Bearer s3cret").content("hi"))
+			.andExpect(status().isAccepted());
+	}
+
+	@Test
 	void testTokenAuth() throws Exception {
 		template("_webhook/test", "", Map.of("secret", "s3cret", "headers", List.of("x-test"), "language", "shell", "script", ECHO));
 
@@ -158,7 +182,7 @@ class WebhookControllerIT {
 	}
 
 	@Test
-	void testNoWebAccess() throws Exception {
+	void testNonWebOriginStillRequiresScriptSelector() throws Exception {
 		template("webhook/test", "@z", Map.of("auth", "none", "language", "shell", "script", ECHO));
 
 		mockMvc.perform(post("/pub/api/v1/webhook/test?origin=@z").content("hi"))

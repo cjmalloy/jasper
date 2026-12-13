@@ -15,6 +15,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jasper.component.ConfigCache;
 import jasper.config.Config.SecurityConfig;
+import jasper.domain.proj.HasOrigin;
 import jasper.service.dto.TemplateDto;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,6 +41,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 
 import static jasper.security.Auth.LOCAL_ORIGIN_HEADER;
+import static jasper.security.Auth.WEBHOOK_ORIGIN;
 import static jasper.security.Auth.resolveOrigin;
 import static jasper.config.BulkheadConfiguration.updateBulkheadConfig;
 import static java.lang.String.format;
@@ -168,20 +170,35 @@ public class RateLimitConfig {
 	}
 
 	/**
-	 * Webhooks run in the origin query parameter. Parse the query string directly, since
-	 * getParameter would consume form bodies.
+	 * Select the webhook origin once for limits, authentication and execution. Reading
+	 * servlet parameters here would consume form bodies before signature verification.
 	 */
-	static String originHeader(HttpServletRequest request) {
+	static String requestOrigin(Props props, HttpServletRequest request) {
 		var path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
-		if (!WebConfigurer.isWebhook(path)) return request.getHeader(LOCAL_ORIGIN_HEADER);
+		var header = request.getHeader(LOCAL_ORIGIN_HEADER);
+		if (!WebConfigurer.isWebhook(path)) return resolveOrigin(props, header);
+		var origin = queryOrigin(request);
+		if (origin == null) origin = header;
+		if (origin == null || origin.isEmpty()) origin = props.getLocalOrigin();
+		if (origin.length() > HasOrigin.ORIGIN_LEN || !origin.matches(HasOrigin.REGEX)
+			|| !HasOrigin.isSubOrigin(props.getLocalOrigin(), origin)) {
+			throw new IllegalArgumentException("Invalid webhook origin");
+		}
+		request.setAttribute(WEBHOOK_ORIGIN, origin);
+		return origin;
+	}
+
+	private static String queryOrigin(HttpServletRequest request) {
 		if (request.getQueryString() == null) return null;
+		String origin = null;
 		for (var param : request.getQueryString().split("&")) {
 			var kv = param.split("=", 2);
 			if (URLDecoder.decode(kv[0], UTF_8).equals("origin")) {
-				return kv.length > 1 ? URLDecoder.decode(kv[1], UTF_8) : "";
+				if (origin != null) throw new IllegalArgumentException("Duplicate webhook origin");
+				origin = kv.length > 1 ? URLDecoder.decode(kv[1], UTF_8) : "";
 			}
 		}
-		return null;
+		return origin;
 	}
 
 	/** Runs before Spring Security, so rejected requests skip JWT validation and the security filters. */
@@ -192,14 +209,13 @@ public class RateLimitConfig {
 			public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain) throws IOException, ServletException {
 				HttpServletRequest httpRequest = (HttpServletRequest) request;
 				HttpServletResponse httpResponse = (HttpServletResponse) response;
-				String header;
+				String origin;
 				try {
-					header = originHeader(httpRequest);
+					origin = requestOrigin(props, httpRequest);
 				} catch (IllegalArgumentException e) {
-					httpResponse.sendError(400, "Invalid request encoding");
+					httpResponse.sendError(400, "Invalid request encoding or origin");
 					return;
 				}
-				var origin = resolveOrigin(props, header);
 				try {
 					// Creating an origin rate limiter loads its config from the database
 					if (!getOriginRateLimiter(origin).acquirePermission()) {

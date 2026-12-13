@@ -136,6 +136,23 @@ class SmtpControllerIT {
 	}
 
 	@Test
+	void testProxyAdminInQueryOriginWithoutCsrf() throws Exception {
+		var t = new Template();
+		t.setTag("_webhook/smtp");
+		t.setOrigin("@internal");
+		t.setConfig(objectMapper.createObjectNode().put("role", "ROLE_ADMIN"));
+		templateRepository.save(t);
+		props.setAllowUserRoleHeader(true);
+
+		mockMvc.perform(post("/pub/api/v1/webhook/smtp?origin=@internal")
+				.header("User-Role", "ROLE_ADMIN")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(EMAIL))
+			.andExpect(status().isNoContent());
+		assertThat(refRepository.findAll(hasTag("plugin/email"))).extracting(Ref::getOrigin).containsExactly("@internal");
+	}
+
+	@Test
 	void testSmtpRole() throws Exception {
 		template("webhook/smtp", Map.of("role", "ROLE_ADMIN"));
 

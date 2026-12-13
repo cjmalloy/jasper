@@ -64,13 +64,17 @@ public class FnService {
 		if (!auth.canRunFn(tag)) throw new AccessDeniedException("Function " + tag);
 		var script = config(objectMapper, template, Script.class);
 		if (isBlank(script.getScript())) throw new NotFoundException("Function " + tag);
-		var user = auth.getUserTag();
-		var context = new RequestContext(auth.getOrigin(), user == null ? null : user.toString(), role());
+		var context = requestContext(auth);
 		return scriptExecutorFactory.call(template.getTag(), auth.getOrigin(), () -> scriptRunner.runLambda(auth.getOrigin(), template.getTag(), script, request.with(fn.getHeaders(), context)))
 			.getResponse();
 	}
 
-	private String role() {
+	static RequestContext requestContext(Auth auth) {
+		var user = auth.getUserTag();
+		return new RequestContext(auth.getOrigin(), user == null ? null : user.toString(), role(auth));
+	}
+
+	private static String role(Auth auth) {
 		for (var role : List.of(ADMIN, MOD, EDITOR, USER, VIEWER)) {
 			if (auth.hasRole(role)) return role;
 		}

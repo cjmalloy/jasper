@@ -2,6 +2,7 @@ package jasper.plugin.config;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
+import com.fasterxml.jackson.databind.JsonNode;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.Setter;
@@ -19,10 +20,10 @@ import java.util.List;
 @JsonInclude(Include.NON_NULL)
 public class Webhook implements Serializable {
 	/**
-	 * Request authentication: none, token or hmac.
+	 * Function-style write tags, or the external authentication mode (none, token or hmac).
 	 */
-	@Builder.Default
-	private String auth = "token";
+	private JsonNode auth;
+	private String role;
 	private String secret;
 	/**
 	 * Header holding the token or signature.

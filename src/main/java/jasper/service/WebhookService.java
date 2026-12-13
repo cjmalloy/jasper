@@ -14,6 +14,7 @@ import jasper.errors.ScriptException;
 import jasper.errors.UntrustedScriptException;
 import jasper.plugin.config.Script;
 import jasper.plugin.config.Webhook;
+import jasper.security.Auth;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,6 +43,9 @@ public class WebhookService {
 	ConfigCache configs;
 
 	@Autowired
+	Auth auth;
+
+	@Autowired
 	ScriptExecutorFactory scriptExecutorFactory;
 
 	@Autowired
@@ -55,8 +59,8 @@ public class WebhookService {
 	 */
 	@Bulkhead(name = "script")
 	@Timed(value = "jasper.service", extraTags = {"service", "webhook"}, histogram = true)
-	public LambdaResponse run(String origin, String tag, LambdaRequest request, byte[] body) throws UntrustedScriptException, ScriptException {
-		if (!configs.root().web(origin)) throw new AccessDeniedException("Webhook " + tag + origin);
+	public LambdaResponse run(String tag, LambdaRequest request, byte[] body) throws UntrustedScriptException, ScriptException {
+		var origin = auth.getOrigin();
 		var template = template(configs, "webhook", tag, origin)
 			.orElseThrow(() -> new NotFoundException("Webhook " + tag + origin));
 		if (!configs.root().script(template.getTag(), origin)) throw new AccessDeniedException("Webhook " + tag + origin);
@@ -65,19 +69,26 @@ public class WebhookService {
 			logger.error("{} Webhook {} secret is in a public Template", origin, tag);
 			throw new AccessDeniedException("Webhook " + tag + origin);
 		}
-		if (!authenticate(webhook, request, body)) {
+		var mode = webhook.getAuth();
+		boolean useRole = isNotBlank(webhook.getRole()) || (mode != null && mode.isArray());
+		if (useRole && !auth.canRunTemplateConfig(template.getConfig())) throw new AccessDeniedException("Webhook " + tag + origin);
+		if (!authenticate(webhook, request, body, useRole)) {
 			logger.warn("{} Webhook {} authentication failed", origin, tag);
 			throw new AccessDeniedException("Webhook " + tag + origin);
 		}
 		var script = config(objectMapper, template, Script.class);
 		if (isBlank(script.getScript())) throw new NotFoundException("Webhook " + tag + origin);
-		return scriptExecutorFactory.call(template.getTag(), origin, () -> scriptRunner.runLambda(origin, template.getTag(), script, request.with(webhook.getHeaders(), new RequestContext(origin, null, null))))
+		var context = useRole ? FnService.requestContext(auth) : new RequestContext(origin, null, null);
+		return scriptExecutorFactory.call(template.getTag(), origin, () -> scriptRunner.runLambda(origin, template.getTag(), script, request.with(webhook.getHeaders(), context)))
 			.getResponse();
 	}
 
-	static boolean authenticate(Webhook webhook, LambdaRequest request, byte[] body) {
-		var auth = isBlank(webhook.getAuth()) ? "token" : webhook.getAuth();
-		if (auth.equals("none")) return true;
+	private static boolean authenticate(Webhook webhook, LambdaRequest request, byte[] body, boolean roleAuthorized) {
+		var mode = webhook.getAuth();
+		if (mode != null && !mode.isTextual() && !mode.isArray()) return false;
+		if (roleAuthorized && (mode == null || mode.isArray()) && webhook.getSecret() == null) return true;
+		var auth = mode == null || isBlank(mode.asText()) ? "token" : mode.asText();
+		if (auth.equals("none")) return isBlank(webhook.getSecret());
 		if (isBlank(webhook.getSecret())) return false;
 		var prefix = webhook.getPrefix() != null ? webhook.getPrefix() : auth.equals("token") ? "Bearer " : "";
 		var header = request.header(isNotBlank(webhook.getHeader()) ? webhook.getHeader() : auth.equals("token") ? "Authorization" : "X-Signature");

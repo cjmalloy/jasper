@@ -1154,17 +1154,19 @@ const timePlugin = {
 Templates can also expose scripts over HTTP, using the
 [AWS Lambda proxy format](https://docs.aws.amazon.com/apigateway/latest/developerguide/set-up-lambda-proxy-integrations.html)
 for requests and responses. Both accept any HTTP method, and are enabled with the `fn` and `webhook` profiles.
+Use functions for browser requests (CSRF protection on writes) and webhooks for service-to-service requests
+without CSRF tokens. Do not forward browser session credentials as trusted webhook identities.
 
 | Endpoint                    | Template                            | Auth             |
 |-----------------------------|-------------------------------------|------------------|
 | `/api/v1/fn/{tag}`          | `_fn/{tag}` or `fn/{tag}`           | User with `role` |
-| `/pub/api/v1/webhook/{tag}` | `_webhook/{tag}` or `webhook/{tag}` | Shared `secret`  |
+| `/pub/api/v1/webhook/{tag}` | `_webhook/{tag}` or `webhook/{tag}` | Role or external auth |
 
 Without a `{tag}`, the bare `_fn`/`fn` or `_webhook`/`webhook` Template runs.
 
 The script receives the request on stdin (`httpMethod`, `path`, `queryStringParameters`, `headers`, `body`,
 `isBase64Encoded`, `requestContext`). Only headers listed in the Template `headers` config are passed.
-`requestContext` has the `origin`, and for functions also the `user` and `role`.
+`requestContext` has the `origin`, and for functions and role-authorized webhooks also the `user` and `role`.
 The script writes a normal bundle, plus an optional Lambda `response`:
 
 ```json
@@ -1190,14 +1192,21 @@ write access to. Fixed endpoints such as `/api/v1/fn/scrape/web`, `/api/v1/fn/sc
 take precedence and cannot be overridden. They, and the deprecated scrape/oEmbed aliases, return 404 unless their
 Template (e.g. `fn/scrape/web`) exists, and check its `role` and `auth`.
 
-Webhooks are only served for origins with web access, and use the `origin` query parameter. Webhook Template config:
-* `auth`: `token` (default), `hmac` or `none`
-* `secret`: required unless `auth` is `none`; a public `webhook/` Template with a secret is denied
+Webhooks accept the server's local origin and its descendants, independently of `webOrigins`. The `origin`
+query parameter takes precedence over `Local-Origin`. An empty query origin or no selection uses the local
+origin, not a worker's default. Rate limits, authentication and writes use the same origin.
+
+For internal services, set `role` or an `auth` array of required write tags just as for functions, for example
+`{"role":"ROLE_ADMIN","auth":["+news"]}`. Only trust identity headers from a proxy that authenticates the
+caller and strips untrusted headers. Scripted webhooks also support external authentication:
+* `auth`: `token` (default without role/tag authorization), `hmac` or `none`
+* `secret`: required for `token` and `hmac`; a public `webhook/` Template with a secret is denied.
+  When a role or tag list and a secret are both configured, both checks must pass.
 * `header`: defaults to `Authorization` for `token` and `X-Signature` for `hmac`
 * `prefix`: defaults to `Bearer ` for `token` and none for `hmac`
 * `algorithm` (default `HmacSHA256`) and `encoding` (`hex` or `base64`) of the HMAC of the raw body
 
-The fixed `/pub/api/v1/webhook/smtp` endpoint ingests emails into the user's local origin. It is a webhook so
+The fixed `POST /pub/api/v1/webhook/smtp` endpoint ingests emails into the selected origin. It is a webhook so
 internal services such as jasper-smtp can post without CSRF tokens, and does not need the `webhook` profile.
 Like a fixed function, it returns 404 unless the `webhook/smtp` Template exists, and checks its `role` (e.g.
 `ROLE_ADMIN`) and `auth` tags instead of the webhook auth config.

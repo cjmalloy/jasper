@@ -49,6 +49,7 @@ public class IngestBundle {
 				try {
 					ingestRef.update(origin, ref, true);
 				} catch (ModifiedException e) {
+					if (failFast) throw e;
 					logger.warn("Duplicate ingesting Ref {}", ref.getUrl());
 				} catch (NotFoundException e) {
 					ingestRef.create(origin, ref);
@@ -65,6 +66,7 @@ public class IngestBundle {
 				try {
 					ingestExt.update(ext);
 				} catch (ModifiedException e) {
+					if (failFast) throw e;
 					logger.error("Duplicate ingesting Ext {}", ext.getTag());
 				} catch (NotFoundException e) {
 					ingestExt.create(ext);
@@ -81,6 +83,7 @@ public class IngestBundle {
 				try {
 					ingestUser.update(user);
 				} catch (ModifiedException e) {
+					if (failFast) throw e;
 					logger.error("Duplicate ingesting User {}", user.getTag());
 				} catch (NotFoundException e) {
 					ingestUser.create(user);
@@ -97,6 +100,7 @@ public class IngestBundle {
 				try {
 					ingestPlugin.update(plugin);
 				} catch (ModifiedException e) {
+					if (failFast) throw e;
 					logger.error("Duplicate ingesting Plugin {}", plugin.getTag());
 				} catch (NotFoundException e) {
 					ingestPlugin.create(plugin);
@@ -113,6 +117,7 @@ public class IngestBundle {
 				try {
 					ingestTemplate.update(template);
 				} catch (ModifiedException e) {
+					if (failFast) throw e;
 					logger.error("Duplicate ingesting Template {}", template.getTag());
 				} catch (NotFoundException e) {
 					ingestTemplate.create(template);

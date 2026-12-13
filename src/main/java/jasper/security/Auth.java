@@ -1,6 +1,8 @@
 package jasper.security;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.annotation.PostConstruct;
+import jakarta.servlet.http.HttpServletRequest;
 import jasper.component.ConfigCache;
 import jasper.component.ProfileManager;
 import jasper.config.Config.SecurityConfig;
@@ -158,6 +160,7 @@ public class Auth {
 	public static final String USER_TAG_HEADER = "User-Tag";
 	public static final String USER_ROLE_HEADER = "User-Role";
 	public static final String LOCAL_ORIGIN_HEADER = "Local-Origin";
+	public static final String WEBHOOK_ORIGIN = Auth.class.getName() + ".webhookOrigin";
 	public static final String WRITE_ACCESS_HEADER = "Write-Access";
 	public static final String READ_ACCESS_HEADER = "Read-Access";
 	public static final String TAG_WRITE_ACCESS_HEADER = "Tag-Write-Access";
@@ -1018,10 +1021,15 @@ public class Auth {
 	public String getOrigin() {
 		if (origin == null) {
 			origin = RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attribs
-				? resolveOrigin(props, attribs.getRequest().getHeader(LOCAL_ORIGIN_HEADER))
+				? requestOrigin(props, attribs.getRequest())
 				: props.getOrigin();
 		}
 		return origin;
+	}
+
+	public static String requestOrigin(Props props, HttpServletRequest request) {
+		if (request.getAttribute(WEBHOOK_ORIGIN) instanceof String origin) return origin;
+		return resolveOrigin(props, request.getHeader(LOCAL_ORIGIN_HEADER));
 	}
 
 	/**
@@ -1139,9 +1147,7 @@ public class Auth {
 	}
 
 	/**
-	 * Is the fixed webhook enabled by its _webhook/{tag} or webhook/{tag} Template, does the user have its role
-	 * (default ROLE_USER), and write access to every tag in its auth list? Checked like a function, ignoring
-	 * the webhook auth config.
+	 * Fixed webhooks require the same role and write access as functions.
 	 */
 	public boolean canRunWebhook(String tag) {
 		return canRunTemplate("webhook", tag);
@@ -1153,6 +1159,11 @@ public class Auth {
 			.or(() -> configs.getTemplate(template, getOrigin()))
 			.orElseThrow(() -> new NotFoundException(template + getOrigin()))
 			.getConfig();
+		if (config != null && config.hasNonNull("auth") && !config.get("auth").isArray()) return false;
+		return canRunTemplateConfig(config);
+	}
+
+	public boolean canRunTemplateConfig(ObjectNode config) {
 		if (config == null) return hasRole(USER);
 		var role = config.path("role").asText();
 		if (!hasRole(isBlank(role) ? USER : role)) return false;

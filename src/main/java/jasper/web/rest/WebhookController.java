@@ -35,8 +35,7 @@ import static org.springframework.web.bind.annotation.RequestMethod.POST;
 import static org.springframework.web.bind.annotation.RequestMethod.PUT;
 
 /**
- * Webhooks run the script in the webhook/{tag} Template. They have no CSRF protection or user,
- * so the Template authenticates the request.
+ * Webhooks have no CSRF protection. The Template selects role/tag checks or external authentication.
  */
 @Profile("webhook")
 @ClearIdle
@@ -65,6 +64,6 @@ public class WebhookController {
 		@RequestParam(defaultValue = "") @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin,
 		HttpServletRequest request
 	) throws UntrustedScriptException, ScriptException {
-		return LambdaHttp.response(webhookService.run(origin, removeStart(tag, "/"), LambdaHttp.request(request, body), body));
+		return LambdaHttp.response(webhookService.run(removeStart(tag, "/"), LambdaHttp.request(request, body), body));
 	}
 }

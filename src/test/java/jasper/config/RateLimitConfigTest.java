@@ -31,10 +31,27 @@ class RateLimitConfigTest {
 		request.setContextPath("/app");
 		request.addHeader("Local-Origin", "@other");
 		request.setQueryString("x=1&%6Frigin=%40target");
-		assertThat(RateLimitConfig.originHeader(request)).isEqualTo("@target");
+		assertThat(RateLimitConfig.requestOrigin(new Props(), request)).isEqualTo("@target");
 
 		request.setRequestURI("/app/pub/api/v1/webhook-extra");
-		assertThat(RateLimitConfig.originHeader(request)).isEqualTo("@other");
+		assertThat(RateLimitConfig.requestOrigin(new Props(), request)).isEqualTo("@other");
+	}
+
+	@Test
+	void testWebhookUsesLocalSubtreeNotWorkerDefault() {
+		var props = new Props();
+		props.setWorker("worker0");
+		props.setWorkload(new String[]{"@worker"});
+		var request = new MockHttpServletRequest("POST", "/pub/api/v1/webhook/smtp");
+		assertThat(RateLimitConfig.requestOrigin(props, request)).isEmpty();
+		request.setQueryString("origin=");
+		assertThat(RateLimitConfig.requestOrigin(props, request)).isEmpty();
+		props.setLocalOrigin("@host");
+		assertThat(RateLimitConfig.requestOrigin(props, request)).isEqualTo("@host");
+		request.setQueryString("origin=@host.child");
+		assertThat(RateLimitConfig.requestOrigin(props, request)).isEqualTo("@host.child");
+		request.setQueryString("origin=@hostile");
+		assertThatThrownBy(() -> RateLimitConfig.requestOrigin(props, request)).isInstanceOf(IllegalArgumentException.class);
 	}
 
 	RateLimitConfig rateLimitConfig(ConfigCache configs) {
