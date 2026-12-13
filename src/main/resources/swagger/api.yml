@@ -1022,6 +1022,12 @@ paths:
           description: Tag of the function Template without the fn/ prefix, may contain slashes.
           schema:
             $ref: '#/components/schemas/tag'
+        - name: origin
+          in: query
+          required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
+          schema:
+            $ref: '#/components/schemas/origin'
       responses:
         '200':
           description: Script response
@@ -1034,8 +1040,6 @@ paths:
           description: No Content
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Not Found
         '500':
           description: Script error
           content:
@@ -1054,6 +1058,12 @@ paths:
           description: Tag of the function Template without the fn/ prefix, may contain slashes.
           schema:
             $ref: '#/components/schemas/tag'
+        - name: origin
+          in: query
+          required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
+          schema:
+            $ref: '#/components/schemas/origin'
       requestBody:
         required: false
         content:
@@ -1073,8 +1083,6 @@ paths:
           description: No Content
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Not Found
         '500':
           description: Script error
           content:
@@ -1093,6 +1101,12 @@ paths:
           description: Tag of the function Template without the fn/ prefix, may contain slashes.
           schema:
             $ref: '#/components/schemas/tag'
+        - name: origin
+          in: query
+          required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
+          schema:
+            $ref: '#/components/schemas/origin'
       requestBody:
         required: false
         content:
@@ -1112,8 +1126,6 @@ paths:
           description: No Content
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Not Found
         '500':
           description: Script error
           content:
@@ -1132,6 +1144,12 @@ paths:
           description: Tag of the function Template without the fn/ prefix, may contain slashes.
           schema:
             $ref: '#/components/schemas/tag'
+        - name: origin
+          in: query
+          required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
+          schema:
+            $ref: '#/components/schemas/origin'
       requestBody:
         required: false
         content:
@@ -1151,8 +1169,6 @@ paths:
           description: No Content
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Not Found
         '500':
           description: Script error
           content:
@@ -1171,6 +1187,12 @@ paths:
           description: Tag of the function Template without the fn/ prefix, may contain slashes.
           schema:
             $ref: '#/components/schemas/tag'
+        - name: origin
+          in: query
+          required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
+          schema:
+            $ref: '#/components/schemas/origin'
       responses:
         '200':
           description: Script response
@@ -1183,8 +1205,6 @@ paths:
           description: No Content
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Not Found
         '500':
           description: Script error
           content:
@@ -3239,16 +3259,10 @@ paths:
           $ref: '#/components/responses/NotFound'
   /pub/api/v1/webhook/smtp:
     post:
-      description: Ingest an email into the origin. Requires the _webhook/smtp or webhook/smtp Template, and checks its role and auth tags like a function instead of the webhook auth config. No CSRF protection. Takes precedence over /pub/api/v1/webhook/{tag}.
+      description: Ingest an email into the Local-Origin of the request. Requires the _webhook/smtp or webhook/smtp Template, and checks its role and auth tags like a function instead of the webhook auth config. No CSRF protection. Takes precedence over /pub/api/v1/webhook/{tag}.
       tags:
         - smtp
       operationId: smtpWebhook
-      parameters:
-        - name: origin
-          in: query
-          required: false
-          schema:
-            $ref: '#/components/schemas/origin'
       requestBody:
         content:
           application/json:
@@ -3264,8 +3278,6 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
-        '404':
-          $ref: '#/components/responses/NotFound'
   /pub/api/v1/webhook/{tag}:
     get:
       tags:
@@ -3282,6 +3294,7 @@ paths:
         - name: origin
           in: query
           required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
           schema:
             $ref: '#/components/schemas/origin'
       responses:
@@ -3296,8 +3309,6 @@ paths:
           description: No Content
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Not Found
         '500':
           description: Script error
           content:
@@ -3319,6 +3330,7 @@ paths:
         - name: origin
           in: query
           required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
           schema:
             $ref: '#/components/schemas/origin'
       requestBody:
@@ -3340,8 +3352,6 @@ paths:
           description: No Content
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Not Found
         '500':
           description: Script error
           content:
@@ -3363,6 +3373,7 @@ paths:
         - name: origin
           in: query
           required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
           schema:
             $ref: '#/components/schemas/origin'
       requestBody:
@@ -3384,8 +3395,6 @@ paths:
           description: No Content
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Not Found
         '500':
           description: Script error
           content:
@@ -3407,6 +3416,7 @@ paths:
         - name: origin
           in: query
           required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
           schema:
             $ref: '#/components/schemas/origin'
       requestBody:
@@ -3428,8 +3438,6 @@ paths:
           description: No Content
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Not Found
         '500':
           description: Script error
           content:
@@ -3451,6 +3459,7 @@ paths:
         - name: origin
           in: query
           required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
           schema:
             $ref: '#/components/schemas/origin'
       responses:
@@ -3465,8 +3474,6 @@ paths:
           description: No Content
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Not Found
         '500':
           description: Script error
           content:

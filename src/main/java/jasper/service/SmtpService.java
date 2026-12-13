@@ -50,7 +50,7 @@ public class SmtpService {
 	@Autowired
 	Auth auth;
 
-	@PreAuthorize("@auth.canRunWebhook('smtp')")
+	@PreAuthorize("@auth.canRunFixedWebhook('smtp')")
 	@Timed(value = "jasper.service", extraTags = {"service", "smtp"}, histogram = true)
 	public void create(SmtpWebhookDto email) {
 		refService.create(toRef(email, auth.getOrigin()));

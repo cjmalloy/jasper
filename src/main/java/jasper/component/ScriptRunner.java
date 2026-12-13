@@ -1,7 +1,6 @@
 package jasper.component;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.annotation.Timed;
 import jasper.component.dto.Bundle;
@@ -83,6 +82,10 @@ public class ScriptRunner {
 	public void runScripts(Ref ref, String scriptTag) throws UntrustedScriptException {
 		var config = configs.getPluginConfig(scriptTag, ref.getOrigin(), Script.class)
 			.orElse(null);
+		runScripts(ref, scriptTag, config);
+	}
+
+	void runScripts(Ref ref, String scriptTag, Script config) throws UntrustedScriptException {
 		if (config == null || isBlank(config.getScript())) {
 			scriptDefaults.runScript(ref, scriptTag);
 			return;
@@ -112,7 +115,7 @@ public class ScriptRunner {
 		if (isBlank(output)) return;
 		Bundle bundle;
 		try {
-			bundle = writeBundle(output, config);
+			bundle = writeBundle(output, config, Bundle.class);
 		} catch (Exception e) {
 			logger.error("{} Error parsing script {} return value", ref.getOrigin(), scriptTag, e);
 			tagger.attachError(ref.getUrl(), ref.getOrigin(), "Error parsing script " + scriptTag + " output", output);
@@ -148,7 +151,7 @@ public class ScriptRunner {
 		if (isBlank(output)) return new LambdaBundle();
 		LambdaBundle bundle;
 		try {
-			bundle = writeBundle(output, config);
+			bundle = writeBundle(output, config, LambdaBundle.class);
 		} catch (Exception e) {
 			logger.error("{} Error parsing script {} return value", origin, tag, e);
 			tagger.attachError(url, origin, "Error parsing script " + tag + " output", output);
@@ -167,10 +170,10 @@ public class ScriptRunner {
 		};
 	}
 
-	<T extends Bundle> T writeBundle(String output, Script config) throws JsonProcessingException, ScriptException {
+	<T extends Bundle> T writeBundle(String output, Script config, Class<T> type) throws JsonProcessingException, ScriptException {
 		return switch (config.getFormat().toLowerCase()) {
-			case "json" -> objectMapper.readValue(output, new TypeReference<T>() {});
-			case "yaml" -> yamlMapper.readValue(output, new TypeReference<T>() {});
+			case "json" -> objectMapper.readValue(output, type);
+			case "yaml" -> yamlMapper.readValue(output, type);
 			default -> throw new ScriptException("Script format not supported: " + config.getFormat(), null);
 		};
 	}

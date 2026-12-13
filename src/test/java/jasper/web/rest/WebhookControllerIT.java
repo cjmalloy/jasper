@@ -31,7 +31,7 @@ class WebhookControllerIT {
 
 	// language=Bash
 	static final String ECHO = """
-		jq '{response: {statusCode: 202, body: ((.headers | keys | join(",")) + " " + .body + " " + .requestContext.origin)}}'
+		jq '{response: {statusCode: 202, body: ((.headers["x-test"] // "") + " " + .body)}}'
 		""";
 
 	@Autowired
@@ -64,14 +64,14 @@ class WebhookControllerIT {
 	void testRoleAndTagAuthorization() throws Exception {
 		template("webhook/role", "", Map.of("role", "ROLE_ADMIN", "language", "shell", "script", ECHO));
 		template("webhook/tags", "", Map.of("auth", List.of("+news"), "language", "shell", "script", ECHO));
-		template("webhook/user", "", Map.of("role", "ROLE_USER", "language", "shell",
-			"script", "jq '{response: {body: .requestContext.role}}'"));
+		template("webhook/user", "", Map.of("role", "ROLE_USER", "mode", "none", "language", "shell",
+			"script", "echo '{\"response\": {\"body\": \"ok\"}}'"));
 
 		mockMvc.perform(post("/pub/api/v1/webhook/role")).andExpect(status().isForbidden());
 		mockMvc.perform(post("/pub/api/v1/webhook/tags")).andExpect(status().isForbidden());
 		mockMvc.perform(post("/pub/api/v1/webhook/user"))
 			.andExpect(status().isOk())
-			.andExpect(content().string("ROLE_USER"));
+			.andExpect(content().string("ok"));
 	}
 
 	@Test
@@ -86,7 +86,7 @@ class WebhookControllerIT {
 
 	@Test
 	void testTokenAuth() throws Exception {
-		template("_webhook/test", "", Map.of("secret", "s3cret", "headers", List.of("x-test"), "language", "shell", "script", ECHO));
+		template("_webhook/test", "", Map.of("secret", "s3cret", "language", "shell", "script", ECHO));
 
 		mockMvc.perform(post("/pub/api/v1/webhook/test").content("hi"))
 			.andExpect(status().isForbidden());
@@ -99,7 +99,7 @@ class WebhookControllerIT {
 				.header("X-Test", "1")
 				.content("hi"))
 			.andExpect(status().isAccepted())
-			.andExpect(content().string("x-test hi "));
+			.andExpect(content().string("1 hi"));
 	}
 
 	@Test
@@ -113,7 +113,7 @@ class WebhookControllerIT {
 	@Test
 	void testHmacAuth() throws Exception {
 		template("_webhook/test", "", Map.of(
-			"auth", "hmac",
+			"mode", "hmac",
 			"secret", "s3cret",
 			"header", "X-Hub-Signature-256",
 			"prefix", "sha256=",
@@ -134,7 +134,7 @@ class WebhookControllerIT {
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(body))
 			.andExpect(status().isAccepted())
-			.andExpect(content().string(" " + body + " "));
+			.andExpect(content().string(" " + body));
 	}
 
 	@Test
@@ -143,10 +143,10 @@ class WebhookControllerIT {
 		var script = """
 			echo '{"ref": [{"url": "comment:webhook-test", "title": "From webhook"}]}'
 			""";
-		template("webhook/test", "", Map.of("auth", "none", "language", "shell", "script", script));
+		template("webhook/test", "", Map.of("mode", "none", "language", "shell", "script", script));
 
 		mockMvc.perform(post("/pub/api/v1/webhook/test?origin=@a").content("hi"))
-			.andExpect(status().isNotFound());
+			.andExpect(status().isForbidden());
 		mockMvc.perform(post("/pub/api/v1/webhook/test").content("hi"))
 			.andExpect(status().isNoContent());
 
@@ -165,7 +165,7 @@ class WebhookControllerIT {
 
 	@Test
 	void testOutsideScriptSelectors() throws Exception {
-		template("webhook/test", "@a", Map.of("auth", "none", "language", "shell", "script", ECHO));
+		template("webhook/test", "@a", Map.of("mode", "none", "language", "shell", "script", ECHO));
 
 		mockMvc.perform(post("/pub/api/v1/webhook/test?origin=@a").content("hi"))
 			.andExpect(status().isForbidden());
@@ -183,7 +183,7 @@ class WebhookControllerIT {
 
 	@Test
 	void testNonWebOriginStillRequiresScriptSelector() throws Exception {
-		template("webhook/test", "@z", Map.of("auth", "none", "language", "shell", "script", ECHO));
+		template("webhook/test", "@z", Map.of("mode", "none", "language", "shell", "script", ECHO));
 
 		mockMvc.perform(post("/pub/api/v1/webhook/test?origin=@z").content("hi"))
 			.andExpect(status().isForbidden());
@@ -191,9 +191,9 @@ class WebhookControllerIT {
 
 	@Test
 	void testNoScript() throws Exception {
-		template("_webhook/test", "", Map.of("auth", "none"));
+		template("_webhook/test", "", Map.of("mode", "none"));
 
 		mockMvc.perform(post("/pub/api/v1/webhook/test").content("hi"))
-			.andExpect(status().isNotFound());
+			.andExpect(status().isForbidden());
 	}
 }

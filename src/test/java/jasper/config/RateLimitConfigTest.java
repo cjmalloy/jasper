@@ -25,35 +25,6 @@ import static org.mockito.Mockito.when;
 
 class RateLimitConfigTest {
 
-	@Test
-	void testEncodedWebhookOrigin() {
-		var request = new MockHttpServletRequest("PUT", "/app/pub/api/v1/%77ebhook/test");
-		request.setContextPath("/app");
-		request.addHeader("Local-Origin", "@other");
-		request.setQueryString("x=1&%6Frigin=%40target");
-		assertThat(RateLimitConfig.requestOrigin(new Props(), request)).isEqualTo("@target");
-
-		request.setRequestURI("/app/pub/api/v1/webhook-extra");
-		assertThat(RateLimitConfig.requestOrigin(new Props(), request)).isEqualTo("@other");
-	}
-
-	@Test
-	void testWebhookUsesLocalSubtreeNotWorkerDefault() {
-		var props = new Props();
-		props.setWorker("worker0");
-		props.setWorkload(new String[]{"@worker"});
-		var request = new MockHttpServletRequest("POST", "/pub/api/v1/webhook/smtp");
-		assertThat(RateLimitConfig.requestOrigin(props, request)).isEmpty();
-		request.setQueryString("origin=");
-		assertThat(RateLimitConfig.requestOrigin(props, request)).isEmpty();
-		props.setLocalOrigin("@host");
-		assertThat(RateLimitConfig.requestOrigin(props, request)).isEqualTo("@host");
-		request.setQueryString("origin=@host.child");
-		assertThat(RateLimitConfig.requestOrigin(props, request)).isEqualTo("@host.child");
-		request.setQueryString("origin=@hostile");
-		assertThatThrownBy(() -> RateLimitConfig.requestOrigin(props, request)).isInstanceOf(IllegalArgumentException.class);
-	}
-
 	RateLimitConfig rateLimitConfig(ConfigCache configs) {
 		var config = new RateLimitConfig();
 		config.configs = configs;

@@ -19,6 +19,8 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 
+import static org.apache.commons.lang3.StringUtils.isBlank;
+
 @Profile("webhook")
 @Service
 public class WebhookService {
@@ -34,11 +36,12 @@ public class WebhookService {
 	ScriptRunner scriptRunner;
 
 	@Bulkhead(name = "script")
-	@PreAuthorize("@auth.canRunWebhook(#webhook, request, body)")
+	@PreAuthorize("@auth.canRunWebhook(#webhook, #request, #body)")
 	@Timed(value = "jasper.service", extraTags = {"service", "webhook"}, histogram = true)
 	public LambdaResponse run(Template webhook, LambdaRequest request, byte[] body) throws UntrustedScriptException, ScriptException {
 		if (!configs.root().script(webhook.getTag(), webhook.getOrigin())) throw new AccessDeniedException("Webhook " + webhook.getTag() + webhook.getOrigin());
 		var script = configs.templateConfig(webhook, Webhook.class);
+		if (isBlank(script.getScript())) throw new AccessDeniedException("Webhook " + webhook.getTag() + webhook.getOrigin() + " has no script");
 		return scriptExecutorFactory.call(webhook.getTag(), webhook.getOrigin(), () -> scriptRunner.runLambda(webhook.getOrigin(), webhook.getTag(), script, request))
 			.getResponse();
 	}

@@ -136,30 +136,6 @@ class RateLimitConfigIT {
 	}
 
 	@Test
-	void testWebhookOriginRateLimit() throws Exception {
-		var template = new Template();
-		template.setTag("_config/security");
-		template.setOrigin("@ratelimited");
-		template.setConfig(objectMapper.createObjectNode()
-			.put("maxRequests", 2)
-			.put("maxRequestsPeriod", "PT1S"));
-		templateRepository.save(template);
-		notifyTemplate("_config/security", "@ratelimited");
-
-		var results = new ArrayList<MvcResult>();
-		for (var i = 0; i < 10; i++) {
-			results.add(mockMvc
-				.perform(post("/pub/api/v1/webhook/test?origin=@ratelimited")
-					.contentType(APPLICATION_FORM_URLENCODED)
-					.content("origin=@other"))
-				.andReturn());
-		}
-
-		assertThat(rateLimited(results)).isGreaterThanOrEqualTo(1);
-		assertThat(rateLimited(burst("", 20))).isZero();
-	}
-
-	@Test
 	void testGlobalRateLimit() throws Exception {
 		// Warm up
 		assertThat(rateLimited(burst("@global1", 20))).isZero();

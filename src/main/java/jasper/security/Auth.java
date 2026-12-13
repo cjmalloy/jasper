@@ -924,7 +924,22 @@ public class Auth {
 		var config = configs.templateConfig(fn, Fn.class);
 		if (!isBlank(config.getRole()) && !hasRole(config.getRole())) return false;
 		if (config.getAuth() == null) return true;
-		return captures(getTagWriteAccess(), qtList(origin, config.getAuth()));
+		return config.getAuth().stream().allMatch(tag -> canWriteTag(tag + fn.getOrigin()));
+	}
+
+	/**
+	 * Fixed functions, such as scrape/web, are enabled by their _fn/{tag} or fn/{tag} Template.
+	 */
+	public boolean canRunFixedFn(String tag) {
+		return canRunFn(configs.getFn(Tag.prefix("fn", tag), getOrigin()));
+	}
+
+	/**
+	 * Fixed webhooks, such as smtp, are enabled by their _webhook/{tag} or webhook/{tag} Template.
+	 * They check the role and auth tags like functions, but not the webhook mode or secret.
+	 */
+	public boolean canRunFixedWebhook(String tag) {
+		return canRunFn(configs.getWebhook(Tag.prefix("webhook", tag), getOrigin()));
 	}
 
 	public boolean canRunWebhook(Template webhook, LambdaRequest request, byte[] body) {
@@ -934,7 +949,7 @@ public class Auth {
 			logger.error("{} Webhook {} secret is in a public Template", webhook.getOrigin(), webhook.getTag());
 			return false;
 		}
-		var mode = config.getMode();
+		var mode = isNotBlank(config.getMode()) ? config.getMode() : "token";
 		if (mode.equals("none")) return isBlank(config.getSecret());
 		if (isBlank(config.getSecret())) return false;
 		var prefix = config.getPrefix() != null ? config.getPrefix() : mode.equals("token") ? "Bearer " : "";

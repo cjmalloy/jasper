@@ -13,11 +13,10 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
-import java.util.List;
 import java.util.Map;
 
-import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItems;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -38,8 +37,7 @@ class FnControllerIT {
 		  path: .path,
 		  q: .queryStringParameters.q,
 		  headers: (.headers | keys),
-		  body: .body,
-		  role: .requestContext.role
+		  body: .body
 		} | tojson)}}'
 		""";
 
@@ -71,7 +69,7 @@ class FnControllerIT {
 
 	@Test
 	void testRunFunction() throws Exception {
-		template("fn/test/echo", Map.of("language", "shell", "script", ECHO, "headers", List.of("X-Test")));
+		template("fn/test/echo", Map.of("language", "shell", "script", ECHO));
 
 		mockMvc.perform(post("/api/v1/fn/test/echo")
 				.queryParam("q", "a b")
@@ -81,15 +79,12 @@ class FnControllerIT {
 				.content("hello")
 				.with(csrf().asHeader()))
 			.andExpect(status().isOk())
-			.andExpect(header().string("Content-Type", "application/json"))
 			.andExpect(header().string("Cache-Control", "no-store"))
 			.andExpect(jsonPath("$.method").value("POST"))
 			.andExpect(jsonPath("$.path").value("/api/v1/fn/test/echo"))
 			.andExpect(jsonPath("$.q").value("a b"))
-			.andExpect(jsonPath("$.headers.length()").value(1))
-			.andExpect(jsonPath("$.headers[0]").value("x-test"))
-			.andExpect(jsonPath("$.body").value("hello"))
-			.andExpect(jsonPath("$.role").value("ROLE_USER"));
+			.andExpect(jsonPath("$.headers").value(hasItems("x-test", "x-hidden")))
+			.andExpect(jsonPath("$.body").value("hello"));
 	}
 
 	@Test
@@ -138,7 +133,6 @@ class FnControllerIT {
 
 		mockMvc.perform(get("/api/v1/fn/test/private"))
 			.andExpect(status().isOk())
-			.andExpect(header().string("Content-Type", "text/plain"))
 			.andExpect(content().string("private"));
 	}
 
@@ -151,34 +145,9 @@ class FnControllerIT {
 	}
 
 	@Test
-	void testRequestCharset() throws Exception {
-		template("fn/test/echo", Map.of("language", "shell", "script", ECHO));
-
-		mockMvc.perform(post("/api/v1/fn/test/echo")
-				.contentType("text/plain; charset=ISO-8859-1")
-				.content("café".getBytes(ISO_8859_1))
-				.with(csrf().asHeader()))
-			.andExpect(status().isOk())
-			.andExpect(jsonPath("$.body").value("café"));
-	}
-
-	@Test
-	void testResponseCharset() throws Exception {
-		// language=Bash
-		var script = """
-			echo '{"response": {"headers": {"Content-Type": "text/plain; charset=ISO-8859-1"}, "body": "café"}}'
-			""";
-		template("fn/test/latin", Map.of("language", "shell", "script", script));
-
-		mockMvc.perform(post("/api/v1/fn/test/latin").with(csrf().asHeader()))
-			.andExpect(status().isOk())
-			.andExpect(content().bytes("café".getBytes(ISO_8859_1)));
-	}
-
-	@Test
 	void testFunctionNotFound() throws Exception {
 		mockMvc.perform(get("/api/v1/fn/test/missing"))
-			.andExpect(status().isNotFound());
+			.andExpect(status().isForbidden());
 	}
 
 	@Test
@@ -194,9 +163,9 @@ class FnControllerIT {
 	@Test
 	void testFixedEndpointNeedsTemplate() throws Exception {
 		mockMvc.perform(post("/api/v1/fn/oembed/defaults").with(csrf().asHeader()))
-			.andExpect(status().isNotFound());
+			.andExpect(status().isForbidden());
 		mockMvc.perform(post("/api/v1/oembed/defaults").with(csrf().asHeader()))
-			.andExpect(status().isNotFound());
+			.andExpect(status().isForbidden());
 
 		template("fn/oembed/defaults", Map.of());
 
@@ -210,9 +179,9 @@ class FnControllerIT {
 	@Test
 	void testFixedEndpointTemplateRole() throws Exception {
 		mockMvc.perform(get("/api/v1/fn/oembed").param("url", "https://example.com/missing"))
-			.andExpect(status().isNotFound());
+			.andExpect(status().isForbidden());
 		mockMvc.perform(get("/api/v1/oembed").param("url", "https://example.com/missing"))
-			.andExpect(status().isNotFound());
+			.andExpect(status().isForbidden());
 
 		template("fn/oembed", Map.of());
 

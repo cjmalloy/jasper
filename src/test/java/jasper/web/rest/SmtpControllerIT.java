@@ -136,20 +136,20 @@ class SmtpControllerIT {
 	}
 
 	@Test
-	void testProxyAdminInQueryOriginWithoutCsrf() throws Exception {
+	void testProxyAdminWithoutCsrf() throws Exception {
 		var t = new Template();
 		t.setTag("_webhook/smtp");
-		t.setOrigin("@internal");
+		t.setOrigin("");
 		t.setConfig(objectMapper.createObjectNode().put("role", "ROLE_ADMIN"));
 		templateRepository.save(t);
 		props.setAllowUserRoleHeader(true);
 
-		mockMvc.perform(post("/pub/api/v1/webhook/smtp?origin=@internal")
+		mockMvc.perform(post("/pub/api/v1/webhook/smtp")
 				.header("User-Role", "ROLE_ADMIN")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(EMAIL))
 			.andExpect(status().isNoContent());
-		assertThat(refRepository.findAll(hasTag("plugin/email"))).extracting(Ref::getOrigin).containsExactly("@internal");
+		assertThat(refRepository.findAll(hasTag("plugin/email"))).extracting(Ref::getOrigin).containsExactly("");
 	}
 
 	@Test
@@ -193,6 +193,6 @@ class SmtpControllerIT {
 		mockMvc.perform(post("/pub/api/v1/webhook/smtp")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(EMAIL))
-			.andExpect(status().isNotFound());
+			.andExpect(status().isForbidden());
 	}
 }

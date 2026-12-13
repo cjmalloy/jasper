@@ -47,7 +47,7 @@ class WebhookFormBodyIT {
 		var script = """
 			jq '{response: {body: .body}}'
 			""";
-		t.setConfig(objectMapper.convertValue(Map.of("auth", "none", "language", "shell", "script", script), ObjectNode.class));
+		t.setConfig(objectMapper.convertValue(Map.of("mode", "none", "language", "shell", "script", script), ObjectNode.class));
 		templateRepository.save(t);
 	}
 

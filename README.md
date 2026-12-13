@@ -1163,7 +1163,7 @@ without CSRF tokens.
 Without a `{tag}`, the bare `_fn`/`fn` or `_webhook`/`webhook` Template runs.
 
 The script receives the request on stdin (`httpMethod`, `path`, `queryStringParameters`, `headers`, `body`,
-`isBase64Encoded`, `requestContext`).
+`isBase64Encoded`).
 The script writes a normal bundle, plus an optional Lambda `response`:
 
 ```json
@@ -1188,7 +1188,12 @@ You may restrict access to a function or webhook by adding `role` or `auth` to t
 `role` is the minimum role required.  
 `auth` is a list of tags the user must have write access to.
 
+Webhooks also require a `secret` in a private `_webhook/` Template, checked according to `mode`:
+`token` (default, `Authorization: Bearer {secret}`), `hmac` (signature of the body in `X-Signature`), or `none`.
+The `header`, `prefix`, `algorithm` (default `HmacSHA256`) and `encoding` (`hex` or `base64`) can be configured.
+
 You can set the origin for the webhook or function request with the `?origin` query parameter.
+It defaults to the `Local-Origin` of the request.
 
 ## Remote Origin
 The `+plugin/origin` tag marks a Ref as a Remote Origin and associates it with a local alias. These may be either pulled from or pushed to.

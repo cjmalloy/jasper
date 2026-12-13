@@ -12,6 +12,7 @@ import jasper.component.ConfigCache;
 import jasper.domain.proj.HasOrigin;
 import jasper.errors.ScriptException;
 import jasper.errors.UntrustedScriptException;
+import jasper.security.Auth;
 import jasper.service.FnService;
 import org.hibernate.validator.constraints.Length;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -52,6 +53,9 @@ public class FnController {
 	@Autowired
 	ConfigCache configs;
 
+	@Autowired
+	Auth auth;
+
 	@ApiResponses({
 		@ApiResponse(responseCode = "200"),
 		@ApiResponse(responseCode = "204"),
@@ -60,11 +64,12 @@ public class FnController {
 	})
 	@RequestMapping(path = "{*tag}", method = { GET, POST, PUT, PATCH, DELETE })
 	ResponseEntity<byte[]> fn(
-		@RequestParam(defaultValue = "") @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin,
-		@PathVariable String tag,
+		// Read the raw body before @RequestParam parses form bodies
 		@RequestBody(required = false) byte[] body,
+		@PathVariable String tag,
+		@RequestParam(required = false) @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin,
 		HttpServletRequest request
 	) throws UntrustedScriptException, ScriptException {
-		return response(fnService.run(configs.getFn(prefix("fn", tag), origin), request(request, body)));
+		return response(fnService.run(configs.getFn(prefix("fn", tag), origin != null ? origin : auth.getOrigin()), request(request, body)));
 	}
 }

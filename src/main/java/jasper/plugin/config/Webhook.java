@@ -26,7 +26,8 @@ public class Webhook extends Fn implements Serializable {
 	/**
 	 * The external authentication mode (none, token or hmac).
 	 */
-	private String mode;
+	@Builder.Default
+	private String mode = "token";
 	private String secret;
 	/**
 	 * Header holding the token or signature.
