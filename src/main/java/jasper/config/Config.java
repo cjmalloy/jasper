@@ -181,6 +181,16 @@ public interface Config {
 		@Builder.Default
 		private int maxConcurrentScripts = 100_000;
 		/**
+		 * Maximum concurrent function executions. Default 100_000.
+		 */
+		@Builder.Default
+		private int maxConcurrentFns = 100_000;
+		/**
+		 * Maximum concurrent webhook executions. Default 100_000.
+		 */
+		@Builder.Default
+		private int maxConcurrentWebhooks = 100_000;
+		/**
 		 * Maximum concurrent replication push/pull operations. Default 3.
 		 */
 		@Builder.Default
@@ -247,6 +257,8 @@ public interface Config {
 			if (server.getMaxRequestsPeriod() != null) wrapped = wrapped.withMaxRequestsPeriod(server.getMaxRequestsPeriod());
 			if (server.getMaxConcurrentRequests() != null) wrapped = wrapped.withMaxConcurrentRequests(server.getMaxConcurrentRequests());
 			if (server.getMaxConcurrentScripts() != null) wrapped = wrapped.withMaxConcurrentScripts(server.getMaxConcurrentScripts());
+			if (server.getMaxConcurrentFns() != null) wrapped = wrapped.withMaxConcurrentFns(server.getMaxConcurrentFns());
+			if (server.getMaxConcurrentWebhooks() != null) wrapped = wrapped.withMaxConcurrentWebhooks(server.getMaxConcurrentWebhooks());
 			if (server.getMaxConcurrentReplication() != null) wrapped = wrapped.withMaxConcurrentReplication(server.getMaxConcurrentReplication());
 			if (server.getMaxConcurrentFetch() != null) wrapped = wrapped.withMaxConcurrentFetch(server.getMaxConcurrentFetch());
 			if (isNotBlank(server.getStorage())) wrapped = wrapped.withStorage(server.getStorage());

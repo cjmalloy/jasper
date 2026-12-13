@@ -38,7 +38,7 @@ public class WebhookService {
 	@Autowired
 	ScriptRunner scriptRunner;
 
-	@Bulkhead(name = "script")
+	@Bulkhead(name = "webhook")
 	@PreAuthorize("@auth.canRunWebhook(#webhook, #request, #body)")
 	@Timed(value = "jasper.service", extraTags = {"service", "webhook"}, histogram = true)
 	public LambdaResponse run(Template webhook, LambdaRequest request, byte[] body) throws UntrustedScriptException, ScriptException {
