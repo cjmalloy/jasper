@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 
@@ -54,6 +55,7 @@ public class SmtpService {
 	@Timed(value = "jasper.service", extraTags = {"service", "smtp"}, histogram = true)
 	public void create(SmtpWebhookDto email, String origin) {
 		if (isBlank(origin)) origin = auth.getOrigin();
+		if (!configs.root().script("webhook/smtp", origin)) throw new AccessDeniedException("Webhook webhook/smtp" + origin);
 		refService.create(toRef(email, origin));
 	}
 
