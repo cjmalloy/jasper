@@ -35,7 +35,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -918,28 +917,24 @@ public class Auth {
 			.toList();
 	}
 
+	public boolean canRunFn(String tag, String origin) {
+		if (isBlank(origin)) origin = getOrigin();
+		return canRunFn(configs.getFn(tag, origin));
+	}
+
 	public boolean canRunFn(Template fn) {
 		if (fn == null) return false;
 		if (!canReadOrigin(fn.getOrigin())) return false;
 		var config = configs.templateConfig(fn, Fn.class);
 		if (!isBlank(config.getRole()) && !hasRole(config.getRole())) return false;
 		if (config.getAuth() == null) return true;
-		return config.getAuth().stream().allMatch(tag -> canWriteTag(tag + fn.getOrigin()));
+		if (hasRole(MOD)) return true;
+		return captures(getTagWriteAccess(), qtList(origin, config.getAuth()));
 	}
 
-	/**
-	 * Fixed functions, such as scrape/web, are enabled by their _fn/{tag} or fn/{tag} Template.
-	 */
-	public boolean canRunFixedFn(String tag) {
-		return canRunFn(configs.getFn(Tag.prefix("fn", tag), getOrigin()));
-	}
-
-	/**
-	 * Fixed webhooks, such as smtp, are enabled by their _webhook/{tag} or webhook/{tag} Template.
-	 * They check the role and auth tags like functions, but not the webhook mode or secret.
-	 */
-	public boolean canRunFixedWebhook(String tag) {
-		return canRunFn(configs.getWebhook(Tag.prefix("webhook", tag), getOrigin()));
+	public boolean canRunWebhook(String tag, String origin) {
+		if (isBlank(origin)) origin = getOrigin();
+		return canRunFn(configs.getWebhook(tag, origin));
 	}
 
 	public boolean canRunWebhook(Template webhook, LambdaRequest request, byte[] body) {

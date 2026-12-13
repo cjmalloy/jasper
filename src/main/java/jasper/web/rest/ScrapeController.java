@@ -5,7 +5,9 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.constraints.Pattern;
 import jasper.aop.ClearIdle;
+import jasper.domain.proj.HasOrigin;
 import jasper.service.ScrapeService;
 import jasper.service.dto.RefDto;
 import org.hibernate.validator.constraints.Length;
@@ -25,6 +27,7 @@ import java.net.URISyntaxException;
 import java.util.concurrent.TimeUnit;
 
 import static jasper.domain.Ref.URL_LEN;
+import static jasper.domain.proj.HasOrigin.ORIGIN_LEN;
 
 @Profile("proxy | file-cache")
 @ClearIdle
@@ -53,7 +56,10 @@ public class ScrapeController {
 		@ApiResponse(responseCode = "500", content = @Content(schema = @Schema(ref = "https://opensource.zalando.com/problem/schema.yaml#/Problem"))),
 	})
 	@GetMapping("rss")
-	ResponseEntity<String> rss(@RequestParam @Length(max = URL_LEN) String url) throws IOException {
+	ResponseEntity<String> rss(
+		@RequestParam(required = false) @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin,
+		@RequestParam @Length(max = URL_LEN) String url
+	) throws IOException {
 		return ResponseEntity.ok()
 			.cacheControl(CacheControl.maxAge(100, TimeUnit.DAYS).cachePrivate())
 			.body(scrapeService.rss(url));

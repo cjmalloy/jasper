@@ -7,6 +7,7 @@ import jasper.component.dto.Bundle;
 import jasper.component.dto.ComponentDtoMapper;
 import jasper.component.dto.LambdaBundle;
 import jasper.component.dto.LambdaRequest;
+import jasper.component.dto.LambdaResponse;
 import jasper.component.script.ScriptDefaults;
 import jasper.component.vm.JavaScript;
 import jasper.component.vm.Python;
@@ -125,7 +126,10 @@ public class ScriptRunner {
 	}
 
 	@Timed("jasper.scripts")
-	public LambdaBundle runLambda(String origin, String tag, Script config, LambdaRequest request) throws UntrustedScriptException, ScriptException {
+	public LambdaResponse runLambda(String origin, String tag, Script config, LambdaRequest request) throws UntrustedScriptException, ScriptException {
+		if (config == null || isBlank(config.getScript())) {
+			return scriptDefaults.runLambda(tag, request);
+		}
 		validateScript(config.getScript());
 		logger.info("{} Running script {}", origin, tag);
 		var url = "tag:/" + tag;
@@ -148,7 +152,7 @@ public class ScriptRunner {
 			tagger.attachError(url, origin, getMessage(e));
 			throw new ScriptException(getMessage(e), null);
 		}
-		if (isBlank(output)) return new LambdaBundle();
+		if (isBlank(output)) return null;
 		LambdaBundle bundle;
 		try {
 			bundle = writeBundle(output, config, LambdaBundle.class);
@@ -158,7 +162,7 @@ public class ScriptRunner {
 			throw new ScriptException("Error parsing script output", null);
 		}
 		ingest.createOrUpdate(bundle, origin, url);
-		return bundle;
+		return bundle.getResponse();
 	}
 
 	String runScripts(String input, Script config) throws ScriptException, IOException, NoSuchAlgorithmException {

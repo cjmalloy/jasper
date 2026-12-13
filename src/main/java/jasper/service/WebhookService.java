@@ -41,8 +41,6 @@ public class WebhookService {
 	public LambdaResponse run(Template webhook, LambdaRequest request, byte[] body) throws UntrustedScriptException, ScriptException {
 		if (!configs.root().script(webhook.getTag(), webhook.getOrigin())) throw new AccessDeniedException("Webhook " + webhook.getTag() + webhook.getOrigin());
 		var script = configs.templateConfig(webhook, Webhook.class);
-		if (isBlank(script.getScript())) throw new AccessDeniedException("Webhook " + webhook.getTag() + webhook.getOrigin() + " has no script");
-		return scriptExecutorFactory.call(webhook.getTag(), webhook.getOrigin(), () -> scriptRunner.runLambda(webhook.getOrigin(), webhook.getTag(), script, request))
-			.getResponse();
+		return scriptExecutorFactory.call(webhook.getTag(), webhook.getOrigin(), () -> scriptRunner.runLambda(webhook.getOrigin(), webhook.getTag(), script, request));
 	}
 }
