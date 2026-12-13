@@ -62,6 +62,6 @@ public class ScrapeController {
 	) throws IOException {
 		return ResponseEntity.ok()
 			.cacheControl(CacheControl.maxAge(100, TimeUnit.DAYS).cachePrivate())
-			.body(scrapeService.rss(url));
+			.body(scrapeService.rss(url, origin));
 	}
 }

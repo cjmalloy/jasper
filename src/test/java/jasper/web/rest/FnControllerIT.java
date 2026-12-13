@@ -13,6 +13,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.util.List;
 import java.util.Map;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -175,6 +176,20 @@ class FnControllerIT {
 	}
 
 	@Test
+	void testResponseCharsetIsUtf8() throws Exception {
+		// language=Bash
+		var script = """
+			echo '{"response": {"headers": {"Content-Type": "text/html; charset=ISO-8859-1"}, "body": "caf\u00e9"}}'
+			""";
+		template("fn/test/latin", Map.of("language", "shell", "script", script));
+
+		mockMvc.perform(get("/api/v1/fn/test/latin"))
+			.andExpect(status().isOk())
+			.andExpect(header().string("Content-Type", "text/html;charset=UTF-8"))
+			.andExpect(content().bytes("caf\u00e9".getBytes(UTF_8)));
+	}
+
+	@Test
 	void testPrivateTemplateWins() throws Exception {
 		template("fn/test/private", Map.of("language", "shell", "script", "echo '{\"response\": {\"body\": \"public\"}}'"));
 		template("_fn/test/private", Map.of("language", "shell", "script", "echo '{\"response\": {\"body\": \"private\"}}'"));
@@ -200,7 +215,7 @@ class FnControllerIT {
 
 	@Test
 	void testFixedEndpointWins() throws Exception {
-		template("fn/oembed/defaults", Map.of("language", "shell", "script", "echo '{\"response\": {\"body\": \"script\"}}'"));
+		template("fn/oembed/defaults", Map.of("auth", List.of("+plugin/oembed"), "language", "shell", "script", "echo '{\"response\": {\"body\": \"script\"}}'"));
 
 		// Users cannot restore the oEmbed defaults
 		mockMvc.perform(post("/api/v1/fn/oembed/defaults")
@@ -215,9 +230,9 @@ class FnControllerIT {
 		mockMvc.perform(post("/api/v1/oembed/defaults").with(csrf().asHeader()))
 			.andExpect(status().isForbidden());
 
-		template("fn/oembed/defaults", Map.of());
+		template("fn/oembed/defaults", Map.of("auth", List.of("+plugin/oembed")));
 
-		// Enabled, but users cannot restore the oEmbed defaults
+		// Enabled, but users cannot write +plugin/oembed
 		mockMvc.perform(post("/api/v1/fn/oembed/defaults").with(csrf().asHeader()))
 			.andExpect(status().isForbidden());
 		mockMvc.perform(post("/api/v1/oembed/defaults").with(csrf().asHeader()))

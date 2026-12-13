@@ -1185,11 +1185,11 @@ Like other scripts, the Template must match the `scriptSelectors` of the origin,
 concurrency limits; requests over the limit get `503 Service Unavailable`.
 
 You may restrict access to a function or webhook by adding `role` or `auth` to the config.  
-`role` is the minimum role required.  
+`role` is the minimum role required (none by default).  
 `auth` is a list of tags the user must have write access to.
 
-Webhooks also require a `secret` in a private `_webhook/` Template, checked according to `mode`:
-`token` (default, `Authorization: Bearer {secret}`), `hmac` (signature of the body in `X-Signature`), or `none`.
+Webhooks also check the `mode`: `none` (default), `token` (`Authorization: Bearer {secret}`), or `hmac`
+(signature of the body in `X-Signature`). `token` and `hmac` require a `secret` in a private `_webhook/` Template.
 The `header`, `prefix`, `algorithm` (default `HmacSHA256`) and `encoding` (`hex` or `base64`) can be configured.
 
 You can set the origin for the webhook or function request with the `?origin` query parameter.

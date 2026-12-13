@@ -53,7 +53,7 @@ public class OembedService {
 		}
 	}
 
-	@PreAuthorize("@auth.canRunFn('fn/oembed', '') and @auth.canAddTag('+plugin/oembed')")
+	@PreAuthorize("@auth.canRunFn('fn/oembed/defaults', '')")
 	@Timed(value = "jasper.service", extraTags = {"service", "oembed"}, histogram = true)
 	public void restoreDefaults() throws IOException {
 		oembedProviders.defaults(auth.getOrigin());
