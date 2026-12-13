@@ -34,7 +34,7 @@ public class FnService {
 	@Autowired
 	ScriptRunner scriptRunner;
 
-	@Bulkhead(name = "fn")
+	@Bulkhead(name = "function")
 	@PreAuthorize("@auth.canRunFn(#fn)")
 	@Timed(value = "jasper.service", extraTags = {"service", "fn"}, histogram = true)
 	public LambdaResponse run(Template fn, LambdaRequest request) throws UntrustedScriptException, ScriptException {

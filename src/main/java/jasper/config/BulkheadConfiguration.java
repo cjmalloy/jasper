@@ -48,7 +48,7 @@ public class BulkheadConfiguration {
 	 */
 	@Bean
 	public Bulkhead fnBulkhead() {
-		return registry.bulkhead("fn", BulkheadConfig.custom()
+		return registry.bulkhead("function", BulkheadConfig.custom()
 			.maxConcurrentCalls(configs.root().getMaxConcurrentFns())
 			.maxWaitDuration(ofSeconds(0))
 			.build());
@@ -59,7 +59,7 @@ public class BulkheadConfiguration {
 	 */
 	@Bean
 	public Bulkhead webhookBulkhead() {
-		return registry.bulkhead("webhook", BulkheadConfig.custom()
+		return registry.bulkhead("web-hook", BulkheadConfig.custom()
 			.maxConcurrentCalls(configs.root().getMaxConcurrentWebhooks())
 			.maxWaitDuration(ofSeconds(0))
 			.build());
