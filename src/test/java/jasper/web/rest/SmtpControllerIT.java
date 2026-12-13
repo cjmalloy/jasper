@@ -63,6 +63,7 @@ class SmtpControllerIT {
 	void cleanup() {
 		props.setAllowUserTagHeader(false);
 		props.setAllowUserRoleHeader(false);
+		props.getOverride().getServer().setScriptSelectors(null);
 	}
 
 	@BeforeEach
@@ -119,6 +120,7 @@ class SmtpControllerIT {
 
 	@Test
 	void testSmtpLocalOrigin() throws Exception {
+		props.getOverride().getServer().setScriptSelectors(List.of("", "@a"));
 		var t = new Template();
 		t.setTag("webhook/smtp");
 		t.setOrigin("@a");
@@ -133,6 +135,22 @@ class SmtpControllerIT {
 		var refs = refRepository.findAll(hasTag("plugin/email"));
 		assertThat(refs).hasSize(1);
 		assertThat(refs.getFirst().getOrigin()).isEqualTo("@a");
+	}
+
+	@Test
+	void testSmtpOutsideScriptSelectors() throws Exception {
+		var t = new Template();
+		t.setTag("webhook/smtp");
+		t.setOrigin("@a");
+		templateRepository.save(t);
+
+		mockMvc.perform(post("/pub/api/v1/webhook/smtp")
+				.header("Local-Origin", "@a")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(EMAIL))
+			.andExpect(status().isForbidden());
+
+		assertThat(refRepository.findAll(hasTag("plugin/email"))).isEmpty();
 	}
 
 	@Test
