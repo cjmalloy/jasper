@@ -19,7 +19,10 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 
-import static org.apache.commons.lang3.StringUtils.isBlank;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.apache.commons.lang3.StringUtils.isNotBlank;
 
 @Profile("webhook")
 @Service
@@ -41,6 +44,8 @@ public class WebhookService {
 	public LambdaResponse run(Template webhook, LambdaRequest request, byte[] body) throws UntrustedScriptException, ScriptException {
 		if (!configs.root().script(webhook.getTag(), webhook.getOrigin())) throw new AccessDeniedException("Webhook " + webhook.getTag() + webhook.getOrigin());
 		var script = configs.templateConfig(webhook, Webhook.class);
-		return scriptExecutorFactory.call(webhook.getTag(), webhook.getOrigin(), () -> scriptRunner.runLambda(webhook.getOrigin(), webhook.getTag(), script, request));
+		var credentials = new ArrayList<>(List.of("authorization", "cookie"));
+		if (isNotBlank(script.getHeader())) credentials.add(script.getHeader());
+		return scriptExecutorFactory.call(webhook.getTag(), webhook.getOrigin(), () -> scriptRunner.runLambda(webhook.getOrigin(), webhook.getTag(), script, request.without(credentials)));
 	}
 }

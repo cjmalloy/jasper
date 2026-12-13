@@ -111,6 +111,25 @@ class WebhookControllerIT {
 	}
 
 	@Test
+	void testCredentialsNotPassed() throws Exception {
+		// language=Bash
+		var script = """
+			jq '{response: {body: (.headers | has("authorization") or has("x-token") | tostring)}}'
+			""";
+		template("_webhook/test", "", Map.of("mode", "token", "secret", "s3cret",
+			"language", "shell", "script", script));
+		template("_webhook/custom", "", Map.of("mode", "token", "secret", "s3cret", "header", "X-Token", "prefix", "",
+			"language", "shell", "script", script));
+
+		mockMvc.perform(post("/pub/api/v1/webhook/test").header("Authorization", "Bearer s3cret"))
+			.andExpect(status().isOk())
+			.andExpect(content().string("false"));
+		mockMvc.perform(post("/pub/api/v1/webhook/custom").header("X-Token", "s3cret"))
+			.andExpect(status().isOk())
+			.andExpect(content().string("false"));
+	}
+
+	@Test
 	void testNoSecretDenied() throws Exception {
 		template("_webhook/test", "", Map.of("mode", "token", "language", "shell", "script", ECHO));
 

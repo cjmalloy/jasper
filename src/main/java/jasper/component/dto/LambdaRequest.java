@@ -6,12 +6,16 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.MediaType;
 
 import java.net.URLDecoder;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
+import static java.nio.charset.StandardCharsets.US_ASCII;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 
@@ -49,23 +53,48 @@ public record LambdaRequest(
 			}
 		}
 		var empty = body == null || body.length == 0;
-		var text = isText(request.getContentType());
+		var text = !empty && isText(request.getContentType()) && isUtf8(body);
 		return new LambdaRequest(
 			request.getMethod(),
 			request.getRequestURI(),
 			query,
 			headers,
-			empty ? null : text ? new String(body) : Base64.getEncoder().encodeToString(body),
+			empty ? null : text ? new String(body, UTF_8) : Base64.getEncoder().encodeToString(body),
 			!empty && !text);
 	}
 
+	/**
+	 * Copy without the given headers, so credentials are not passed to scripts.
+	 */
+	public LambdaRequest without(Collection<String> names) {
+		if (headers == null) return this;
+		var filtered = new LinkedHashMap<>(headers);
+		filtered.keySet().removeIf(k -> names.stream().anyMatch(k::equalsIgnoreCase));
+		return new LambdaRequest(httpMethod, path, queryStringParameters, filtered, body, isBase64Encoded);
+	}
+
+	/**
+	 * Body is passed as a string only for text types in UTF-8 (or with no charset), otherwise base64.
+	 * Without a Content-Type the body is checked for valid UTF-8.
+	 */
 	private static boolean isText(String contentType) {
 		if (isBlank(contentType)) return true;
 		try {
 			var type = MediaType.parseMediaType(contentType);
+			var charset = type.getCharset();
+			if (charset != null && !charset.equals(UTF_8) && !charset.equals(US_ASCII)) return false;
 			if (type.getType().equals("text")) return true;
 			return TEXT_TYPES.stream().anyMatch(t -> type.getSubtype().equals(t) || type.getSubtype().endsWith("+" + t));
 		} catch (Exception e) {
+			return false;
+		}
+	}
+
+	private static boolean isUtf8(byte[] body) {
+		try {
+			UTF_8.newDecoder().decode(ByteBuffer.wrap(body));
+			return true;
+		} catch (CharacterCodingException e) {
 			return false;
 		}
 	}

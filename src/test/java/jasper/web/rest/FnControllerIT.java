@@ -15,6 +15,8 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Map;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItems;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -124,6 +126,52 @@ class FnControllerIT {
 			.andExpect(status().isOk())
 			.andExpect(header().string("Content-Type", "image/png"))
 			.andExpect(content().bytes(new byte[]{ (byte) 0x89, 'P', 'N', 'G' }));
+	}
+
+	@Test
+	void testRequestBodyEncoding() throws Exception {
+		// language=Bash
+		var script = """
+			jq '{response: {body: ({base64: .isBase64Encoded, body: .body, cookie: .headers.cookie} | tojson)}}'
+			""";
+		template("fn/test/body", Map.of("language", "shell", "script", script));
+
+		mockMvc.perform(post("/api/v1/fn/test/body")
+				.header("Cookie", "SESSION=secret")
+				.contentType("text/plain; charset=UTF-8")
+				.content("caf\u00e9".getBytes(UTF_8))
+				.with(csrf().asHeader()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.base64").value(false))
+			.andExpect(jsonPath("$.body").value("caf\u00e9"))
+			.andExpect(jsonPath("$.cookie").doesNotExist());
+		mockMvc.perform(post("/api/v1/fn/test/body")
+				.contentType("text/plain; charset=ISO-8859-1")
+				.content(new byte[]{ 'c', 'a', 'f', (byte) 0xe9 })
+				.with(csrf().asHeader()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.base64").value(true))
+			.andExpect(jsonPath("$.body").value("Y2Fm6Q=="));
+		mockMvc.perform(post("/api/v1/fn/test/body")
+				.content(new byte[]{ (byte) 0x89, 'P', 'N', 'G' })
+				.with(csrf().asHeader()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.base64").value(true))
+			.andExpect(jsonPath("$.body").value("iVBORw=="));
+	}
+
+	@Test
+	void testDefaultResponseHeaders() throws Exception {
+		// language=Bash
+		var script = """
+			echo '{"response": {"headers": {"Content-Length": "99"}, "body": "caf\u00e9"}}'
+			""";
+		template("fn/test/text", Map.of("language", "shell", "script", script));
+
+		mockMvc.perform(get("/api/v1/fn/test/text"))
+			.andExpect(status().isOk())
+			.andExpect(header().string("Content-Type", "text/plain;charset=UTF-8"))
+			.andExpect(content().bytes("caf\u00e9".getBytes(UTF_8)));
 	}
 
 	@Test
