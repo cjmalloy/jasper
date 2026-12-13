@@ -1155,8 +1155,7 @@ public class Auth {
 
 	private boolean canRunTemplate(String prefix, String tag) {
 		var template = isBlank(tag) ? prefix : prefix + "/" + tag;
-		var config = configs.getTemplate("_" + template, getOrigin())
-			.or(() -> configs.getTemplate(template, getOrigin()))
+		var config = ("fn".equals(prefix) ? configs.getFn(tag, getOrigin()) : configs.getWebhook(tag, getOrigin()))
 			.orElseThrow(() -> new NotFoundException(template + getOrigin()))
 			.getConfig();
 		if (config != null && config.hasNonNull("auth") && !config.get("auth").isArray()) return false;

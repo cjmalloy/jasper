@@ -1,6 +1,5 @@
 package jasper.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import io.micrometer.core.annotation.Timed;
 import jasper.component.ConfigCache;
@@ -9,7 +8,6 @@ import jasper.component.ScriptRunner;
 import jasper.component.dto.LambdaRequest;
 import jasper.component.dto.LambdaRequest.RequestContext;
 import jasper.component.dto.LambdaResponse;
-import jasper.domain.Template;
 import jasper.errors.NotFoundException;
 import jasper.errors.ScriptException;
 import jasper.errors.UntrustedScriptException;
@@ -22,7 +20,6 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
-import java.util.Optional;
 
 import static jasper.security.AuthoritiesConstants.ADMIN;
 import static jasper.security.AuthoritiesConstants.EDITOR;
@@ -34,8 +31,6 @@ import static org.apache.commons.lang3.StringUtils.isBlank;
 @Profile("fn")
 @Service
 public class FnService {
-	static final String TAG_REGEX = "[a-z0-9]+(?:[./][a-z0-9]+)*";
-
 	@Autowired
 	Auth auth;
 
@@ -48,21 +43,18 @@ public class FnService {
 	@Autowired
 	ScriptRunner scriptRunner;
 
-	@Autowired
-	ObjectMapper objectMapper;
-
 	/**
 	 * Run the script in the _fn/{tag} or fn/{tag} Template.
 	 */
 	@Bulkhead(name = "script")
 	@Timed(value = "jasper.service", extraTags = {"service", "fn"}, histogram = true)
 	public LambdaResponse run(String tag, LambdaRequest request) throws UntrustedScriptException, ScriptException {
-		var template = template(configs, "fn", tag, auth.getOrigin())
+		var template = configs.getFn(tag, auth.getOrigin())
 			.orElseThrow(() -> new NotFoundException("Function " + tag));
 		if (!configs.root().script(template.getTag(), auth.getOrigin())) throw new AccessDeniedException("Function " + tag);
-		var fn = config(objectMapper, template, Fn.class);
+		var fn = configs.templateConfig(template, Fn.class);
 		if (!auth.canRunFn(tag)) throw new AccessDeniedException("Function " + tag);
-		var script = config(objectMapper, template, Script.class);
+		var script = configs.templateConfig(template, Script.class);
 		if (isBlank(script.getScript())) throw new NotFoundException("Function " + tag);
 		var context = requestContext(auth);
 		return scriptExecutorFactory.call(template.getTag(), auth.getOrigin(), () -> scriptRunner.runLambda(auth.getOrigin(), template.getTag(), script, request.with(fn.getHeaders(), context)))
@@ -79,21 +71,5 @@ public class FnService {
 			if (auth.hasRole(role)) return role;
 		}
 		return null;
-	}
-
-	/**
-	 * The private _{prefix}/{tag} Template, or the public {prefix}/{tag} Template.
-	 * A blank tag selects the bare _{prefix} or {prefix} Template.
-	 */
-	static Optional<Template> template(ConfigCache configs, String prefix, String tag, String origin) {
-		if (isBlank(tag)) return configs.getTemplate("_" + prefix, origin)
-			.or(() -> configs.getTemplate(prefix, origin));
-		if (!tag.matches(TAG_REGEX)) return Optional.empty();
-		return configs.getTemplate("_" + prefix + "/" + tag, origin)
-			.or(() -> configs.getTemplate(prefix + "/" + tag, origin));
-	}
-
-	static <T> T config(ObjectMapper objectMapper, Template template, Class<T> type) {
-		return objectMapper.convertValue(template.getConfig() == null ? objectMapper.createObjectNode() : template.getConfig(), type);
 	}
 }

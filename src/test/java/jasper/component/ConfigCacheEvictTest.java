@@ -116,6 +116,23 @@ public class ConfigCacheEvictTest {
 	}
 
 	@Test
+	void testClearFnAndWebhookCacheByOrigin() {
+		put("fn-cache", List.of("@a", "test"));
+		put("fn-cache", List.of("@b", "test"));
+		put("fn-cache", List.of("", ""));
+		put("webhook-cache", List.of("@a", ""));
+		put("webhook-cache", List.of("@b", "test"));
+
+		configCache.clearTemplateCache("@a", "fn/test");
+
+		assertThat(cached("fn-cache", List.of("@a", "test"))).isFalse();
+		assertThat(cached("fn-cache", List.of("@b", "test"))).isTrue();
+		assertThat(cached("fn-cache", List.of("", ""))).isTrue();
+		assertThat(cached("webhook-cache", List.of("@a", ""))).isFalse();
+		assertThat(cached("webhook-cache", List.of("@b", "test"))).isTrue();
+	}
+
+	@Test
 	void testClearTemplateCacheLocalConfig() {
 		put("template-cache", "_config/server");
 		put("template-cache", "_config/index");

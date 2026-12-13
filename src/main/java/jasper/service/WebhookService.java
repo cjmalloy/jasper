@@ -1,6 +1,5 @@
 package jasper.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import io.micrometer.core.annotation.Timed;
 import jasper.component.ConfigCache;
@@ -27,8 +26,6 @@ import javax.crypto.spec.SecretKeySpec;
 import java.security.MessageDigest;
 import java.util.Base64;
 
-import static jasper.service.FnService.config;
-import static jasper.service.FnService.template;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.apache.commons.codec.binary.Hex.encodeHexString;
 import static org.apache.commons.lang3.StringUtils.isBlank;
@@ -51,9 +48,6 @@ public class WebhookService {
 	@Autowired
 	ScriptRunner scriptRunner;
 
-	@Autowired
-	ObjectMapper objectMapper;
-
 	/**
 	 * Authenticate the request with the _webhook/{tag} or webhook/{tag} Template and run its script.
 	 */
@@ -61,10 +55,10 @@ public class WebhookService {
 	@Timed(value = "jasper.service", extraTags = {"service", "webhook"}, histogram = true)
 	public LambdaResponse run(String tag, LambdaRequest request, byte[] body) throws UntrustedScriptException, ScriptException {
 		var origin = auth.getOrigin();
-		var template = template(configs, "webhook", tag, origin)
+		var template = configs.getWebhook(tag, origin)
 			.orElseThrow(() -> new NotFoundException("Webhook " + tag + origin));
 		if (!configs.root().script(template.getTag(), origin)) throw new AccessDeniedException("Webhook " + tag + origin);
-		var webhook = config(objectMapper, template, Webhook.class);
+		var webhook = configs.templateConfig(template, Webhook.class);
 		if (!template.getTag().startsWith("_") && isNotBlank(webhook.getSecret())) {
 			logger.error("{} Webhook {} secret is in a public Template", origin, tag);
 			throw new AccessDeniedException("Webhook " + tag + origin);
@@ -76,7 +70,7 @@ public class WebhookService {
 			logger.warn("{} Webhook {} authentication failed", origin, tag);
 			throw new AccessDeniedException("Webhook " + tag + origin);
 		}
-		var script = config(objectMapper, template, Script.class);
+		var script = configs.templateConfig(template, Script.class);
 		if (isBlank(script.getScript())) throw new NotFoundException("Webhook " + tag + origin);
 		var context = useRole ? FnService.requestContext(auth) : new RequestContext(origin, null, null);
 		return scriptExecutorFactory.call(template.getTag(), origin, () -> scriptRunner.runLambda(origin, template.getTag(), script, request.with(webhook.getHeaders(), context)))
