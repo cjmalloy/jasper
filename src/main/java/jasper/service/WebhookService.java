@@ -44,7 +44,7 @@ public class WebhookService {
 	public LambdaResponse run(Template webhook, LambdaRequest request, byte[] body) throws UntrustedScriptException, ScriptException {
 		if (!configs.root().script(webhook.getTag(), webhook.getOrigin())) throw new AccessDeniedException("Webhook " + webhook.getTag() + webhook.getOrigin());
 		var script = configs.templateConfig(webhook, Webhook.class);
-		var credentials = new ArrayList<>(List.of("authorization", "cookie"));
+		var credentials = new ArrayList<>(List.of("authorization", "cookie", "x-signature"));
 		if (isNotBlank(script.getHeader())) credentials.add(script.getHeader());
 		return scriptExecutorFactory.call(webhook.getTag(), webhook.getOrigin(), () -> scriptRunner.runLambda(webhook.getOrigin(), webhook.getTag(), script, request.without(credentials)));
 	}
