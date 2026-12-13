@@ -1017,8 +1017,8 @@ public class Auth {
 		if (target.isEmpty()) return true;
 		if (selectors == null) return false;
 		if (selectors.isEmpty()) return false;
-		for (var selector : selectors) {
-			if (!captures(selector, target)) return false;
+		for (var t : target) {
+			if (!captures(selectors, t)) return false;
 		}
 		return true;
 	}
