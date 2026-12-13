@@ -921,6 +921,12 @@ paths:
       operationId: rss
       description: Deprecated alias of /api/v1/fn/scrape/rss. Immediately scrape a webpage and check if it has an RSS feed linked. Requires the fn/scrape/rss Template.
       parameters:
+        - name: origin
+          in: query
+          required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
+          schema:
+            $ref: '#/components/schemas/origin'
         - name: url
           in: query
           required: true
@@ -984,6 +990,12 @@ paths:
       operationId: fnRss
       description: Immediately scrape a webpage and check if it has an RSS feed linked. Requires the fn/scrape/rss Template.
       parameters:
+        - name: origin
+          in: query
+          required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
+          schema:
+            $ref: '#/components/schemas/origin'
         - name: url
           in: query
           required: true
@@ -3263,6 +3275,13 @@ paths:
       tags:
         - smtp
       operationId: smtpWebhook
+      parameters:
+        - name: origin
+          in: query
+          required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
+          schema:
+            $ref: '#/components/schemas/origin'
       requestBody:
         content:
           application/json:

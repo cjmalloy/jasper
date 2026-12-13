@@ -76,7 +76,7 @@ class WebhookControllerIT {
 
 	@Test
 	void testRoleDoesNotReplaceConfiguredSecret() throws Exception {
-		template("_webhook/test", "", Map.of("role", "ROLE_USER", "secret", "s3cret",
+		template("_webhook/test", "", Map.of("role", "ROLE_USER", "mode", "token", "secret", "s3cret",
 			"language", "shell", "script", ECHO));
 		mockMvc.perform(post("/pub/api/v1/webhook/test").content("hi"))
 			.andExpect(status().isForbidden());
@@ -86,7 +86,7 @@ class WebhookControllerIT {
 
 	@Test
 	void testTokenAuth() throws Exception {
-		template("_webhook/test", "", Map.of("secret", "s3cret", "language", "shell", "script", ECHO));
+		template("_webhook/test", "", Map.of("mode", "token", "secret", "s3cret", "language", "shell", "script", ECHO));
 
 		mockMvc.perform(post("/pub/api/v1/webhook/test").content("hi"))
 			.andExpect(status().isForbidden());
@@ -103,8 +103,16 @@ class WebhookControllerIT {
 	}
 
 	@Test
-	void testNoSecretDenied() throws Exception {
+	void testDefaultModeNone() throws Exception {
 		template("_webhook/test", "", Map.of("language", "shell", "script", ECHO));
+
+		mockMvc.perform(post("/pub/api/v1/webhook/test").content("hi"))
+			.andExpect(status().isAccepted());
+	}
+
+	@Test
+	void testNoSecretDenied() throws Exception {
+		template("_webhook/test", "", Map.of("mode", "token", "language", "shell", "script", ECHO));
 
 		mockMvc.perform(post("/pub/api/v1/webhook/test").content("hi"))
 			.andExpect(status().isForbidden());
@@ -155,7 +163,7 @@ class WebhookControllerIT {
 
 	@Test
 	void testBareTemplate() throws Exception {
-		template("_webhook", "", Map.of("secret", "s3cret", "language", "shell", "script", ECHO));
+		template("_webhook", "", Map.of("mode", "token", "secret", "s3cret", "language", "shell", "script", ECHO));
 
 		mockMvc.perform(post("/pub/api/v1/webhook")
 				.header("Authorization", "Bearer s3cret")
@@ -190,10 +198,10 @@ class WebhookControllerIT {
 	}
 
 	@Test
-	void testNoScript() throws Exception {
+	void testNoScriptUsesDefaults() throws Exception {
 		template("_webhook/test", "", Map.of("mode", "none"));
 
 		mockMvc.perform(post("/pub/api/v1/webhook/test").content("hi"))
-			.andExpect(status().isForbidden());
+			.andExpect(status().isNoContent());
 	}
 }
