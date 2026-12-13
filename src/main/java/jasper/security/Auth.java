@@ -929,7 +929,7 @@ public class Auth {
 		if (!isBlank(config.getRole()) && !hasRole(config.getRole())) return false;
 		if (config.getAuth() == null) return true;
 		if (hasRole(MOD)) return true;
-		return captures(getTagWriteAccess(), qtList(fn.getOrigin(), config.getAuth()));
+		return capturesAll(getTagWriteAccess(), qtList(fn.getOrigin(), config.getAuth()));
 	}
 
 	public boolean canRunWebhook(String tag, String origin) {
@@ -1010,6 +1010,17 @@ public class Auth {
 			if (captures(selector, target)) return true;
 		}
 		return false;
+	}
+
+	protected static boolean capturesAll(List<QualifiedTag> selectors, List<QualifiedTag> target) {
+		if (target == null) return true;
+		if (target.isEmpty()) return true;
+		if (selectors == null) return false;
+		if (selectors.isEmpty()) return false;
+		for (var selector : selectors) {
+			if (!captures(selector, target)) return false;
+		}
+		return true;
 	}
 
 	protected static boolean captures(List<QualifiedTag> selectors, QualifiedTag target) {
