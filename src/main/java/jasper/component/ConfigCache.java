@@ -1,8 +1,8 @@
 package jasper.component;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.github.benmanes.caffeine.cache.Cache;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.github.benmanes.caffeine.cache.Cache;
 import jakarta.annotation.PostConstruct;
 import jasper.component.dto.ComponentDtoMapper;
 import jasper.config.Config.SecurityConfig;
@@ -96,7 +96,6 @@ public class ConfigCache {
 	@Autowired
 	CacheManager cacheManager;
 
-	private static final String PREFIXED_TAG_REGEX = "[a-z0-9]+(?:[./][a-z0-9]+)*";
 	private static final Set<String> LOCAL_KEYS = Set.of("+user", "_config/server", "_config/index");
 
 	Set<String> configCacheTags = ConcurrentHashMap.newKeySet();
@@ -359,8 +358,8 @@ public class ConfigCache {
 	 * A blank tag selects the bare _fn or fn Template.
 	 */
 	@Cacheable(value = "fn-cache", key = "{#origin, #tag ?: ''}")
-	public Optional<Template> getFn(String tag, String origin) {
-		return getPrefixedTemplate("fn", tag, origin);
+	public Template getFn(String tag, String origin) {
+		return getPrefixedTemplate(tag, origin);
 	}
 
 	/**
@@ -368,15 +367,14 @@ public class ConfigCache {
 	 * A blank tag selects the bare _webhook or webhook Template.
 	 */
 	@Cacheable(value = "webhook-cache", key = "{#origin, #tag ?: ''}")
-	public Optional<Template> getWebhook(String tag, String origin) {
-		return getPrefixedTemplate("webhook", tag, origin);
+	public Template getWebhook(String tag, String origin) {
+		return getPrefixedTemplate(tag, origin);
 	}
 
-	private Optional<Template> getPrefixedTemplate(String prefix, String tag, String origin) {
-		var template = isBlank(tag) ? prefix : prefix + "/" + tag;
-		if (isNotBlank(tag) && !tag.matches(PREFIXED_TAG_REGEX)) return empty();
-		return templateRepository.findByTemplateAndOrigin("_" + template, origin)
-			.or(() -> templateRepository.findByTemplateAndOrigin(template, origin));
+	private Template getPrefixedTemplate(String tag, String origin) {
+		return templateRepository.findByTemplateAndOrigin("_" + tag, origin)
+			.or(() -> templateRepository.findByTemplateAndOrigin(tag, origin))
+			.orElse(null);
 	}
 
 	/**

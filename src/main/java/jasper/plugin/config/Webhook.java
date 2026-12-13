@@ -3,27 +3,30 @@ package jasper.plugin.config;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import com.fasterxml.jackson.databind.JsonNode;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
 import lombok.Setter;
+import lombok.SuperBuilder;
 import lombok.extern.jackson.Jacksonized;
 
 import java.io.Serializable;
 import java.util.List;
 
-/**
- * Config of a webhook/ Template, next to the {@link Script} fields.
- */
+import static jasper.security.AuthoritiesConstants.ANONYMOUS;
+
 @Getter
 @Setter
-@Jacksonized @Builder
+@NoArgsConstructor
+@AllArgsConstructor
+@Jacksonized @SuperBuilder
 @JsonInclude(Include.NON_NULL)
-public class Webhook implements Serializable {
+public class Webhook extends Fn implements Serializable {
 	/**
-	 * Function-style write tags, or the external authentication mode (none, token or hmac).
+	 * The external authentication mode (none, token or hmac).
 	 */
-	private JsonNode auth;
-	private String role;
+	private String mode;
 	private String secret;
 	/**
 	 * Header holding the token or signature.
@@ -43,8 +46,4 @@ public class Webhook implements Serializable {
 	 */
 	@Builder.Default
 	private String encoding = "hex";
-	/**
-	 * Request headers passed to the script (case-insensitive).
-	 */
-	private List<String> headers;
 }

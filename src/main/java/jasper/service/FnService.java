@@ -6,33 +6,20 @@ import jasper.component.ConfigCache;
 import jasper.component.ScriptExecutorFactory;
 import jasper.component.ScriptRunner;
 import jasper.component.dto.LambdaRequest;
-import jasper.component.dto.LambdaRequest.RequestContext;
 import jasper.component.dto.LambdaResponse;
-import jasper.errors.NotFoundException;
+import jasper.domain.Template;
 import jasper.errors.ScriptException;
 import jasper.errors.UntrustedScriptException;
 import jasper.plugin.config.Fn;
-import jasper.plugin.config.Script;
-import jasper.security.Auth;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
-
-import java.util.List;
-
-import static jasper.security.AuthoritiesConstants.ADMIN;
-import static jasper.security.AuthoritiesConstants.EDITOR;
-import static jasper.security.AuthoritiesConstants.MOD;
-import static jasper.security.AuthoritiesConstants.USER;
-import static jasper.security.AuthoritiesConstants.VIEWER;
-import static org.apache.commons.lang3.StringUtils.isBlank;
 
 @Profile("fn")
 @Service
 public class FnService {
-	@Autowired
-	Auth auth;
 
 	@Autowired
 	ConfigCache configs;
@@ -43,33 +30,13 @@ public class FnService {
 	@Autowired
 	ScriptRunner scriptRunner;
 
-	/**
-	 * Run the script in the _fn/{tag} or fn/{tag} Template.
-	 */
 	@Bulkhead(name = "script")
+	@PreAuthorize("@auth.canRunFn(#fn)")
 	@Timed(value = "jasper.service", extraTags = {"service", "fn"}, histogram = true)
-	public LambdaResponse run(String tag, LambdaRequest request) throws UntrustedScriptException, ScriptException {
-		var template = configs.getFn(tag, auth.getOrigin())
-			.orElseThrow(() -> new NotFoundException("Function " + tag));
-		if (!configs.root().script(template.getTag(), auth.getOrigin())) throw new AccessDeniedException("Function " + tag);
-		var fn = configs.templateConfig(template, Fn.class);
-		if (!auth.canRunFn(tag)) throw new AccessDeniedException("Function " + tag);
-		var script = configs.templateConfig(template, Script.class);
-		if (isBlank(script.getScript())) throw new NotFoundException("Function " + tag);
-		var context = requestContext(auth);
-		return scriptExecutorFactory.call(template.getTag(), auth.getOrigin(), () -> scriptRunner.runLambda(auth.getOrigin(), template.getTag(), script, request.with(fn.getHeaders(), context)))
+	public LambdaResponse run(Template fn, LambdaRequest request) throws UntrustedScriptException, ScriptException {
+		if (!configs.root().script(fn.getTag(), fn.getOrigin())) throw new AccessDeniedException("Function " + fn.getTag());
+		var script = configs.templateConfig(fn, Fn.class);
+		return scriptExecutorFactory.call(fn.getTag(), fn.getOrigin(), () -> scriptRunner.runLambda(fn.getOrigin(), fn.getTag(), script, request))
 			.getResponse();
-	}
-
-	static RequestContext requestContext(Auth auth) {
-		var user = auth.getUserTag();
-		return new RequestContext(auth.getOrigin(), user == null ? null : user.toString(), role(auth));
-	}
-
-	private static String role(Auth auth) {
-		for (var role : List.of(ADMIN, MOD, EDITOR, USER, VIEWER)) {
-			if (auth.hasRole(role)) return role;
-		}
-		return null;
 	}
 }

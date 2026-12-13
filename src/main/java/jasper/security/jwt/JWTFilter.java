@@ -15,8 +15,8 @@ import org.springframework.web.filter.GenericFilterBean;
 
 import java.io.IOException;
 
-import static jasper.security.Auth.WEBHOOK_ORIGIN;
-import static jasper.security.Auth.requestOrigin;
+import static jasper.security.Auth.LOCAL_ORIGIN_HEADER;
+import static jasper.security.Auth.resolveOrigin;
 
 /**
  * Filters incoming requests and installs a Spring Security principal if a header corresponding to a valid user is
@@ -44,11 +44,10 @@ public class JWTFilter extends GenericFilterBean {
 		var httpServletRequest = (HttpServletRequest) servletRequest;
 		if (!"OPTIONS".equalsIgnoreCase(httpServletRequest.getMethod())) {
 			var route = httpServletRequest.getRequestURI();
-			var webhook = httpServletRequest.getAttribute(WEBHOOK_ORIGIN) != null;
-			if (webhook || route.startsWith("/api/") || route.startsWith("/pub/api/")) {
-				var origin = requestOrigin(props, httpServletRequest);
+			if (route.startsWith("/api/") || route.startsWith("/pub/api/")) {
+				var origin = resolveOrigin(props, httpServletRequest.getHeader(LOCAL_ORIGIN_HEADER));
 				var jwt = resolveToken(httpServletRequest);
-				if (webhook || configs.root().web(origin)) {
+				if (configs.root().web(origin)) {
 					if (tokenProvider.validateToken(jwt, origin)) {
 						SecurityContextHolder.getContext().setAuthentication(tokenProvider.getAuthentication(jwt, origin));
 					} else {

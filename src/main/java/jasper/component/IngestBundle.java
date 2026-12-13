@@ -37,11 +37,6 @@ public class IngestBundle {
 
 	@Timed(value = "jasper.bundle", histogram = true)
 	public void createOrUpdate(Bundle bundle, String origin, String parentUrl) {
-		createOrUpdate(bundle, origin, parentUrl, false);
-	}
-
-	@Timed(value = "jasper.bundle", histogram = true)
-	public void createOrUpdate(Bundle bundle, String origin, String parentUrl, boolean failFast) {
 		var logs = new ArrayList<Log>();
 		if (bundle.getRef() != null) for (var ref : bundle.getRef()) {
 			ref.setOrigin(origin);
@@ -49,13 +44,11 @@ public class IngestBundle {
 				try {
 					ingestRef.update(origin, ref, true);
 				} catch (ModifiedException e) {
-					if (failFast) throw e;
 					logger.warn("Duplicate ingesting Ref {}", ref.getUrl());
 				} catch (NotFoundException e) {
 					ingestRef.create(origin, ref);
 				}
 			} catch (Exception e) {
-				if (failFast) throw e;
 				logger.error("Error ingesting Ref {}", ref.getUrl(), e);
 				logs.add(new Log("Error ingesting Ref " + ref.getUrl(), e.getMessage()));
 			}
@@ -66,13 +59,11 @@ public class IngestBundle {
 				try {
 					ingestExt.update(ext);
 				} catch (ModifiedException e) {
-					if (failFast) throw e;
 					logger.error("Duplicate ingesting Ext {}", ext.getTag());
 				} catch (NotFoundException e) {
 					ingestExt.create(ext);
 				}
 			} catch (Exception e) {
-				if (failFast) throw e;
 				logger.error("Error ingesting Ext {}", ext.getTag(), e);
 				logs.add(new Log("Error ingesting Ext " + ext.getTag(), e.getMessage()));
 			}
@@ -83,13 +74,11 @@ public class IngestBundle {
 				try {
 					ingestUser.update(user);
 				} catch (ModifiedException e) {
-					if (failFast) throw e;
 					logger.error("Duplicate ingesting User {}", user.getTag());
 				} catch (NotFoundException e) {
 					ingestUser.create(user);
 				}
 			} catch (Exception e) {
-				if (failFast) throw e;
 				logger.error("Error ingesting User {}", user.getTag(), e);
 				logs.add(new Log("Error ingesting User " + user.getTag(), e.getMessage()));
 			}
@@ -100,13 +89,11 @@ public class IngestBundle {
 				try {
 					ingestPlugin.update(plugin);
 				} catch (ModifiedException e) {
-					if (failFast) throw e;
 					logger.error("Duplicate ingesting Plugin {}", plugin.getTag());
 				} catch (NotFoundException e) {
 					ingestPlugin.create(plugin);
 				}
 			} catch (Exception e) {
-				if (failFast) throw e;
 				logger.error("Error ingesting Plugin {}", plugin.getTag(), e);
 				logs.add(new Log("Error ingesting Plugin " + plugin.getTag(), e.getMessage()));
 			}
@@ -117,13 +104,11 @@ public class IngestBundle {
 				try {
 					ingestTemplate.update(template);
 				} catch (ModifiedException e) {
-					if (failFast) throw e;
 					logger.error("Duplicate ingesting Template {}", template.getTag());
 				} catch (NotFoundException e) {
 					ingestTemplate.create(template);
 				}
 			} catch (Exception e) {
-				if (failFast) throw e;
 				logger.error("Error ingesting Template {}", template.getTag(), e);
 				logs.add(new Log("Error ingesting Template " + template.getTag(), e.getMessage()));
 			}

@@ -1,7 +1,6 @@
 package jasper.config;
 
 import jakarta.servlet.ServletContext;
-import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,7 +47,7 @@ public class WebConfigurer implements ServletContextInitializer, WebServerFactor
     }
 
     @Override
-    public void onStartup(ServletContext servletContext) throws ServletException {
+    public void onStartup(ServletContext servletContext) {
         if (env.getActiveProfiles().length != 0) {
             log.info("Web application configuration, using profiles: {}", (Object[]) env.getActiveProfiles());
         }
@@ -115,10 +114,6 @@ public class WebConfigurer implements ServletContextInitializer, WebServerFactor
         return registration;
     }
 
-    static boolean isWebhook(String path) {
-        return path.equals("/pub/api/v1/webhook") || path.startsWith("/pub/api/v1/webhook/");
-    }
-
     /**
      * Functions and webhooks read the raw body of form PUT, PATCH and DELETE requests.
      */
@@ -128,7 +123,10 @@ public class WebConfigurer implements ServletContextInitializer, WebServerFactor
             @Override
             protected boolean shouldNotFilter(HttpServletRequest request) {
                 var path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
-                return path.equals("/api/v1/fn") || path.startsWith("/api/v1/fn/") || isWebhook(path);
+                return path.equals("/api/v1/fn")
+					|| path.startsWith("/api/v1/fn/")
+					|| path.equals("/pub/api/v1/webhook")
+					|| path.startsWith("/pub/api/v1/webhook/");
             }
         };
     }

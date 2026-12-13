@@ -1,20 +1,22 @@
 package jasper.security;
 
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.annotation.PostConstruct;
-import jakarta.servlet.http.HttpServletRequest;
 import jasper.component.ConfigCache;
 import jasper.component.ProfileManager;
+import jasper.component.dto.LambdaRequest;
 import jasper.config.Config.SecurityConfig;
 import jasper.config.Props;
 import jasper.config.WebSocketConfig;
 import jasper.domain.Ref;
+import jasper.domain.Template;
 import jasper.domain.User;
 import jasper.domain.proj.HasOrigin;
 import jasper.domain.proj.HasTags;
 import jasper.domain.proj.Tag;
 import jasper.errors.FreshLoginException;
 import jasper.errors.NotFoundException;
+import jasper.plugin.config.Fn;
+import jasper.plugin.config.Webhook;
 import jasper.repository.RefRepository;
 import jasper.repository.filter.Query;
 import jasper.repository.filter.RefFilter;
@@ -33,6 +35,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -45,12 +48,16 @@ import org.springframework.web.context.annotation.RequestScope;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -58,9 +65,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import static jasper.config.JacksonConfiguration.dump;
 import static jasper.component.Replicator.deletedTag;
 import static jasper.component.Replicator.isDeletorTag;
+import static jasper.config.JacksonConfiguration.dump;
 import static jasper.domain.proj.HasOrigin.isSubOrigin;
 import static jasper.domain.proj.Tag.matchesTag;
 import static jasper.domain.proj.Tag.matchesTemplate;
@@ -84,7 +91,9 @@ import static jasper.security.AuthoritiesConstants.ROLE_PREFIX;
 import static jasper.security.AuthoritiesConstants.USER;
 import static jasper.security.AuthoritiesConstants.VIEWER;
 import static java.net.URLDecoder.decode;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Optional.ofNullable;
+import static org.apache.commons.codec.binary.Hex.encodeHexString;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.apache.commons.lang3.StringUtils.isNotBlank;
 import static org.springframework.data.jpa.domain.Specification.where;
@@ -160,7 +169,6 @@ public class Auth {
 	public static final String USER_TAG_HEADER = "User-Tag";
 	public static final String USER_ROLE_HEADER = "User-Role";
 	public static final String LOCAL_ORIGIN_HEADER = "Local-Origin";
-	public static final String WEBHOOK_ORIGIN = Auth.class.getName() + ".webhookOrigin";
 	public static final String WRITE_ACCESS_HEADER = "Write-Access";
 	public static final String READ_ACCESS_HEADER = "Read-Access";
 	public static final String TAG_WRITE_ACCESS_HEADER = "Tag-Write-Access";
@@ -910,6 +918,50 @@ public class Auth {
 			.toList();
 	}
 
+	public boolean canRunFn(Template fn) {
+		if (fn == null) return false;
+		if (!canReadOrigin(fn.getOrigin())) return false;
+		var config = configs.templateConfig(fn, Fn.class);
+		if (!isBlank(config.getRole()) && !hasRole(config.getRole())) return false;
+		if (config.getAuth() == null) return true;
+		return captures(getTagWriteAccess(), qtList(origin, config.getAuth()));
+	}
+
+	public boolean canRunWebhook(Template webhook, LambdaRequest request, byte[] body) {
+		if (!canRunFn(webhook)) return false;
+		var config = configs.templateConfig(webhook, Webhook.class);
+		if (!webhook.getTag().startsWith("_") && isNotBlank(config.getSecret())) {
+			logger.error("{} Webhook {} secret is in a public Template", webhook.getOrigin(), webhook.getTag());
+			return false;
+		}
+		var mode = config.getMode();
+		if (mode.equals("none")) return isBlank(config.getSecret());
+		if (isBlank(config.getSecret())) return false;
+		var prefix = config.getPrefix() != null ? config.getPrefix() : mode.equals("token") ? "Bearer " : "";
+		var header = request.header(isNotBlank(config.getHeader()) ? config.getHeader() : mode.equals("token") ? "Authorization" : "X-Signature");
+		if (header == null || !header.startsWith(prefix)) return false;
+		var value = header.substring(prefix.length()).trim();
+		return switch (mode) {
+			case "token" -> MessageDigest.isEqual(value.getBytes(UTF_8), config.getSecret().getBytes(UTF_8));
+			case "hmac" -> {
+				try {
+					var mac = Mac.getInstance(config.getAlgorithm());
+					mac.init(new SecretKeySpec(config.getSecret().getBytes(UTF_8), config.getAlgorithm()));
+					var digest = mac.doFinal(body == null ? new byte[0] : body);
+					var expected = "base64".equalsIgnoreCase(config.getEncoding())
+						? Base64.getEncoder().encodeToString(digest)
+						: encodeHexString(digest);
+					if (!"base64".equalsIgnoreCase(config.getEncoding())) value = value.toLowerCase();
+					yield MessageDigest.isEqual(value.getBytes(UTF_8), expected.getBytes(UTF_8));
+				} catch (Exception e) {
+					logger.error("Invalid webhook HMAC config", e);
+					yield false;
+				}
+			}
+			default -> false;
+		};
+	}
+
 	public Specification<Ref> refReadSpec() {
 		var spec = where(hasRole(MOD)
 			? isOrigin(getSubOrigins())
@@ -1021,15 +1073,10 @@ public class Auth {
 	public String getOrigin() {
 		if (origin == null) {
 			origin = RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attribs
-				? requestOrigin(props, attribs.getRequest())
+				? resolveOrigin(props, attribs.getRequest().getHeader(LOCAL_ORIGIN_HEADER))
 				: props.getOrigin();
 		}
 		return origin;
-	}
-
-	public static String requestOrigin(Props props, HttpServletRequest request) {
-		if (request.getAttribute(WEBHOOK_ORIGIN) instanceof String origin) return origin;
-		return resolveOrigin(props, request.getHeader(LOCAL_ORIGIN_HEADER));
 	}
 
 	/**
@@ -1136,40 +1183,6 @@ public class Auth {
 			}
 		}
 		return tagWriteAccess;
-	}
-
-	/**
-	 * Is the function enabled by its _fn/{tag} or fn/{tag} Template (_fn or fn for a blank tag), does the user
-	 * have its role (default ROLE_USER), and write access to every tag in its auth list?
-	 */
-	public boolean canRunFn(String tag) {
-		return canRunTemplate("fn", tag);
-	}
-
-	/**
-	 * Fixed webhooks require the same role and write access as functions.
-	 */
-	public boolean canRunWebhook(String tag) {
-		return canRunTemplate("webhook", tag);
-	}
-
-	private boolean canRunTemplate(String prefix, String tag) {
-		var template = isBlank(tag) ? prefix : prefix + "/" + tag;
-		var config = ("fn".equals(prefix) ? configs.getFn(tag, getOrigin()) : configs.getWebhook(tag, getOrigin()))
-			.orElseThrow(() -> new NotFoundException(template + getOrigin()))
-			.getConfig();
-		if (config != null && config.hasNonNull("auth") && !config.get("auth").isArray()) return false;
-		return canRunTemplateConfig(config);
-	}
-
-	public boolean canRunTemplateConfig(ObjectNode config) {
-		if (config == null) return hasRole(USER);
-		var role = config.path("role").asText();
-		if (!hasRole(isBlank(role) ? USER : role)) return false;
-		for (var auth : config.path("auth")) {
-			if (!canWriteTag(auth.asText() + getOrigin())) return false;
-		}
-		return true;
 	}
 
 	public boolean hasAuthority(String authority) {

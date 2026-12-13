@@ -2,33 +2,34 @@ package jasper.plugin.config;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
 import lombok.Setter;
+import lombok.SuperBuilder;
 import lombok.extern.jackson.Jacksonized;
 
 import java.io.Serializable;
 import java.util.List;
 
-/**
- * Config of a fn/ Template, next to the {@link Script} fields.
- */
+import static jasper.security.AuthoritiesConstants.ANONYMOUS;
+import static jasper.security.AuthoritiesConstants.USER;
+
 @Getter
 @Setter
-@Jacksonized @Builder
+@NoArgsConstructor
+@AllArgsConstructor
+@Jacksonized @SuperBuilder
 @JsonInclude(Include.NON_NULL)
-public class Fn implements Serializable {
+public class Fn extends Script implements Serializable {
 	/**
 	 * Minimum role to call the function.
 	 */
 	@Builder.Default
-	private String role = "ROLE_USER";
+	private String role = ANONYMOUS;
 	/**
 	 * Tags the user must have write access to, in addition to the role.
 	 */
 	private List<String> auth;
-	/**
-	 * Request headers passed to the script (case-insensitive).
-	 */
-	private List<String> headers;
 }
