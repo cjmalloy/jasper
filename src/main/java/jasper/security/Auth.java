@@ -929,7 +929,7 @@ public class Auth {
 		if (!isBlank(config.getRole()) && !hasRole(config.getRole())) return false;
 		if (config.getAuth() == null) return true;
 		if (hasRole(MOD)) return true;
-		return captures(getTagWriteAccess(), qtList(origin, config.getAuth()));
+		return captures(getTagWriteAccess(), qtList(fn.getOrigin(), config.getAuth()));
 	}
 
 	public boolean canRunWebhook(String tag, String origin) {

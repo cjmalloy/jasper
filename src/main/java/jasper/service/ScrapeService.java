@@ -34,7 +34,7 @@ public class ScrapeService {
 		return mapper.domainToDto(ref);
 	}
 
-	@PreAuthorize("@auth.canRunFn('scrape/rss', '') and @auth.hasRole('ROLE_USER')")
+	@PreAuthorize("@auth.canRunFn('fn/scrape/rss', '') and @auth.hasRole('ROLE_USER')")
 	@Timed(value = "jasper.service", extraTags = {"service", "scrape"}, histogram = true)
 	public String rss(String url) throws IOException {
 		return scraper.rss(url);

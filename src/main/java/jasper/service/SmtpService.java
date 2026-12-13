@@ -6,6 +6,7 @@ import jasper.domain.Ref;
 import jasper.domain.Ref_;
 import jasper.repository.RefRepository;
 import jasper.repository.filter.RefFilter;
+import jasper.security.Auth;
 import jasper.service.dto.SmtpWebhookDto;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,9 +47,13 @@ public class SmtpService {
 	@Autowired
 	ConfigCache configs;
 
+	@Autowired
+	Auth auth;
+
 	@PreAuthorize("@auth.canRunWebhook('webhook/smtp', #origin)")
 	@Timed(value = "jasper.service", extraTags = {"service", "smtp"}, histogram = true)
 	public void create(SmtpWebhookDto email, String origin) {
+		if (isBlank(origin)) origin = auth.getOrigin();
 		refService.create(toRef(email, origin));
 	}
 
