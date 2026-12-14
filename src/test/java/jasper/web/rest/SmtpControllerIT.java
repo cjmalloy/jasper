@@ -138,6 +138,24 @@ class SmtpControllerIT {
 	}
 
 	@Test
+	void testSmtpExplicitDefaultOrigin() throws Exception {
+		props.getOverride().getServer().setScriptSelectors(List.of("", "@a"));
+		var t = new Template();
+		t.setTag("webhook/smtp");
+		t.setOrigin("@a");
+		templateRepository.save(t);
+
+		// An empty origin selects the default origin, not the Local-Origin
+		mockMvc.perform(post("/pub/api/v1/webhook/smtp?origin=")
+				.header("Local-Origin", "@a")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(EMAIL))
+			.andExpect(status().isForbidden());
+
+		assertThat(refRepository.findAll(hasTag("plugin/email"))).isEmpty();
+	}
+
+	@Test
 	void testSmtpOutsideScriptSelectors() throws Exception {
 		var t = new Template();
 		t.setTag("webhook/smtp");

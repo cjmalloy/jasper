@@ -918,7 +918,7 @@ public class Auth {
 	}
 
 	public boolean canRunFn(String tag, String origin) {
-		if (isBlank(origin)) origin = getOrigin();
+		if (origin == null) origin = getOrigin();
 		return canRunFn(configs.getFn(tag, origin));
 	}
 
@@ -933,7 +933,7 @@ public class Auth {
 	}
 
 	public boolean canRunWebhook(String tag, String origin) {
-		if (isBlank(origin)) origin = getOrigin();
+		if (origin == null) origin = getOrigin();
 		return canRunFn(configs.getWebhook(tag, origin));
 	}
 

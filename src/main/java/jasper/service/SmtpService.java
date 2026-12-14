@@ -54,7 +54,7 @@ public class SmtpService {
 	@PreAuthorize("@auth.canRunWebhook('webhook/smtp', #origin)")
 	@Timed(value = "jasper.service", extraTags = {"service", "smtp"}, histogram = true)
 	public void create(SmtpWebhookDto email, String origin) {
-		if (isBlank(origin)) origin = auth.getOrigin();
+		if (origin == null) origin = auth.getOrigin();
 		if (!configs.root().script("webhook/smtp", origin)) throw new AccessDeniedException("Webhook webhook/smtp" + origin);
 		refService.create(toRef(email, origin));
 	}

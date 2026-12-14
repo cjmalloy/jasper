@@ -1198,7 +1198,7 @@ Webhooks also check the `mode`: `none` (default), `token` (`Authorization: Beare
 The `header`, `prefix`, `algorithm` (default `HmacSHA256`) and `encoding` (`hex` or `base64`) can be configured.
 
 You can set the origin for the webhook or function request with the `?origin` query parameter.
-It defaults to the `Local-Origin` of the request.
+It defaults to the `Local-Origin` of the request. Use an empty `?origin=` to select the default origin.
 
 ## Remote Origin
 The `+plugin/origin` tag marks a Ref as a Remote Origin and associates it with a local alias. These may be either pulled from or pushed to.
