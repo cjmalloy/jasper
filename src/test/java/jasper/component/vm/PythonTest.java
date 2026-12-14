@@ -139,4 +139,43 @@ print("a" * 65_536)
 			.succeedsWithin(Duration.ofSeconds(2));
 	}
 
+	@Test
+	void testRunPythonPickleMainClass() throws IOException, ScriptException, NoSuchAlgorithmException {
+		// language=Python
+		var targetScript = """
+import pickle
+class Point:
+	def __init__(self, x):
+		self.x = x
+print(pickle.loads(pickle.dumps(Point(3))).x)
+		""";
+
+		var output = vm.runPython("", targetScript, "", 30_000);
+
+		assertThat(output).isEqualToIgnoringWhitespace("3");
+	}
+
+	@Test
+	void testRunPythonOutputBeforeLargeInput() {
+		// language=Python
+		var targetScript = """
+import sys
+print("a" * 1_000_000)
+print(len(sys.stdin.read()))
+		""";
+		var input = "b".repeat(1_000_000);
+
+		var future = CompletableFuture.supplyAsync(() -> {
+			try {
+				return vm.runPython("", targetScript, input, 30_000);
+			} catch (Exception e) {
+				throw new RuntimeException(e);
+			}
+		});
+		assertThat(future)
+			.succeedsWithin(Duration.ofSeconds(10))
+			.asString()
+			.endsWith("1000000\n");
+	}
+
 }

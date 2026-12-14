@@ -53,10 +53,14 @@ public class Python {
 	// Read the length-prefixed script from stdin, leaving the rest of stdin as the script input
 	// language=Python
 	private final String pythonVmWrapperScript = """
-import sys
+import sys, types
 size = int(sys.stdin.buffer.readline())
 script = sys.stdin.buffer.read(size).decode('utf-8')
-exec(compile(script, '<script>', 'exec'), {'__name__': '__main__', '__builtins__': __builtins__})
+# Run in a fresh module registered as __main__ so pickle can resolve script definitions
+main = types.ModuleType('__main__')
+main.__builtins__ = __builtins__
+sys.modules['__main__'] = main
+exec(compile(script, '<script>', 'exec'), main.__dict__)
 	""";
 
 	/**
@@ -114,15 +118,22 @@ exec(compile(script, '<script>', 'exec'), {'__name__': '__main__', '__builtins__
 		var builder = new ProcessBuilder(python, "-c", pythonVmWrapperScript);
 		builder.environment().put("JASPER_API", api);
 		var scriptProcess = builder.start();
-		try (var stdin = scriptProcess.getOutputStream()) {
-			var script = targetScript.getBytes(StandardCharsets.UTF_8);
-			stdin.write((script.length + "\n").getBytes(StandardCharsets.UTF_8));
-			stdin.write(script);
-			stdin.write(inputString.getBytes(StandardCharsets.UTF_8));
-			stdin.flush();
-		} catch (IOException e) {
-			logger.warn("Script terminated before receiving input.");
+		// Feed stdin concurrently so the script can write output before consuming all input
+		var writer = Thread.ofVirtual().start(() -> {
+			try (var stdin = scriptProcess.getOutputStream()) {
+				var script = targetScript.getBytes(StandardCharsets.UTF_8);
+				stdin.write((script.length + "\n").getBytes(StandardCharsets.UTF_8));
+				stdin.write(script);
+				stdin.write(inputString.getBytes(StandardCharsets.UTF_8));
+				stdin.flush();
+			} catch (IOException e) {
+				logger.warn("Script terminated before receiving input.");
+			}
+		});
+		try {
+			return runProcess(scriptProcess, timeoutMs);
+		} finally {
+			writer.interrupt();
 		}
-		return runProcess(scriptProcess, timeoutMs);
 	}
 }
