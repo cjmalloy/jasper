@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import jasper.config.Props;
 import jasper.errors.ScriptException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -35,7 +36,14 @@ class PythonTest {
 		python = python.replaceFirst("^~", System.getProperty("user.home"));
 		vm.props = new Props();
 		vm.props.setPython(python);
+		vm.prespawn = new Prespawn();
+		vm.prespawn.props = vm.props;
 		vm.api = "http://localhost:10344";
+	}
+
+	@AfterEach
+	public void close() {
+		vm.prespawn.close();
 	}
 
 	@Test

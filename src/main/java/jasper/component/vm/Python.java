@@ -44,6 +44,9 @@ public class Python {
 	@Autowired
 	Props props;
 
+	@Autowired
+	Prespawn prespawn;
+
 	@Value("http://localhost:${server.port}")
 	String api;
 
@@ -113,7 +116,8 @@ exec(compile(script, '<script>', 'exec'), {'__name__': '__main__', '__builtins__
 		}
 		var builder = new ProcessBuilder(python, "-c", pythonVmWrapperScript);
 		builder.environment().put("JASPER_API", api);
-		var scriptProcess = builder.start();
+		// Only the base interpreter is prespawned, to avoid idle processes for every venv
+		var scriptProcess = isNotBlank(requirements) ? builder.start() : prespawn.start(builder);
 		try (var stdin = scriptProcess.getOutputStream()) {
 			var script = targetScript.getBytes(StandardCharsets.UTF_8);
 			stdin.write((script.length + "\n").getBytes(StandardCharsets.UTF_8));

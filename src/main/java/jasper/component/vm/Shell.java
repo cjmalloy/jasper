@@ -22,15 +22,24 @@ public class Shell {
 	@Autowired
 	Props props;
 
+	@Autowired
+	Prespawn prespawn;
+
 	@Value("http://localhost:${server.port}")
 	String api;
 
+	// Read the NUL terminated script from stdin, leaving the rest of stdin as the script input
+	// language=Bash
+	private static final String WRAPPER = "IFS= read -r -d '' SCRIPT; exec \"$0\" -c \"$SCRIPT\" \"$0\"";
+
 	@Timed("jasper.vm")
 	public String runShellScript(String targetScript, String inputString, int timeoutMs) throws ScriptException, IOException {
-		var builder = new ProcessBuilder(props.getShell(), "-c", targetScript, props.getShell());
+		var builder = new ProcessBuilder(props.getShell(), "-c", WRAPPER, props.getShell());
 		builder.environment().put("JASPER_API", api);
-		var process = builder.start();
+		var process = prespawn.start(builder);
 		try (var writer = new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8)) {
+			writer.write(targetScript);
+			writer.write("\0");
 			writer.write(inputString);
 			writer.write("\n");
 			writer.flush();
