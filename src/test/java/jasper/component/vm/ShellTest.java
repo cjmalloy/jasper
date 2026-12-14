@@ -51,6 +51,20 @@ class ShellTest {
 	}
 
 	@Test
+	void testRunShellScriptEnvironment() throws IOException, ScriptException {
+		// language=Bash
+		var targetScript = """
+            echo "$JASPER_API"
+            cat
+        """;
+		var input = "$HOME \\n `x` ü";
+
+		var output = vm.runShellScript(targetScript, input, 30_000);
+
+		assertThat(output).isEqualTo("http://localhost:10344\n$HOME \\n `x` ü\n");
+	}
+
+	@Test
 	void testRunShellScriptTimeout() {
 		// language=Bash
 		var targetScript = """
