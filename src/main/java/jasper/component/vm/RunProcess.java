@@ -70,14 +70,16 @@ public class RunProcess {
 		// Snapshot descendants before killing the parent, since they reparent once it exits
 		var descendants = process.descendants().toList();
 		// Destroy the parent first so it cannot spawn new children
-		process.destroy();
+		// Signal through the handle since Process.destroy() closes stdin first, which blocks while a writer is stuck on a full pipe
+		var handle = process.toHandle();
+		handle.destroy();
 		descendants.forEach(ProcessHandle::destroy);
 		try {
 			if (!process.waitFor(1, TimeUnit.SECONDS)) {
-				process.destroyForcibly();
+				handle.destroyForcibly();
 			}
 		} catch (InterruptedException e) {
-			process.destroyForcibly();
+			handle.destroyForcibly();
 			Thread.currentThread().interrupt();
 		}
 		descendants.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
