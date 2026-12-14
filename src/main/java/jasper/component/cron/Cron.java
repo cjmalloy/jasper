@@ -239,7 +239,7 @@ public class Cron {
 			// Concurrent metadata writes lost the decrement, so no run response is left to remove
 			logger.warn("{} Regenerating stale run metadata {}", origin, url);
 			meta.regen(origin, ref);
-			refRepository.updateMetadata(url, origin, ref.getMetadata());
+			refRepository.updateMetadata(url, origin, ref.getModified(), ref.getMetadata());
 			messages.updateMetadata(ref);
 		}
 		var ran = new HashSet<CronRunner>();

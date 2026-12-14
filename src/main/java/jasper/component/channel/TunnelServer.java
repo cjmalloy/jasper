@@ -24,7 +24,7 @@ public interface TunnelServer {
 				.append("\n# ")
 				.append(isBlank(origin) ? "default" : origin)
 				.append("\n");
-			for (var u : userRepository.findAll(hasAuthorizedKeys().and(isOrigin(origin)))) {
+			for (var u : userRepository.findAllCurrent(hasAuthorizedKeys().and(isOrigin(origin)))) {
 				if (isBlank(u.getAuthorizedKeys())) continue;
 				if (nesting(u.getOrigin()) > nesting(origin)) continue;
 				logger.debug("Enabling SSH access for {}", u.getQualifiedTag());
