@@ -46,6 +46,7 @@ public class WebhookService {
 		var script = configs.templateConfig(webhook, Webhook.class);
 		var credentials = new ArrayList<>(List.of("authorization", "cookie", "x-signature"));
 		if (isNotBlank(script.getHeader())) credentials.add(script.getHeader());
-		return scriptExecutorFactory.call(webhook.getTag(), webhook.getOrigin(), () -> scriptRunner.runLambda(webhook.getOrigin(), webhook.getTag(), script, request.without(credentials)));
+		return scriptExecutorFactory.call(webhook.getTag(), webhook.getOrigin(), () ->
+			scriptRunner.runLambda(webhook.getOrigin(), webhook.getTag(), script, request.without(credentials)));
 	}
 }
