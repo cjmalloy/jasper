@@ -183,8 +183,8 @@ spring:
       console-available: true
   servlet:
     multipart:
-      max-file-size: 1MB
-      max-request-size: 1MB
+      # Functions and webhooks read the raw body
+      enabled: false
 
 server:
   servlet:
