@@ -15,7 +15,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.IOException;
 import java.net.URI;
 import java.util.Map;
 
@@ -51,11 +50,5 @@ public class OembedService {
 		} catch (Exception e) {
 			throw new NotFoundException(e.getMessage());
 		}
-	}
-
-	@PreAuthorize("@auth.canRunFn('fn/oembed/defaults', null)")
-	@Timed(value = "jasper.service", extraTags = {"service", "oembed"}, histogram = true)
-	public void restoreDefaults() throws IOException {
-		oembedProviders.defaults(auth.getOrigin());
 	}
 }
