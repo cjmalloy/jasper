@@ -40,7 +40,7 @@ public class FnService {
 	public LambdaResponse run(Template fn, LambdaRequest request) throws UntrustedScriptException, ScriptException {
 		if (!configs.root().script(fn.getTag(), fn.getOrigin())) throw new AccessDeniedException("Function " + fn.getTag());
 		var script = configs.templateConfig(fn, Fn.class);
-		if (isBlank(script.getScript())) throw new AccessDeniedException("Function " + fn.getTag() + " has no script");
-		return scriptExecutorFactory.call(fn.getTag(), fn.getOrigin(), () -> scriptRunner.runLambda(fn.getOrigin(), fn.getTag(), script, request.without(List.of("authorization", "cookie"))));
+		return scriptExecutorFactory.call(fn.getTag(), fn.getOrigin(), () ->
+			scriptRunner.runLambda(fn.getOrigin(), fn.getTag(), script, request.without(List.of("authorization", "cookie"))));
 	}
 }
