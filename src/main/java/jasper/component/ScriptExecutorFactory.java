@@ -6,6 +6,8 @@ import io.github.resilience4j.bulkhead.BulkheadFullException;
 import io.github.resilience4j.bulkhead.BulkheadRegistry;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import jasper.errors.ScriptException;
+import jasper.errors.UntrustedScriptException;
 import jasper.service.dto.PluginDto;
 import jasper.service.dto.TemplateDto;
 import org.slf4j.Logger;
@@ -15,6 +17,7 @@ import org.springframework.integration.annotation.ServiceActivator;
 import org.springframework.messaging.Message;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -28,6 +31,7 @@ import static jasper.config.BulkheadConfiguration.updateBulkheadConfig;
 import static jasper.domain.proj.Tag.defaultOrigin;
 import static jasper.domain.proj.Tag.localTag;
 import static jasper.domain.proj.Tag.tagOrigin;
+import static java.time.Duration.ZERO;
 import static java.time.Duration.ofMinutes;
 import static java.util.concurrent.CompletableFuture.runAsync;
 import static java.util.concurrent.ConcurrentHashMap.newKeySet;
@@ -115,7 +119,38 @@ public class ScriptExecutorFactory {
 		}
 	}
 
+	public interface ScriptCall<T> {
+		T call() throws UntrustedScriptException, ScriptException;
+	}
+
+	/**
+	 * Run in the calling thread without waiting for the per-tag/origin limit.
+	 *
+	 * @throws BulkheadFullException when the limit is reached
+	 */
+	public <T> T call(String tag, String origin, ScriptCall<T> call) throws UntrustedScriptException, ScriptException {
+		var res = getResources(tag, origin, ZERO);
+		try {
+			res.bulkhead().acquirePermission();
+		} catch (BulkheadFullException e) {
+			var config = res.bulkhead().getBulkheadConfig();
+			logger.warn("{} Rate limited {} (max {})", origin, tag, config.getMaxConcurrentCalls());
+			throw e;
+		}
+		var sample = start(meterRegistry);
+		try {
+			return call.call();
+		} finally {
+			sample.stop(res.timer());
+			res.bulkhead().onComplete();
+		}
+	}
+
 	private ScriptResources getResources(String tag, String origin) {
+		return getResources(tag, origin, ofMinutes(60));
+	}
+
+	private ScriptResources getResources(String tag, String origin, Duration maxWait) {
 		return resources.computeIfAbsent(tag + origin, k -> new ScriptResources(
 			Timer.builder("script.executor.task.duration")
 				.description("Duration of script executor tasks")
@@ -125,7 +160,7 @@ public class ScriptExecutorFactory {
 				.register(meterRegistry),
 			bulkheadRegistry.bulkhead(k, BulkheadConfig.custom()
 				.maxConcurrentCalls(configs.security(origin).scriptLimit(tag, origin))
-				.maxWaitDuration(ofMinutes(60))
+				.maxWaitDuration(maxWait)
 				.build())
 		));
 	}

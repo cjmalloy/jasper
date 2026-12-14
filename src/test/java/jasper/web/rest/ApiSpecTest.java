@@ -111,7 +111,8 @@ class ApiSpecTest {
 				for (var b : basePaths) {
 					for (var s : subPaths) {
 						var path = ("/" + b + "/" + s).replaceAll("/+", "/").replaceAll("/$", "")
-							.replaceAll("\\{(\\w+):[^}]*}", "{$1}");
+							.replaceAll("\\{(\\w+):[^}]*}", "{$1}")
+							.replaceAll("\\{\\*(\\w+)}", "{$1}");
 						for (var m : mapping.method()) {
 							var key = m.name() + " " + path;
 							if (!ResponseEntity.class.isAssignableFrom(method.getReturnType())) {

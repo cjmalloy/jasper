@@ -3,16 +3,20 @@ package jasper.security;
 import jakarta.annotation.PostConstruct;
 import jasper.component.ConfigCache;
 import jasper.component.ProfileManager;
+import jasper.component.dto.LambdaRequest;
 import jasper.config.Config.SecurityConfig;
 import jasper.config.Props;
 import jasper.config.WebSocketConfig;
 import jasper.domain.Ref;
+import jasper.domain.Template;
 import jasper.domain.User;
 import jasper.domain.proj.HasOrigin;
 import jasper.domain.proj.HasTags;
 import jasper.domain.proj.Tag;
 import jasper.errors.FreshLoginException;
 import jasper.errors.NotFoundException;
+import jasper.plugin.config.Fn;
+import jasper.plugin.config.Webhook;
 import jasper.repository.RefRepository;
 import jasper.repository.filter.Query;
 import jasper.repository.filter.RefFilter;
@@ -43,12 +47,16 @@ import org.springframework.web.context.annotation.RequestScope;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -56,9 +64,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import static jasper.config.JacksonConfiguration.dump;
 import static jasper.component.Replicator.deletedTag;
 import static jasper.component.Replicator.isDeletorTag;
+import static jasper.config.JacksonConfiguration.dump;
 import static jasper.domain.proj.HasOrigin.isSubOrigin;
 import static jasper.domain.proj.Tag.matchesTag;
 import static jasper.domain.proj.Tag.matchesTemplate;
@@ -82,7 +90,9 @@ import static jasper.security.AuthoritiesConstants.ROLE_PREFIX;
 import static jasper.security.AuthoritiesConstants.USER;
 import static jasper.security.AuthoritiesConstants.VIEWER;
 import static java.net.URLDecoder.decode;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Optional.ofNullable;
+import static org.apache.commons.codec.binary.Hex.encodeHexString;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.apache.commons.lang3.StringUtils.isNotBlank;
 import static org.springframework.data.jpa.domain.Specification.where;
@@ -907,6 +917,61 @@ public class Auth {
 			.toList();
 	}
 
+	public boolean canRunFn(String tag, String origin) {
+		if (origin == null) origin = getOrigin();
+		return canRunFn(configs.getFn(tag, origin));
+	}
+
+	public boolean canRunFn(Template fn) {
+		if (fn == null) return false;
+		if (!canReadOrigin(fn.getOrigin())) return false;
+		var config = configs.templateConfig(fn, Fn.class);
+		if (!isBlank(config.getRole()) && !hasRole(config.getRole())) return false;
+		if (config.getAuth() == null) return true;
+		if (hasRole(MOD)) return true;
+		return capturesAll(getTagWriteAccess(), qtList(fn.getOrigin(), config.getAuth()));
+	}
+
+	public boolean canRunWebhook(String tag, String origin) {
+		if (origin == null) origin = getOrigin();
+		return canRunFn(configs.getWebhook(tag, origin));
+	}
+
+	public boolean canRunWebhook(Template webhook, LambdaRequest request, byte[] body) {
+		if (!canRunFn(webhook)) return false;
+		var config = configs.templateConfig(webhook, Webhook.class);
+		if (!webhook.getTag().startsWith("_") && isNotBlank(config.getSecret())) {
+			logger.error("{} Webhook {} secret is in a public Template", webhook.getOrigin(), webhook.getTag());
+			return false;
+		}
+		var mode = isNotBlank(config.getMode()) ? config.getMode() : "token";
+		if (mode.equals("none")) return isBlank(config.getSecret());
+		if (isBlank(config.getSecret())) return false;
+		var prefix = config.getPrefix() != null ? config.getPrefix() : mode.equals("token") ? "Bearer " : "";
+		var header = request.header(isNotBlank(config.getHeader()) ? config.getHeader() : mode.equals("token") ? "Authorization" : "X-Signature");
+		if (header == null || !header.regionMatches(true, 0, prefix, 0, prefix.length())) return false;
+		var value = header.substring(prefix.length()).trim();
+		return switch (mode) {
+			case "token" -> MessageDigest.isEqual(value.getBytes(UTF_8), config.getSecret().getBytes(UTF_8));
+			case "hmac" -> {
+				try {
+					var mac = Mac.getInstance(config.getAlgorithm());
+					mac.init(new SecretKeySpec(config.getSecret().getBytes(UTF_8), config.getAlgorithm()));
+					var digest = mac.doFinal(body == null ? new byte[0] : body);
+					var expected = "base64".equalsIgnoreCase(config.getEncoding())
+						? Base64.getEncoder().encodeToString(digest)
+						: encodeHexString(digest);
+					if (!"base64".equalsIgnoreCase(config.getEncoding())) value = value.toLowerCase();
+					yield MessageDigest.isEqual(value.getBytes(UTF_8), expected.getBytes(UTF_8));
+				} catch (Exception e) {
+					logger.error("Invalid webhook HMAC config", e);
+					yield false;
+				}
+			}
+			default -> false;
+		};
+	}
+
 	public Specification<Ref> refReadSpec() {
 		var spec = where(hasRole(MOD)
 			? isOrigin(getSubOrigins())
@@ -945,6 +1010,17 @@ public class Auth {
 			if (captures(selector, target)) return true;
 		}
 		return false;
+	}
+
+	protected static boolean capturesAll(List<QualifiedTag> selectors, List<QualifiedTag> target) {
+		if (target == null) return true;
+		if (target.isEmpty()) return true;
+		if (selectors == null) return false;
+		if (selectors.isEmpty()) return false;
+		for (var t : target) {
+			if (!captures(selectors, t)) return false;
+		}
+		return true;
 	}
 
 	protected static boolean captures(List<QualifiedTag> selectors, QualifiedTag target) {

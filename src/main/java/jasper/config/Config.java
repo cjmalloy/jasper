@@ -60,6 +60,11 @@ public interface Config {
 		@Builder.Default
 		private List<String> cursorSeals = List.of("seal", "+seal", "_seal");
 		/**
+		 * Record the editor of each Ref as an audit seal: _seal/user/... or _seal/system/[<worker>/]<timestamp>.
+		 */
+		@Builder.Default
+		private boolean audit = false;
+		/**
 		 * Whitelist origins to be allowed web access.
 		 */
 		@Builder.Default
@@ -107,7 +112,7 @@ public interface Config {
 		@Builder.Default
 		private String keyType = "rsa";
 		/**
-		 * Bits for generated "ecdsa" (256, 384 or 521, default 256) and "rsa" (default 4096) keys.
+		 * Bits for generated "ecdsa" (256, 384 or 521, default 521) and "rsa" (default 4096) keys.
 		 */
 		@Builder.Default
 		private Integer keySize = null;
@@ -176,6 +181,16 @@ public interface Config {
 		@Builder.Default
 		private int maxConcurrentScripts = 100_000;
 		/**
+		 * Maximum concurrent function executions. Default 100_000.
+		 */
+		@Builder.Default
+		private int maxConcurrentFns = 100_000;
+		/**
+		 * Maximum concurrent webhook executions. Default 100_000.
+		 */
+		@Builder.Default
+		private int maxConcurrentWebhooks = 100_000;
+		/**
 		 * Maximum concurrent replication push/pull operations. Default 3.
 		 */
 		@Builder.Default
@@ -226,6 +241,7 @@ public interface Config {
 			if (isNotEmpty(server.getModSeals())) wrapped = wrapped.withModSeals(server.getModSeals());
 			if (isNotEmpty(server.getEditorSeals())) wrapped = wrapped.withEditorSeals(server.getEditorSeals());
 			if (isNotEmpty(server.getCursorSeals())) wrapped = wrapped.withCursorSeals(server.getCursorSeals());
+			if (server.getAudit() != null) wrapped = wrapped.withAudit(server.getAudit());
 			if (isNotEmpty(server.getWebOrigins())) wrapped = wrapped.withWebOrigins(server.getWebOrigins());
 			if (server.getMaxReplEntityBatch() != null) wrapped = wrapped.withMaxReplEntityBatch(server.getMaxReplEntityBatch());
 			if (isNotEmpty(server.getSshOrigins())) wrapped = wrapped.withSshOrigins(server.getSshOrigins());
@@ -241,6 +257,8 @@ public interface Config {
 			if (server.getMaxRequestsPeriod() != null) wrapped = wrapped.withMaxRequestsPeriod(server.getMaxRequestsPeriod());
 			if (server.getMaxConcurrentRequests() != null) wrapped = wrapped.withMaxConcurrentRequests(server.getMaxConcurrentRequests());
 			if (server.getMaxConcurrentScripts() != null) wrapped = wrapped.withMaxConcurrentScripts(server.getMaxConcurrentScripts());
+			if (server.getMaxConcurrentFns() != null) wrapped = wrapped.withMaxConcurrentFns(server.getMaxConcurrentFns());
+			if (server.getMaxConcurrentWebhooks() != null) wrapped = wrapped.withMaxConcurrentWebhooks(server.getMaxConcurrentWebhooks());
 			if (server.getMaxConcurrentReplication() != null) wrapped = wrapped.withMaxConcurrentReplication(server.getMaxConcurrentReplication());
 			if (server.getMaxConcurrentFetch() != null) wrapped = wrapped.withMaxConcurrentFetch(server.getMaxConcurrentFetch());
 			if (isNotBlank(server.getStorage())) wrapped = wrapped.withStorage(server.getStorage());

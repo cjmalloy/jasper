@@ -12,6 +12,8 @@ public class LocaleConfiguration implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         LocaleChangeInterceptor localeChangeInterceptor = new LocaleChangeInterceptor();
         localeChangeInterceptor.setParamName("language");
-        registry.addInterceptor(localeChangeInterceptor);
+        // Reading a parameter parses form bodies, which functions and webhooks read raw
+        registry.addInterceptor(localeChangeInterceptor)
+            .excludePathPatterns("/api/v1/fn/**", "/pub/api/v1/webhook/**");
     }
 }

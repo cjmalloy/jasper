@@ -45,8 +45,12 @@ public class Props {
 	 */
 	public String getWorkerOrigin() {
 		if (isNotEmpty(workload) && isNotBlank(worker)) {
-			var index = worker.replaceAll("\\D", "");
-			return workload[isBlank(index) ? 0 : parseInt(index)];
+			var index = worker.replaceAll("^.*?(\\d*)$", "$1");
+			try {
+				return workload[isBlank(index) ? 0 : parseInt(index)];
+			} catch (NumberFormatException | ArrayIndexOutOfBoundsException e) {
+				throw new IllegalStateException("Worker " + worker + " has no entry in workload of size " + workload.length, e);
+			}
 		} else {
 			return "";
 		}
@@ -256,6 +260,10 @@ public class Props {
 		 */
 		private List<String> cursorSeals;
 		/**
+		 * Override the server audit seal toggle.
+		 */
+		private Boolean audit;
+		/**
 		 * Override the server origins with web access.
 		 */
 		private List<String> webOrigins;
@@ -316,6 +324,14 @@ public class Props {
 		 * Override the server maximum concurrent script executions.
 		 */
 		private Integer maxConcurrentScripts;
+		/**
+		 * Override the server maximum concurrent function executions.
+		 */
+		private Integer maxConcurrentFns;
+		/**
+		 * Override the server maximum concurrent webhook executions.
+		 */
+		private Integer maxConcurrentWebhooks;
 		/**
 		 * Override the server maximum concurrent replication push/pull operations.
 		 */

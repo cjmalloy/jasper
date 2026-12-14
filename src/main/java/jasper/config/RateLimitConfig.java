@@ -37,9 +37,9 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 
+import static jasper.config.BulkheadConfiguration.updateBulkheadConfig;
 import static jasper.security.Auth.LOCAL_ORIGIN_HEADER;
 import static jasper.security.Auth.resolveOrigin;
-import static jasper.config.BulkheadConfiguration.updateBulkheadConfig;
 import static java.lang.String.format;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 

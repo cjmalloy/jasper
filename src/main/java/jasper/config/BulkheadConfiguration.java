@@ -43,6 +43,28 @@ public class BulkheadConfiguration {
 			.build());
 	}
 
+	/**
+	 * Functions run during an HTTP request, so fail fast instead of waiting.
+	 */
+	@Bean
+	public Bulkhead fnBulkhead() {
+		return registry.bulkhead("function", BulkheadConfig.custom()
+			.maxConcurrentCalls(configs.root().getMaxConcurrentFns())
+			.maxWaitDuration(ofSeconds(0))
+			.build());
+	}
+
+	/**
+	 * Webhooks run during an HTTP request, so fail fast instead of waiting.
+	 */
+	@Bean
+	public Bulkhead webhookBulkhead() {
+		return registry.bulkhead("web-hook", BulkheadConfig.custom()
+			.maxConcurrentCalls(configs.root().getMaxConcurrentWebhooks())
+			.maxWaitDuration(ofSeconds(0))
+			.build());
+	}
+
 	@Bean
 	public Bulkhead replBulkhead() {
 		return registry.bulkhead("repl", BulkheadConfig.custom()
@@ -75,6 +97,8 @@ public class BulkheadConfiguration {
 			logger.debug("Server config template updated, updating bulkhead configurations");
 			updateBulkheadConfig(httpBulkhead(), configs.root().getMaxConcurrentRequests());
 			updateBulkheadConfig(scriptBulkhead(), configs.root().getMaxConcurrentScripts());
+			updateBulkheadConfig(fnBulkhead(), configs.root().getMaxConcurrentFns());
+			updateBulkheadConfig(webhookBulkhead(), configs.root().getMaxConcurrentWebhooks());
 			updateBulkheadConfig(replBulkhead(), configs.root().getMaxConcurrentReplication());
 			updateBulkheadConfig(fetchBulkhead(), configs.root().getMaxConcurrentFetch());
 		}
