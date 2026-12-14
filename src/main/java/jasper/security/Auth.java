@@ -949,7 +949,7 @@ public class Auth {
 		if (isBlank(config.getSecret())) return false;
 		var prefix = config.getPrefix() != null ? config.getPrefix() : mode.equals("token") ? "Bearer " : "";
 		var header = request.header(isNotBlank(config.getHeader()) ? config.getHeader() : mode.equals("token") ? "Authorization" : "X-Signature");
-		if (header == null || !header.startsWith(prefix)) return false;
+		if (header == null || !header.regionMatches(true, 0, prefix, 0, prefix.length())) return false;
 		var value = header.substring(prefix.length()).trim();
 		return switch (mode) {
 			case "token" -> MessageDigest.isEqual(value.getBytes(UTF_8), config.getSecret().getBytes(UTF_8));

@@ -100,6 +100,10 @@ class WebhookControllerIT {
 				.content("hi"))
 			.andExpect(status().isAccepted())
 			.andExpect(content().string("1 hi"));
+		mockMvc.perform(post("/pub/api/v1/webhook/test")
+				.header("Authorization", "bearer s3cret")
+				.content("hi"))
+			.andExpect(status().isAccepted());
 	}
 
 	@Test
