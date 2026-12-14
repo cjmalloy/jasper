@@ -27,33 +27,38 @@ public class Shell {
 
 	// language=Sh
 	private final String wrapperScript = """
-set -e
-CURRENT_SHELL=$(basename "$0")
-IFS= read -r -d '' TARGET_SCRIPT
-IFS= read -r -d '' INPUT_STRING
-SCRIPT_DIR=$(mktemp -d)
-trap 'rm -rf "$SCRIPT_DIR"' EXIT
-SCRIPT_FILE="$SCRIPT_DIR/script.sh"
-printf '%s\\n' "$TARGET_SCRIPT" > "$SCRIPT_FILE"
-chmod +x "$SCRIPT_FILE"
-TIMEOUT_SECONDS=$((($1 + 999) / 1000))
-JASPER_API="$2" timeout "$TIMEOUT_SECONDS" "$CURRENT_SHELL" "$SCRIPT_FILE" << EOF
-$INPUT_STRING
-EOF
-    """;
+IFS= read -r -d '' JASPER_SCRIPT
+eval "unset JASPER_SCRIPT
+$JASPER_SCRIPT"
+""";
 
 	@Timed("jasper.vm")
 	public String runShellScript(String targetScript, String inputString, int timeoutMs) throws ScriptException, IOException {
-		var process = new ProcessBuilder(props.getShell(), "-c", wrapperScript, props.getShell(), String.valueOf(timeoutMs), api).start();
-		try (var writer = new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8)) {
-			writer.write(targetScript);
-			writer.write("\0"); // null character as delimiter
-			writer.write(inputString);
-			writer.write("\0"); // both inputs must be null terminated
-			writer.flush();
-		} catch (IOException e) {
-			logger.warn("Script terminated before receiving input.");
+		// Read the script from stdin since a single argument is limited to 128 KiB
+		var builder = new ProcessBuilder(props.getShell(), "-c", wrapperScript, props.getShell());
+		builder.environment().put("JASPER_API", api);
+		var process = builder.start();
+		// Feed stdin concurrently so a script that writes before reading cannot deadlock or escape the timeout
+		var inputThread = Thread.ofVirtual().start(() -> {
+			try (var writer = new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8)) {
+				writer.write(targetScript);
+				writer.write("\0"); // null character as delimiter
+				writer.write(inputString);
+				writer.write("\n");
+				writer.flush();
+			} catch (IOException e) {
+				logger.warn("Script terminated before receiving input.");
+			}
+		});
+		try {
+			return runProcess(process, timeoutMs);
+		} finally {
+			// The process has been destroyed, so a blocked write fails with a broken pipe
+			try {
+				inputThread.join(5_000);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
 		}
-		return runProcess(process, timeoutMs);
 	}
 }
