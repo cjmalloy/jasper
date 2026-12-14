@@ -4,8 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.annotation.Timed;
 import jasper.client.OembedClient;
-import jasper.component.OembedProviders;
+import jasper.component.ConfigCache;
 import jasper.errors.NotFoundException;
+import jasper.plugin.Oembed;
 import jasper.security.Auth;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,9 +16,9 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.IOException;
 import java.net.URI;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import static org.apache.commons.lang3.StringUtils.isBlank;
 
@@ -29,7 +30,7 @@ public class OembedService {
 	OembedClient oembedClient;
 
 	@Autowired
-	OembedProviders oembedProviders;
+	ConfigCache configs;
 
 	@Autowired
 	Auth auth;
@@ -43,7 +44,7 @@ public class OembedService {
 	@Timed(value = "jasper.service", extraTags = {"service", "oembed"}, histogram = true)
 	public JsonNode get(Map<String, String> params) {
 		if (isBlank(params.get("url"))) return null;
-		var config = oembedProviders.getProvider(auth.getOrigin(), params.get("url"));
+		var config = getProvider(auth.getOrigin(), params.get("url"));
 		if (config == null) return null;
 		params.put("format", "json");
 		try {
@@ -53,9 +54,21 @@ public class OembedService {
 		}
 	}
 
-	@PreAuthorize("@auth.canRunFn('fn/oembed/defaults', null)")
-	@Timed(value = "jasper.service", extraTags = {"service", "oembed"}, histogram = true)
-	public void restoreDefaults() throws IOException {
-		oembedProviders.defaults(auth.getOrigin());
+	private Oembed.Endpoints getProvider(String origin, String url) {
+		var providers = configs.getAllConfigs(origin, "+plugin/oembed", Oembed.class);
+		for (var p : providers) {
+			if (p == null) continue;
+			for (var e : p.getEndpoints()) {
+				if (e.getSchemes() == null || e.getSchemes().isEmpty()) {
+					if (url.startsWith(p.getProvider_url())) return e;
+					continue;
+				}
+				for (var s : e.getSchemes()) {
+					var regex = Pattern.quote(s).replace("*", "\\E.*\\Q");
+					if (url.matches(regex)) return e;
+				}
+			}
+		}
+		return null;
 	}
 }

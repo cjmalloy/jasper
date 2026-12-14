@@ -1,10 +1,10 @@
 package jasper.web.rest;
 
+import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
-import io.swagger.v3.oas.annotations.tags.Tag;
 import jasper.aop.ClearIdle;
 import jasper.service.ScrapeService;
 import jasper.service.dto.RefDto;
@@ -26,12 +26,12 @@ import java.util.concurrent.TimeUnit;
 
 import static jasper.domain.Ref.URL_LEN;
 
+@Hidden
 @Profile("proxy | file-cache")
 @ClearIdle
 @RestController
-@RequestMapping({"api/v1/scrape", "api/v1/fn/scrape"})
+@RequestMapping("api/v1/fn/scrape")
 @Validated
-@Tag(name = "Scrape")
 public class ScrapeController {
 
 	@Autowired
