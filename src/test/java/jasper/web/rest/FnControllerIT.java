@@ -190,6 +190,20 @@ class FnControllerIT {
 	}
 
 	@Test
+	void testResponseTextWithoutCharsetIsUtf8() throws Exception {
+		// language=Bash
+		var script = """
+			echo '{"response": {"headers": {"Content-Type": "text/html"}, "body": "caf\u00e9"}}'
+			""";
+		template("fn/test/html", Map.of("language", "shell", "script", script));
+
+		mockMvc.perform(get("/api/v1/fn/test/html"))
+			.andExpect(status().isOk())
+			.andExpect(header().string("Content-Type", "text/html;charset=UTF-8"))
+			.andExpect(content().bytes("caf\u00e9".getBytes(UTF_8)));
+	}
+
+	@Test
 	void testPrivateTemplateWins() throws Exception {
 		template("fn/test/private", Map.of("language", "shell", "script", "echo '{\"response\": {\"body\": \"public\"}}'"));
 		template("_fn/test/private", Map.of("language", "shell", "script", "echo '{\"response\": {\"body\": \"private\"}}'"));

@@ -38,7 +38,7 @@ public record LambdaResponse(
 			: response.body().getBytes(UTF_8);
 		if (body != null && headers.getContentType() == null) {
 			headers.setContentType(response.isBase64Encoded() ? APPLICATION_OCTET_STREAM : new MediaType(TEXT_PLAIN, UTF_8));
-		} else if (body != null && !response.isBase64Encoded() && headers.getContentType().getCharset() != null) {
+		} else if (body != null && !response.isBase64Encoded() && (headers.getContentType().getCharset() != null || headers.getContentType().getType().equals("text"))) {
 			// Text bodies are always encoded as UTF-8
 			headers.setContentType(new MediaType(headers.getContentType(), UTF_8));
 		}

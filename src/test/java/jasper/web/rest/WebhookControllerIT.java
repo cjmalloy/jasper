@@ -165,6 +165,26 @@ class WebhookControllerIT {
 	}
 
 	@Test
+	void testHmacAuthFormBody() throws Exception {
+		template("_webhook/test", "", Map.of(
+			"mode", "hmac",
+			"secret", "s3cret",
+			"language", "shell",
+			"script", ECHO));
+		// Not in canonical form, so re-encoding the parsed form would break the signature
+		var body = "b=hello+world&a=%7e";
+		var mac = Mac.getInstance("HmacSHA256");
+		mac.init(new SecretKeySpec("s3cret".getBytes(UTF_8), "HmacSHA256"));
+
+		mockMvc.perform(post("/pub/api/v1/webhook/test")
+				.header("X-Signature", encodeHexString(mac.doFinal(body.getBytes(UTF_8))))
+				.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+				.content(body))
+			.andExpect(status().isAccepted())
+			.andExpect(content().string(" " + body));
+	}
+
+	@Test
 	void testIngest() throws Exception {
 		// language=Bash
 		var script = """

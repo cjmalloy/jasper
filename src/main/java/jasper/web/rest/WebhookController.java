@@ -20,12 +20,13 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import static jasper.component.dto.LambdaRequest.request;
+import static jasper.config.WebConfigurer.RAW_BODY;
 import static jasper.component.dto.LambdaResponse.response;
 import static jasper.domain.proj.HasOrigin.ORIGIN_LEN;
 import static jasper.domain.proj.Tag.prefix;
@@ -63,8 +64,7 @@ public class WebhookController {
 	})
 	@RequestMapping(path = "pub/api/v1/webhook/{*tag}", method = { GET, POST, PUT, PATCH, DELETE })
 	ResponseEntity<byte[]> webhook(
-		// Read the raw body before @RequestParam parses form bodies
-		@RequestBody(required = false) byte[] body,
+		@RequestAttribute(name = RAW_BODY, required = false) byte[] body,
 		@PathVariable String tag,
 		@RequestParam(required = false) @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin,
 		HttpServletRequest request
