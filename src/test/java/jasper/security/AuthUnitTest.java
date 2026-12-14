@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static jasper.repository.spec.QualifiedTag.qt;
+import static jasper.repository.spec.QualifiedTag.qtList;
 import static jasper.repository.spec.QualifiedTag.selector;
 import static jasper.security.AuthoritiesConstants.ADMIN;
 import static jasper.security.AuthoritiesConstants.ANONYMOUS;
@@ -1675,5 +1676,13 @@ public class AuthUnitTest {
 
 		assertThat(auth.canSubscribeTo("/topic/ref/default/tag%3A%2F_secret"))
 			.isFalse();
+	}
+
+	@Test
+	void testCapturesAllRequiresEveryTarget() {
+		var required = qtList("", List.of("+news", "+admin"));
+
+		assertThat(Auth.capturesAll(qtList("", List.of("+news")), required)).isFalse();
+		assertThat(Auth.capturesAll(qtList("", List.of("+news", "+admin", "+other")), required)).isTrue();
 	}
 }

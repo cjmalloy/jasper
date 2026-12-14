@@ -39,6 +39,7 @@ import static org.assertj.core.api.Assertions.within;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -1130,7 +1131,7 @@ public class IngestIT {
 		try {
 			action.run();
 			var captor = ArgumentCaptor.forClass(Ref.class);
-			verify(mockMessages).updateRef(captor.capture());
+			verify(mockMessages).updateRef(captor.capture(), any());
 			return captor.getValue();
 		} finally {
 			setField(target, "messages", messages);
@@ -1223,6 +1224,51 @@ public class IngestIT {
 
 		assertThat(sent.getMetadata().isCascade()).isTrue();
 		assertThat(mapper.domainToDto(sent).getMetadata().isCascade()).isTrue();
+	}
+
+	@Test
+	void testUpdateNotifiesRemovedTags() {
+		var existing = new Ref();
+		existing.setUrl(URL);
+		existing.setTags(new ArrayList<>(List.of("+plugin/oembed", "public")));
+		ingest.create("", existing);
+		var ref = new Ref();
+		ref.setUrl(URL);
+		ref.setTags(new ArrayList<>(List.of("public")));
+		ref.setModified(existing.getModified());
+		Ingest target = getTargetObject(ingest);
+		var messages = getField(target, "messages");
+		var mockMessages = mock(Messages.class);
+		setField(target, "messages", mockMessages);
+		try {
+			ingest.update("", ref);
+
+			verify(mockMessages).updateRef(eq(ref), argThat(e -> e.getTags().contains("+plugin/oembed")));
+		} finally {
+			setField(target, "messages", messages);
+		}
+	}
+
+	@Test
+	void testPushNotifiesRemovedTags() {
+		var existing = new Ref();
+		existing.setUrl(URL);
+		existing.setTags(new ArrayList<>(List.of("+plugin/oembed", "public")));
+		ingest.create("", existing);
+		var ref = new Ref();
+		ref.setUrl(URL);
+		ref.setTags(new ArrayList<>(List.of("public")));
+		Ingest target = getTargetObject(ingest);
+		var messages = getField(target, "messages");
+		var mockMessages = mock(Messages.class);
+		setField(target, "messages", mockMessages);
+		try {
+			ingest.push("", ref, false, false);
+
+			verify(mockMessages).updateRef(eq(ref), argThat(e -> e.getTags().contains("+plugin/oembed")));
+		} finally {
+			setField(target, "messages", messages);
+		}
 	}
 
 	@Test

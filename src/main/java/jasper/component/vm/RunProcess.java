@@ -31,8 +31,10 @@ public class RunProcess {
 			Thread.currentThread().interrupt();
 			throw new ScriptException("Script execution interrupted", ""+errors + output);
 		}
+		// Destroying the process closes its streams, so drain them first if it exited on its own
+		if (finished) joinReaders(outputThread, errorThread);
 		destroyTree(process);
-		joinReaders(outputThread, errorThread);
+		if (!finished) joinReaders(outputThread, errorThread);
 		if (!finished) {
 			throw new ScriptException("Script execution timed out", ""+errors + output);
 		}

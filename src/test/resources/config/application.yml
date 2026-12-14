@@ -29,6 +29,7 @@ logging:
 spring:
   profiles:
     active: 'test,scripts'
+    include: 'fn,webhook'
   application:
     name: jasper
   datasource:
@@ -40,6 +41,9 @@ spring:
       hikari:
           poolName: Hikari
           auto-commit: false
+          # Cached Spring contexts share one database. Keep it alive without reserving a full pool per context.
+          minimum-idle: 1
+          idle-timeout: 10000
   http:
     converters:
       preferred-json-mapper: jackson2

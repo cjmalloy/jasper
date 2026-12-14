@@ -1,8 +1,8 @@
 package jasper.component;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.github.benmanes.caffeine.cache.Cache;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.github.benmanes.caffeine.cache.Cache;
 import jakarta.annotation.PostConstruct;
 import jasper.component.dto.ComponentDtoMapper;
 import jasper.config.Config.SecurityConfig;
@@ -167,6 +167,8 @@ public class ConfigCache {
 		"template-defaults-cache",
 		"template-dto-cache",
 		"template-dto-page-cache",
+		"fn-cache",
+		"webhook-cache",
 	}, allEntries = true, beforeInvocation = true)
 	public void clearTemplateCache() {
 		securityListeners.forEach(listener -> listener.accept(""));
@@ -189,11 +191,19 @@ public class ConfigCache {
 		clearTemplateCache(origin, null);
 	}
 
+	public void clearOembedCache(String origin) {
+		// Evict the providers first, otherwise the config cache cooldown could refill embeds from stale providers
+		var providers = cacheManager.getCache("config-cache");
+		if (providers != null) providers.evict("+plugin/oembed" + origin(origin));
+		evict(origin, false, "oembed-cache");
+		logger.debug("{} Cleared oEmbed cache.", origin);
+	}
+
 	/**
 	 * Only notifies security listeners when the changed template may be _config/security (tag is null, matches, or deletes it).
 	 */
 	public void clearTemplateCache(String origin, String tag) {
-		evict(origin, false, "template-cache", "template-config-cache", "template-schemas-cache", "template-defaults-cache", "template-dto-cache");
+		evict(origin, false, "template-cache", "template-config-cache", "template-schemas-cache", "template-defaults-cache", "template-dto-cache", "fn-cache", "webhook-cache");
 		// Security config is inherited by sub-origins
 		evict(origin, true, "template-cache-wrapped");
 		if (tag == null || "_config/security".equals(isDeletorTag(tag) ? deletedTag(tag) : tag)) securityListeners.forEach(listener -> listener.accept(origin(origin)));
@@ -341,6 +351,37 @@ public class ConfigCache {
 	@Cacheable(value = "template-cache", key = "#template + #origin")
 	public Optional<Template> getTemplate(String template, String origin) {
 		return templateRepository.findByTemplateAndOrigin(template, origin);
+	}
+
+	/**
+	 * The private _fn/{tag} Template, or the public fn/{tag} Template.
+	 * A blank tag selects the bare _fn or fn Template.
+	 */
+	@Cacheable(value = "fn-cache", key = "{#origin, #tag ?: ''}")
+	public Template getFn(String tag, String origin) {
+		return getPrefixedTemplate(tag, origin);
+	}
+
+	/**
+	 * The private _webhook/{tag} Template, or the public webhook/{tag} Template.
+	 * A blank tag selects the bare _webhook or webhook Template.
+	 */
+	@Cacheable(value = "webhook-cache", key = "{#origin, #tag ?: ''}")
+	public Template getWebhook(String tag, String origin) {
+		return getPrefixedTemplate(tag, origin);
+	}
+
+	private Template getPrefixedTemplate(String tag, String origin) {
+		return templateRepository.findByTemplateAndOrigin("_" + tag, origin)
+			.or(() -> templateRepository.findByTemplateAndOrigin(tag, origin))
+			.orElse(null);
+	}
+
+	/**
+	 * Convert a Template config to the given type, using defaults for a missing config.
+	 */
+	public <T> T templateConfig(Template template, Class<T> toValueType) {
+		return objectMapper.convertValue(template.getConfig() == null ? objectMapper.createObjectNode() : template.getConfig(), toValueType);
 	}
 
 	@Cacheable(value = "template-cache", key = "'_config/server'")

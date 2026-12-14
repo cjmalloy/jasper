@@ -1,10 +1,13 @@
 package jasper.component;
 
-import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.annotation.Timed;
 import jasper.component.dto.Bundle;
 import jasper.component.dto.ComponentDtoMapper;
+import jasper.component.dto.LambdaBundle;
+import jasper.component.dto.LambdaRequest;
+import jasper.component.dto.LambdaResponse;
 import jasper.component.script.ScriptDefaults;
 import jasper.component.vm.JavaScript;
 import jasper.component.vm.Python;
@@ -19,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.NoSuchAlgorithmException;
 
@@ -63,8 +67,7 @@ public class ScriptRunner {
 	@Qualifier("yamlMapper")
 	ObjectMapper yamlMapper;
 
-	@Timed("jasper.scripts")
-	public void validateScript(String script) throws UntrustedScriptException {
+	void validateScript(String script) throws UntrustedScriptException {
 		if (isEmpty(configs.root().getScriptWhitelist())) return;
 		try {
 			var scriptHash = encodeHexString(getInstance("SHA-256").digest(script.getBytes(StandardCharsets.UTF_8)));
@@ -92,18 +95,7 @@ public class ScriptRunner {
 		logger.info("{} Running script {} on {} ({})", ref.getOrigin(), scriptTag, ref.getTitle(), ref.getUrl());
 		String input;
 		try {
-			switch (config.getFormat().toLowerCase()) {
-			case "json":
-				input = objectMapper.writeValueAsString(mapper.domainToDto(ref));
-				break;
-			case "yaml":
-				input = yamlMapper.writeValueAsString(mapper.domainToDto(ref));
-				break;
-			default:
-				logger.error("{} Script {} format not supported {}", ref.getOrigin(), scriptTag, config.getLanguage());
-				tagger.attachError(ref.getOrigin(), ref, "Script runtime not supported: " + config.getLanguage());
-				return;
-			}
+			input = parseData(mapper.domainToDto(ref), config);
 		} catch (Exception e) {
 			logger.error("{} Error serializing script {} input", ref.getOrigin(), scriptTag, e);
 			tagger.attachError(ref.getUrl(), ref.getOrigin(), "Error serializing script " + scriptTag + " input");
@@ -111,21 +103,7 @@ public class ScriptRunner {
 		}
 		String output;
 		try {
-			switch (config.getLanguage().toLowerCase()) {
-			case "javascript":
-				output = jsVm.runJavaScript(config.getScript(), input, config.getTimeoutMs());
-				break;
-			case "python":
-				output = pythonVm.runPython(config.getRequirements(), config.getScript(), input, config.getTimeoutMs());
-				break;
-			case "shell":
-				output = shell.runShellScript(config.getScript(), input, config.getTimeoutMs());
-				break;
-			default:
-				logger.error("{} Script {} runtime not supported {}", ref.getOrigin(), scriptTag, config.getLanguage());
-				tagger.attachError(ref.getOrigin(), ref, "Script " + scriptTag + " runtime not supported: " + config.getLanguage());
-				return;
-			}
+			output = runScripts(input, config);
 		} catch (ScriptException e) {
 			logger.error("{} Error running script {} on {} ({}): {}", ref.getOrigin(), scriptTag, ref.getTitle(), ref.getUrl(), getMessage(e));
 			tagger.attachError(ref.getUrl(), ref.getOrigin(), getMessage(e), e.getLogs());
@@ -138,17 +116,7 @@ public class ScriptRunner {
 		if (isBlank(output)) return;
 		Bundle bundle;
 		try {
-			switch (config.getFormat().toLowerCase()) {
-			case "json":
-				bundle = objectMapper.readValue(output, new TypeReference<Bundle>() {});
-				break;
-			case "yaml":
-				bundle = yamlMapper.readValue(output, new TypeReference<Bundle>() {});
-				break;
-			default:
-				// Unreachable
-				throw new IllegalStateException();
-			}
+			bundle = writeBundle(output, config, Bundle.class);
 		} catch (Exception e) {
 			logger.error("{} Error parsing script {} return value", ref.getOrigin(), scriptTag, e);
 			tagger.attachError(ref.getUrl(), ref.getOrigin(), "Error parsing script " + scriptTag + " output", output);
@@ -157,4 +125,68 @@ public class ScriptRunner {
 		ingest.createOrUpdate(bundle, ref.getOrigin(), ref.getUrl());
 	}
 
+	@Timed("jasper.scripts")
+	public LambdaResponse runLambda(String origin, String tag, Script config, LambdaRequest request) throws UntrustedScriptException, ScriptException {
+		if (config == null || isBlank(config.getScript())) {
+			return scriptDefaults.runLambda(tag, request);
+		}
+		validateScript(config.getScript());
+		logger.info("{} Running script {}", origin, tag);
+		var url = "tag:/" + tag;
+		String input;
+		try {
+			input = parseData(request, config);
+		} catch (JsonProcessingException e) {
+			logger.error("{} Error serializing script {} input", origin, tag, e);
+			throw new ScriptException("Error serializing script " + tag + " input", null);
+		}
+		String output;
+		try {
+			output = runScripts(input, config);
+		} catch (ScriptException e) {
+			logger.error("{} Error running script {}: {}", origin, tag, getMessage(e));
+			tagger.attachError(url, origin, getMessage(e), e.getLogs());
+			throw e;
+		} catch (Exception e) {
+			logger.error("{} Error running script {}: {}", origin, tag, getMessage(e));
+			tagger.attachError(url, origin, getMessage(e));
+			throw new ScriptException(getMessage(e), null);
+		}
+		if (isBlank(output)) return null;
+		LambdaBundle bundle;
+		try {
+			bundle = writeBundle(output, config, LambdaBundle.class);
+		} catch (Exception e) {
+			logger.error("{} Error parsing script {} return value", origin, tag, e);
+			tagger.attachError(url, origin, "Error parsing script " + tag + " output", output);
+			throw new ScriptException("Error parsing script output", null);
+		}
+		ingest.createOrUpdate(bundle, origin, url);
+		return bundle.getResponse();
+	}
+
+	String runScripts(String input, Script config) throws ScriptException, IOException, NoSuchAlgorithmException {
+		return switch (config.getLanguage().toLowerCase()) {
+			case "javascript" -> jsVm.runJavaScript(config.getScript(), input, config.getTimeoutMs());
+			case "python" -> pythonVm.runPython(config.getRequirements(), config.getScript(), input, config.getTimeoutMs());
+			case "shell" -> shell.runShellScript(config.getScript(), input, config.getTimeoutMs());
+			default -> throw new ScriptException("Script runtime not supported: " + config.getLanguage(), null);
+		};
+	}
+
+	<T extends Bundle> T writeBundle(String output, Script config, Class<T> type) throws JsonProcessingException, ScriptException {
+		return switch (config.getFormat().toLowerCase()) {
+			case "json" -> objectMapper.readValue(output, type);
+			case "yaml" -> yamlMapper.readValue(output, type);
+			default -> throw new ScriptException("Script format not supported: " + config.getFormat(), null);
+		};
+	}
+
+	String parseData(Object input, Script config) throws JsonProcessingException, ScriptException {
+		return switch (config.getFormat().toLowerCase()) {
+			case "json" -> objectMapper.writeValueAsString(input);
+			case "yaml" -> yamlMapper.writeValueAsString(input);
+			default -> throw new ScriptException("Script format not supported: " + config.getFormat(), null);
+		};
+	}
 }

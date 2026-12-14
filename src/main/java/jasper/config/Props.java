@@ -325,6 +325,14 @@ public class Props {
 		 */
 		private Integer maxConcurrentScripts;
 		/**
+		 * Override the server maximum concurrent function executions.
+		 */
+		private Integer maxConcurrentFns;
+		/**
+		 * Override the server maximum concurrent webhook executions.
+		 */
+		private Integer maxConcurrentWebhooks;
+		/**
 		 * Override the server maximum concurrent replication push/pull operations.
 		 */
 		private Integer maxConcurrentReplication;

@@ -3,6 +3,7 @@ package jasper.domain.proj;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import static org.apache.commons.lang3.StringUtils.isBlank;
+import static org.apache.commons.lang3.StringUtils.removeStart;
 
 public interface Tag extends Cursor {
 	String REGEX = "[_+]?[a-z0-9]+(?:[./][a-z0-9]+)*";
@@ -177,6 +178,7 @@ public interface Tag extends Cursor {
 	}
 
 	static String prefix(String prefix, String tag) {
+		tag = removeStart(tag, "/");
 		if (isBlank(prefix)) return tag;
 		if (isBlank(tag)) return prefix;
 		var sign = sign(tag);

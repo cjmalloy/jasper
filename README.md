@@ -6,7 +6,7 @@ Knowledge Management Server
 [![Gatling](https://github.com/cjmalloy/jasper/actions/workflows/gatling.yml/badge.svg)](https://cjmalloy.github.io/jasper/reports/latest-gatling/)
 [![E2E](https://github.com/cjmalloy/jasper/actions/workflows/e2e.yml/badge.svg)](https://cjmalloy.github.io/jasper/reports/latest-e2e/)
 [![Dependabot](https://img.shields.io/endpoint?url=https://cjmalloy.github.io/jasper/reports/dependabot-badge.json)](https://github.com/cjmalloy/jasper/security/dependabot)
-[![OpenAPI](https://img.shields.io/badge/OpenAPI-1.5.5-brightgreen)](https://editor.swagger.io/?url=https://raw.githubusercontent.com/cjmalloy/jasper/refs/heads/master/src/main/resources/swagger/api.yml)
+[![OpenAPI](https://img.shields.io/badge/OpenAPI-1.5.6-brightgreen)](https://editor.swagger.io/?url=https://raw.githubusercontent.com/cjmalloy/jasper/refs/heads/master/src/main/resources/swagger/api.yml)
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/jasper)](https://artifacthub.io/packages/helm/jasper/jasper)
 
 ## Quickstart
@@ -657,6 +657,8 @@ It supports the following configuration options:
 | `JASPER_OVERRIDE_SERVER_MAX_REQUESTS_PERIOD`        | Override the server refresh period for the global `maxRequests` rate limit (e.g. `1s`).                                                                                                | `500ns`                                                                                                                                                                                                                                                                                                                          |
 | `JASPER_OVERRIDE_SERVER_MAX_CONCURRENT_REQUESTS`    | Override the server global maximum concurrent HTTP requests (across all origins).                                                                                                      | `500`                                                                                                                                                                                                                                                                                                                            |
 | `JASPER_OVERRIDE_SERVER_MAX_CONCURRENT_SCRIPTS`     | Override the server maximum concurrent script executions.                                                                                                                              | `100_000`                                                                                                                                                                                                                                                                                                                        |
+| `JASPER_OVERRIDE_SERVER_MAX_CONCURRENT_FNS`         | Override the server maximum concurrent function executions.                                                                                                                            | `100_000`                                                                                                                                                                                                                                                                                                                        |
+| `JASPER_OVERRIDE_SERVER_MAX_CONCURRENT_WEBHOOKS`    | Override the server maximum concurrent webhook executions.                                                                                                                             | `100_000`                                                                                                                                                                                                                                                                                                                        |
 | `JASPER_OVERRIDE_SERVER_MAX_CONCURRENT_REPLICATION` | Override the server maximum concurrent replication push/pull operations.                                                                                                               | `3`                                                                                                                                                                                                                                                                                                                              |
 | `JASPER_OVERRIDE_SERVER_MAX_CONCURRENT_FETCH`       | Override the server maximum concurrent fetch operations (scraping).                                                                                                                    | `10`                                                                                                                                                                                                                                                                                                                             |
 | `JASPER_OVERRIDE_SERVER_STORAGE`                    | Override the server default storage provider (`local`, `gcs` or `s3`). Setting `local` clears the default bucket.                                                                      |                                                                                                                                                                                                                                                                                                                                  |
@@ -713,6 +715,8 @@ different nodes to run different workloads.
 | `hostWhitelist`            | Whitelist of domains allowed to fetch from. If empty, all hosts are allowed (except blacklist). | `null` (all allowed)                       |
 | `hostBlacklist`            | Blacklist of domains not allowed to fetch from. Takes precedence over whitelist.                | `["*.local"]`                              |
 | `maxConcurrentScripts`     | Maximum concurrent script executions server-wide.                                               | `100_000`                                  |
+| `maxConcurrentFns`         | Maximum concurrent function executions server-wide.                                             | `100_000`                                  |
+| `maxConcurrentWebhooks`    | Maximum concurrent webhook executions server-wide.                                              | `100_000`                                  |
 | `maxConcurrentReplication` | Maximum concurrent replication push/pull operations.                                            | `3`                                        |
 | `maxRequests`              | Global maximum HTTP requests across all origins every `maxRequestsPeriod`.                      | `500`                                      |
 | `maxRequestsPeriod`        | Refresh period for the global `maxRequests` rate limit (ISO-8601 duration).                     | `"PT0.0000005S"` (500 nanoseconds)         |
@@ -879,6 +883,9 @@ The `preload` profile lets you preload static files. Zip files in the preload fo
 `$JASPER_STORAGE/$JASPER_LOCAL_ORIGIN/preload` is used.
 
 The `scripts` profile enables server side scripting through the `plugin/delta` Plugin.
+
+The `fn` and `webhook` profiles enable [functions and webhooks](#functions-and-webhooks). They do not need the
+`scripts` profile.
 
 ## Access Control
 Jasper uses a combination of simple roles and Tag Based Access Control (TBAC). There are five
@@ -1146,6 +1153,52 @@ const timePlugin = {
   },
 };
 ```
+
+### Functions and webhooks
+Templates can also expose scripts over HTTP. They are enabled with the `fn` and `webhook` profiles.
+Use functions for browser requests (CSRF protection on writes) and webhooks for service-to-service requests
+without CSRF tokens.
+
+| Endpoint                    | Template                            |
+|-----------------------------|-------------------------------------|
+| `/api/v1/fn/{tag}`          | `_fn/{tag}` or `fn/{tag}`           |
+| `/pub/api/v1/webhook/{tag}` | `_webhook/{tag}` or `webhook/{tag}` |
+
+Without a `{tag}`, the bare `_fn`/`fn` or `_webhook`/`webhook` Template runs.
+
+The script receives the request on stdin (`httpMethod`, `path`, `queryStringParameters`, `headers`, `body`,
+`isBase64Encoded`).
+The script writes a normal bundle, plus an optional Lambda `response`:
+
+```json
+{
+  "ref": [],
+  "response": {
+    "statusCode": 200,
+    "headers": { "Cache-Control": "max-age=60" },
+    "body": "{\"ok\": true}",
+    "isBase64Encoded": false
+  }
+}
+```
+
+Without a `response` the server returns `204 No Content`. Set `isBase64Encoded` to return binary data.
+Bundle entities are created or updated in the origin of the request. If a database write fails, the request is still returned as generated, so use the API to write from inside the script to
+check if a write has succeeded.
+Like other scripts, the Template must match the `scriptSelectors` of the origin and the per origin script limits
+apply. Server-wide, functions and webhooks are limited by `maxConcurrentFns` and `maxConcurrentWebhooks` instead of
+`maxConcurrentScripts`. Requests over a limit get `503 Service Unavailable`.
+
+You may restrict access to a function or webhook by adding `role` or `auth` to the config.  
+`role` is the minimum role required (none by default).  
+`auth` is a list of tags the user must have write access to.
+
+Webhooks also check the `mode`: `none` (default), `token` (`Authorization: Bearer {secret}`), or `hmac`
+(signature of the body in `X-Signature`). `token` and `hmac` require a `secret` in a private `_webhook/` Template.
+The `header`, `prefix`, `algorithm` (default `HmacSHA256`) and `encoding` (`hex` or `base64`) can be configured.
+
+You can set the origin for the webhook or function request with the `?origin` query parameter.
+It defaults to the `Local-Origin` of the request. Use an empty `?origin=` to select the default origin.
 
 ## Remote Origin
 The `+plugin/origin` tag marks a Ref as a Remote Origin and associates it with a local alias. These may be either pulled from or pushed to.

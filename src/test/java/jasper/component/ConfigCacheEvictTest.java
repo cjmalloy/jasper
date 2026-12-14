@@ -6,6 +6,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -115,6 +116,23 @@ public class ConfigCacheEvictTest {
 	}
 
 	@Test
+	void testClearFnAndWebhookCacheByOrigin() {
+		put("fn-cache", List.of("@a", "test"));
+		put("fn-cache", List.of("@b", "test"));
+		put("fn-cache", List.of("", ""));
+		put("webhook-cache", List.of("@a", ""));
+		put("webhook-cache", List.of("@b", "test"));
+
+		configCache.clearTemplateCache("@a", "fn/test");
+
+		assertThat(cached("fn-cache", List.of("@a", "test"))).isFalse();
+		assertThat(cached("fn-cache", List.of("@b", "test"))).isTrue();
+		assertThat(cached("fn-cache", List.of("", ""))).isTrue();
+		assertThat(cached("webhook-cache", List.of("@a", ""))).isFalse();
+		assertThat(cached("webhook-cache", List.of("@b", "test"))).isTrue();
+	}
+
+	@Test
 	void testClearTemplateCacheLocalConfig() {
 		put("template-cache", "_config/server");
 		put("template-cache", "_config/index");
@@ -168,5 +186,23 @@ public class ConfigCacheEvictTest {
 		configCache.clearTemplateCache("@c", "_config/security/deleted");
 
 		assertThat(updated).containsExactly("@b", "@c");
+	}
+
+	@Test
+	void testClearOembedCacheByOrigin() {
+		put("oembed-cache", Arrays.asList("@a", null, null, null, "https://www.youtube.com/watch?v=x"));
+		put("oembed-cache", Arrays.asList("@b", null, null, null, "https://www.youtube.com/watch?v=x"));
+		put("oembed-cache", Arrays.asList("", null, null, null, "https://www.youtube.com/watch?v=x"));
+		put("config-cache", "+plugin/oembed@a");
+		put("config-cache", "+plugin/oembed@b");
+
+		configCache.clearOembedCache("@a");
+		configCache.clearOembedCache("default");
+
+		assertThat(cached("oembed-cache", Arrays.asList("@a", null, null, null, "https://www.youtube.com/watch?v=x"))).isFalse();
+		assertThat(cached("oembed-cache", Arrays.asList("@b", null, null, null, "https://www.youtube.com/watch?v=x"))).isTrue();
+		assertThat(cached("oembed-cache", Arrays.asList("", null, null, null, "https://www.youtube.com/watch?v=x"))).isFalse();
+		assertThat(cached("config-cache", "+plugin/oembed@a")).isFalse();
+		assertThat(cached("config-cache", "+plugin/oembed@b")).isTrue();
 	}
 }

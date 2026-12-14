@@ -47,11 +47,11 @@ curl http://localhost:8081/api/v1/ref/page          # {"content":[],"page":{...}
 - The `dev` profile already points at `jdbc:postgresql://localhost:5432/jasper` (user/pass `jasper`), so the `SPRING_DATASOURCE_*` variables are optional.
 - Run `spring-boot:run` as a background/async process and stop it before running `./mvnw test` or `clean`; both use `target/`.
 - Redis is only used when the `redis` profile is active. Neither `dev` nor the compose `web` service enables it, so the `redis` container is optional.
-- Profiles are opt-in feature switches (`@Profile`): `scripts`, `storage`, `proxy`, `file-cache`, `jwt`, `redis`, `sqlite`, `kubernetes`, `gcs`, `scim`, `preload`, `api-docs`, and opt-outs such as `no-websocket`, `no-cascade`, `no-backfill`, `no-ssl`. Search `@Profile` in `src/main/java/jasper` before assuming a component is loaded.
+- Profiles are opt-in feature switches (`@Profile`): `scripts`, `fn`, `webhook`, `storage`, `proxy`, `file-cache`, `jwt`, `redis`, `sqlite`, `kubernetes`, `gcs`, `scim`, `preload`, `api-docs`, and opt-outs such as `no-websocket`, `no-cascade`, `no-backfill`, `no-ssl`. Search `@Profile` in `src/main/java/jasper` before assuming a component is loaded.
 
 **Full stack in Docker:**
 ```bash
-docker compose up -d --build   # builds the Dockerfile (~80s), profiles dev,jwt,storage,scripts,proxy
+docker compose up -d --build   # builds the Dockerfile (~80s), profiles dev,jwt,storage,scripts,fn,webhook,proxy
 docker compose down            # REQUIRED for a clean DB: there is no volume, but data survives until `down`
 ```
 
@@ -187,7 +187,7 @@ jasper/
 ├── src/main/resources/config/   # application.yml + per-profile files (dev, prod, sqlite, ...) and liquibase/
 ├── src/test/java/            # *Test (unit) and *IT (Spring context) tests
 ├── src/test/resources/config/   # application.yml (test), application-sqlite.yml
-├── docker-compose.yaml       # web (dev,jwt,storage,scripts,proxy) + postgres:19 + redis
+├── docker-compose.yaml       # web (dev,jwt,storage,scripts,fn,webhook,proxy) + postgres:19 + redis
 ├── Dockerfile                # builder → test → deploy stages
 └── pom.xml
 ```
