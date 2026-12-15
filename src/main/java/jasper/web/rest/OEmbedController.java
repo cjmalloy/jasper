@@ -22,7 +22,8 @@ import java.util.concurrent.TimeUnit;
 @Hidden
 @ClearIdle
 @RestController
-@RequestMapping("api/v1/fn/oembed")
+// api/v1/oembed is deprecated, use api/v1/fn/oembed
+@RequestMapping({"api/v1/oembed", "api/v1/fn/oembed"})
 @Validated
 public class OEmbedController {
 
