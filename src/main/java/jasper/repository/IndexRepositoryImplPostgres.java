@@ -2,6 +2,7 @@ package jasper.repository;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import jasper.config.PostgreSQLDialect;
 import jasper.domain.Plugin;
 import jasper.repository.spec.SortSpec;
 import jasper.repository.spec.SortSpec.TagValueSort;
@@ -25,6 +26,8 @@ import static org.springframework.util.DigestUtils.md5DigestAsHex;
 @Transactional
 public class IndexRepositoryImplPostgres implements IndexRepository {
 	private static final Logger logger = LoggerFactory.getLogger(IndexRepositoryImplPostgres.class);
+	private static final Pattern FULLTEXT_LANGUAGE = Pattern.compile("^[a-z_][a-z0-9_]*$");
+	private static final Pattern FULLTEXT_EXPRESSION = Pattern.compile("to_tsvector\\('(?:pg_catalog\\.)?([a-z0-9_]+)'::regconfig");
 
 	@PersistenceContext
 	private EntityManager em;
@@ -125,8 +128,44 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 	}
 
 	@Override
-	public void buildFulltext() {
+	public void buildFulltext(String language) {
+		if (language == null || !FULLTEXT_LANGUAGE.matcher(language).matches() || em.createNativeQuery("SELECT 1 FROM pg_ts_config WHERE cfgname = :language")
+			.setParameter("language", language)
+			.getResultList().isEmpty()) {
+			throw new IllegalArgumentException("Unknown text search configuration: " + language);
+		}
+		if (!language.equals(currentFulltextLanguage())) {
+			logger.info("Regenerating full text search vectors in {}", language);
+			em.createNativeQuery("DROP INDEX IF EXISTS ref_fulltext_index").executeUpdate();
+			em.createNativeQuery("ALTER TABLE ref DROP COLUMN IF EXISTS textsearch_en").executeUpdate();
+			em.createNativeQuery("""
+				ALTER TABLE ref ADD COLUMN textsearch_en tsvector
+					GENERATED ALWAYS AS (setweight(to_tsvector('%1$s', coalesce(title, '')), 'A') ||
+										 setweight(to_tsvector('%1$s', left(coalesce(comment, ''), 15000)), 'B') ||
+										 setweight(to_tsvector('%1$s', url), 'C')) STORED""".formatted(language)).executeUpdate();
+		}
 		em.createNativeQuery("CREATE INDEX IF NOT EXISTS ref_fulltext_index ON ref USING GIN(textsearch_en)").executeUpdate();
+		PostgreSQLDialect.setFulltextLanguage(language);
+	}
+
+	@Override
+	public void loadFulltextLanguage() {
+		var language = currentFulltextLanguage();
+		if (language != null) PostgreSQLDialect.setFulltextLanguage(language);
+	}
+
+	/**
+	 * Text search configuration of the textsearch_en generated column, or null if it cannot be parsed.
+	 */
+	private String currentFulltextLanguage() {
+		var expr = em.createNativeQuery("""
+				SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d
+				JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+				WHERE d.adrelid = 'ref'::regclass AND a.attname = 'textsearch_en'""")
+			.getResultList();
+		if (expr.isEmpty()) return null;
+		var matcher = FULLTEXT_EXPRESSION.matcher(expr.getFirst().toString());
+		return matcher.find() ? matcher.group(1) : null;
 	}
 
 	@Override

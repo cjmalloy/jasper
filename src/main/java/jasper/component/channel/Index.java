@@ -35,6 +35,11 @@ public class Index {
 
 	@EventListener(ApplicationReadyEvent.class)
 	public void init() {
+		try {
+			indexRepository.loadFulltextLanguage();
+		} catch (Exception e) {
+			logger.error("Error reading full text search language", e);
+		}
 		if (!configs.root().script("_config/index", "")) return;
 		updateIndex();
 	}
@@ -83,8 +88,10 @@ public class Index {
 		}
 		if (index.isFulltext()) {
 			try {
-				indexRepository.buildFulltext();
-			} catch (Exception ignored) {}
+				indexRepository.buildFulltext(index.getFulltextLanguage());
+			} catch (Exception e) {
+				logger.error("Error building full text index", e);
+			}
 		} else {
 			indexRepository.dropFulltext();
 		}
