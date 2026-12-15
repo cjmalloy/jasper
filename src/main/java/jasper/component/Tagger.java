@@ -391,7 +391,12 @@ public class Tagger {
 			ref.setOrigin(origin);
 			if (isNotBlank(url)) ref.setSources(new ArrayList<>(List.of(url)));
 			ref.setTags(new ArrayList<>(List.of("internal", user)));
-			ingest.create(origin, ref);
+			try {
+				ingest.create(origin, ref);
+			} catch (AlreadyExistsException e) {
+				// Created concurrently
+				return getResponseRef(user, origin, url);
+			}
 			return ref;
 		});
 	}
@@ -452,5 +457,17 @@ public class Tagger {
 			if (!res.getOrigin().equals(origin)) continue;
 			internalTag(res.getUrl(), origin, "-" + tag);
 		}
+	}
+
+	/**
+	 * Remove the tag from all responses, then attach logs to the Ref.
+	 * Both write the source metadata, so they run sequentially in one task
+	 * to avoid losing one of the updates.
+	 */
+	@Async
+	@Timed(value = "jasper.tagger", histogram = true)
+	public void removeAllResponsesAndLog(String url, String origin, String tag, String msg) {
+		removeAllResponses(url, origin, tag);
+		attachLogs(url, origin, msg);
 	}
 }
