@@ -30,7 +30,8 @@ import static jasper.domain.Ref.URL_LEN;
 @Profile("proxy | file-cache")
 @ClearIdle
 @RestController
-@RequestMapping("api/v1/fn/scrape")
+// api/v1/scrape is deprecated, use api/v1/fn/scrape
+@RequestMapping({"api/v1/scrape", "api/v1/fn/scrape"})
 @Validated
 public class ScrapeController {
 

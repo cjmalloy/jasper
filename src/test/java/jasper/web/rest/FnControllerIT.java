@@ -252,9 +252,18 @@ class FnControllerIT {
 	}
 
 	@Test
-	void testRemovedEndpoints() throws Exception {
+	void testDeprecatedEndpoint() throws Exception {
 		mockMvc.perform(get("/api/v1/oembed").param("url", "https://example.com/missing"))
-			.andExpect(status().isNotFound());
+			.andExpect(status().isForbidden());
+
+		template("fn/oembed", Map.of());
+
+		mockMvc.perform(get("/api/v1/oembed").param("url", "https://example.com/missing"))
+			.andExpect(status().isOk());
+	}
+
+	@Test
+	void testRemovedDefaultsEndpoint() throws Exception {
 		mockMvc.perform(post("/api/v1/oembed/defaults").with(csrf().asHeader()))
 			.andExpect(status().isNotFound());
 	}
