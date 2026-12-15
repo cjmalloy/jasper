@@ -846,7 +846,8 @@ public class IndexRepositoryIT {
 		tx.executeWithoutResult(s -> jdbc.update("""
 			INSERT INTO ref (url, origin, title, comment, tags, metadata, published, created, modified)
 			VALUES ('https://www.example.com/fulltext/japanese', '', '東京都に住んでいます', 'Running ｻｰﾊﾞｰ と ＡＢＣ 寺', '["public"]'::jsonb, '{}'::jsonb, now(), now(), now()),
-			       ('https://www.example.com/fulltext/japanese/2', '', '東京と京都', '', '["public"]'::jsonb, '{}'::jsonb, now(), now(), now() + interval '1 millisecond')"""));
+			       ('https://www.example.com/fulltext/japanese/2', '', '東京と京都', '', '["public"]'::jsonb, '{}'::jsonb, now(), now(), now() + interval '1 millisecond'),
+			       ('https://www.example.com/fulltext/japanese/3', '', '猫 hotel 犬', '', '["public"]'::jsonb, '{}'::jsonb, now(), now(), now() + interval '2 millisecond')"""));
 		try {
 			indexRepository.buildFulltext("english");
 			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("住んで").build().spec())).isZero();
@@ -863,6 +864,12 @@ public class IndexRepositoryIT {
 			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("住").build().spec())).isEqualTo(1);
 			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("大阪").build().spec())).isZero();
 			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("京都 -running").build().spec())).isEqualTo(1);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("hotel -東京都").build().spec())).isEqualTo(1);
+			// Single characters keep their source positions in phrases
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("\"猫 犬\"").build().spec())).isZero();
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("\"猫 hotel\"").build().spec())).isEqualTo(1);
+			// A lone kana is a stopword
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("京都 と").build().spec())).isEqualTo(2);
 
 			indexRepository.loadFulltextLanguage();
 			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("京都").build().spec())).isEqualTo(2);

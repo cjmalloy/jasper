@@ -24,8 +24,9 @@ import static org.hibernate.query.sqm.produce.function.StandardFunctionReturnTyp
 public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
 
 	private static volatile boolean postgis = true;
-	private static volatile String fulltextLanguage = "english";
-	private static volatile boolean fulltextNgrams = false;
+	private static volatile Fulltext fulltext = new Fulltext("english", false);
+
+	private record Fulltext(String language, boolean ngrams) {}
 
 	@Override
 	public void initializeFunctionRegistry(FunctionContributions functionContributions) {
@@ -114,10 +115,10 @@ public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
 		) {
 			@Override
 			public void render(SqlAppender appender, List<? extends SqlAstNode> args, ReturnableType<?> type, SqlAstTranslator<?> translator) {
-				var ngrams = fulltextNgrams;
-				appender.appendSql("websearch_to_tsquery('" + fulltextLanguage + "'::regconfig, " + (ngrams ? "cjk_ngrams(" : ""));
+				var config = fulltext;
+				appender.appendSql("websearch_to_tsquery('" + config.language() + "'::regconfig, " + (config.ngrams() ? "cjk_ngrams(" : ""));
 				translator.render(args.get(0), SqlAstNodeRenderingMode.DEFAULT);
-				appender.appendSql(ngrams ? ", false))" : ")");
+				appender.appendSql(config.ngrams() ? "))" : ")");
 			}
 		});
 		functionRegistry.registerPattern("trgm_match", "(?1 <% ?2)", bool);
@@ -148,8 +149,7 @@ public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
 	 * Must already be validated, it is inlined.
 	 */
 	public static void setFulltextLanguage(String language, boolean ngrams) {
-		fulltextNgrams = ngrams;
-		fulltextLanguage = language;
+		fulltext = new Fulltext(language, ngrams);
 	}
 
 	private static void registerGeoFunction(SqmFunctionRegistry functionRegistry, String name, BasicType<?> type, String postgisPattern, String fallbackPattern) {

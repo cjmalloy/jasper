@@ -36,6 +36,7 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 	 */
 	private static final Set<String> NGRAM_LANGUAGES = Set.of("japanese", "chinese", "korean", "thai", "cjk");
 	private static final String NGRAM_CHARS = "\\u0E00-\\u0E7F\\u1100-\\u11FF\\u3040-\\u30FF\\u3130-\\u318F\\u31F0-\\u31FF\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF66-\\uFF9F\\U00020000-\\U0003134F";
+	private static final String UNIGRAM_CHARS = "\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\U00020000-\\U0003134F";
 
 	private record Fulltext(String language, boolean ngrams) {}
 
@@ -149,17 +150,14 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 		if (!fulltext.equals(currentFulltext())) {
 			logger.info("Regenerating full text search vectors in {}", language);
 			if (ngrams) createNgrams(language);
-			var text = ngrams ? "cjk_ngrams(%s, true)" : "%s";
+			var vector = ngrams ? "cjk_tsvector" : "to_tsvector";
 			em.createNativeQuery("DROP INDEX IF EXISTS ref_fulltext_index").executeUpdate();
 			em.createNativeQuery("ALTER TABLE ref DROP COLUMN IF EXISTS textsearch_en").executeUpdate();
 			em.createNativeQuery("""
 				ALTER TABLE ref ADD COLUMN textsearch_en tsvector
-					GENERATED ALWAYS AS (setweight(to_tsvector('%1$s', %2$s), 'A') ||
-										 setweight(to_tsvector('%1$s', %3$s), 'B') ||
-										 setweight(to_tsvector('%1$s', %4$s), 'C')) STORED""".formatted(language,
-				text.formatted("coalesce(title, '')"),
-				text.formatted("left(coalesce(comment, ''), 15000)"),
-				text.formatted("url"))).executeUpdate();
+					GENERATED ALWAYS AS (setweight(%2$s('%1$s', coalesce(title, '')), 'A') ||
+										 setweight(%2$s('%1$s', left(coalesce(comment, ''), 15000)), 'B') ||
+										 setweight(%2$s('%1$s', url), 'C')) STORED""".formatted(language, vector)).executeUpdate();
 		}
 		em.createNativeQuery("CREATE INDEX IF NOT EXISTS ref_fulltext_index ON ref USING GIN(textsearch_en)").executeUpdate();
 		afterCommit(() -> PostgreSQLDialect.setFulltextLanguage(language, ngrams));
@@ -172,25 +170,43 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 	}
 
 	/**
-	 * NFKC normalizes (full and half width) and splits runs of {@link #NGRAM_CHARS} into overlapping bigrams.
-	 * Bigrams of a run are joined with "、", which the parser drops, so a search becomes a phrase of adjacent
-	 * bigrams. With unigrams, every character is also appended after the bigrams so single character searches match.
-	 * Search queries are split without unigrams. Self contained, since pg_restore runs it with an empty search_path.
+	 * cjk_ngrams NFKC normalizes (full and half width) and splits runs of {@link #NGRAM_CHARS} into overlapping
+	 * bigrams, used for both documents and search queries. Bigrams of a run are joined with "、", which the parser
+	 * drops, so a search becomes a phrase of adjacent bigrams. A lone kana or Thai character becomes the stopword
+	 * "a": it would match almost everything, but still counts as a phrase gap.
+	 * cjk_tsvector also indexes every {@link #UNIGRAM_CHARS} character (kanji, hanzi, hangul syllables) at the
+	 * position of its bigram, so single character searches match and phrases keep their source positions.
+	 * Self contained, since pg_restore runs them with an empty search_path.
 	 */
 	private void createNgrams(String language) {
 		if (!textSearchConfigExists(language)) {
 			em.createNativeQuery("CREATE TEXT SEARCH CONFIGURATION " + language + " (COPY = pg_catalog.english)").executeUpdate();
 		}
+		var ngrams = """
+			SELECT coalesce(string_agg(CASE
+				WHEN length(m[1]) > 1 AND m[1] ~ '^[%1$s]' THEN (
+					SELECT string_agg(substr(m[1], i, 2), '、' ORDER BY i) FROM generate_series(1, length(m[1]) - 1) i)
+				WHEN m[1] ~ '^[%1$s]' AND m[1] !~ '^[%2$s]' THEN 'a'
+				ELSE m[1] END, ' ' ORDER BY n), '')
+			FROM regexp_matches(normalize(t, NFKC), '[%1$s]+|[^%1$s]+', 'g') WITH ORDINALITY AS r(m, n)
+			""".formatted(NGRAM_CHARS, UNIGRAM_CHARS);
 		em.createNativeQuery("""
-			CREATE OR REPLACE FUNCTION cjk_ngrams(t text, unigrams boolean) RETURNS text
+			CREATE OR REPLACE FUNCTION cjk_ngrams(t text) RETURNS text
 			LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
-				SELECT coalesce(string_agg(CASE
-					WHEN length(m[1]) > 1 AND m[1] ~ '^[%1$s]' THEN (
-						SELECT string_agg(substr(m[1], i, 2), '、' ORDER BY i) FROM generate_series(1, length(m[1]) - 1) i)
-					ELSE m[1] END, ' ' ORDER BY n), '')
-					|| CASE WHEN unigrams THEN ' ' || regexp_replace(regexp_replace(normalize(t, NFKC), '[^%1$s]+', ' ', 'g'), '([%1$s])', '\\1 ', 'g') ELSE '' END
-				FROM regexp_matches(normalize(t, NFKC), '[%1$s]+|[^%1$s]+', 'g') WITH ORDINALITY AS r(m, n)
-			$$""".formatted(NGRAM_CHARS)).executeUpdate();
+			%s$$""".formatted(ngrams)).executeUpdate();
+		// The first character of each bigram, and the second if no bigram follows it
+		em.createNativeQuery("""
+			CREATE OR REPLACE FUNCTION cjk_tsvector(c regconfig, t text) RETURNS tsvector
+			LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+				WITH v AS (SELECT to_tsvector(c, (%1$s)) v),
+				b AS (SELECT l.lexeme, p FROM v, unnest(v.v) l, unnest(l.positions) p WHERE l.lexeme ~ '^[%2$s]{2}$')
+				SELECT (v::text || coalesce((SELECT string_agg(' ''' || u || ''':' || p, '') FROM (
+					SELECT substr(lexeme, 1, 1) u, p FROM b
+					UNION SELECT substr(lexeme, 2, 1), p FROM b WHERE NOT EXISTS (
+						SELECT 1 FROM b n WHERE n.p = b.p + 1 AND substr(n.lexeme, 1, 1) = substr(b.lexeme, 2, 1))
+				) x WHERE u ~ '^[%3$s]$'), ''))::tsvector
+				FROM v
+			$$""".formatted(ngrams, NGRAM_CHARS, UNIGRAM_CHARS)).executeUpdate();
 	}
 
 	@Override
@@ -210,7 +226,7 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 			.getResultList();
 		if (expr.isEmpty()) return null;
 		var matcher = FULLTEXT_EXPRESSION.matcher(expr.getFirst().toString());
-		return matcher.find() ? new Fulltext(matcher.group(1), expr.getFirst().toString().contains("cjk_ngrams(")) : null;
+		return matcher.find() ? new Fulltext(matcher.group(1), expr.getFirst().toString().contains("cjk_tsvector(")) : null;
 	}
 
 	@Override
