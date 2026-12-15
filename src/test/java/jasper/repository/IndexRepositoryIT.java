@@ -5,6 +5,7 @@ import jakarta.persistence.PersistenceContext;
 import jasper.DisabledOnSqlite;
 import jasper.IntegrationTest;
 import jasper.SqlCapture;
+import jasper.config.PostgreSQLDialect;
 import jasper.repository.filter.RefFilter;
 import jasper.repository.filter.TagFilter;
 import jasper.repository.spec.RefSpec;
@@ -871,8 +872,10 @@ public class IndexRepositoryIT {
 			// A lone kana is a stopword
 			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("京都 と").build().spec())).isEqualTo(2);
 
+			PostgreSQLDialect.setFulltextLanguage("english", false);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("東京都").build().spec())).isZero();
 			indexRepository.loadFulltextLanguage();
-			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("京都").build().spec())).isEqualTo(2);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("東京都").build().spec())).isEqualTo(1);
 		} finally {
 			indexRepository.buildFulltext("english");
 			tx.executeWithoutResult(s -> jdbc.update("DELETE FROM ref WHERE url LIKE 'https://www.example.com/fulltext/japanese%'"));

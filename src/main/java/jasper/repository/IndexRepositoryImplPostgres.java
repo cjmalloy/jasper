@@ -29,7 +29,7 @@ import static org.springframework.util.DigestUtils.md5DigestAsHex;
 public class IndexRepositoryImplPostgres implements IndexRepository {
 	private static final Logger logger = LoggerFactory.getLogger(IndexRepositoryImplPostgres.class);
 	private static final Pattern FULLTEXT_LANGUAGE = Pattern.compile("^[a-z_][a-z0-9_]*$");
-	private static final Pattern FULLTEXT_EXPRESSION = Pattern.compile("to_tsvector\\('(?:pg_catalog\\.)?([a-z0-9_]+)'::regconfig");
+	private static final Pattern FULLTEXT_EXPRESSION = Pattern.compile("(to_tsvector|cjk_tsvector)\\('(?:pg_catalog\\.)?([a-z0-9_]+)'::regconfig");
 	/**
 	 * Languages written without spaces between words. PostgreSQL can't split them into words, so they are
 	 * indexed as character n-grams in a copy of the "english" text search configuration.
@@ -226,7 +226,7 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 			.getResultList();
 		if (expr.isEmpty()) return null;
 		var matcher = FULLTEXT_EXPRESSION.matcher(expr.getFirst().toString());
-		return matcher.find() ? new Fulltext(matcher.group(1), expr.getFirst().toString().contains("cjk_tsvector(")) : null;
+		return matcher.find() ? new Fulltext(matcher.group(2), matcher.group(1).equals("cjk_tsvector")) : null;
 	}
 
 	@Override
