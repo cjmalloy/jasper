@@ -32,12 +32,12 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 	private static final Pattern FULLTEXT_EXPRESSION = Pattern.compile("to_tsvector\\('(?:pg_catalog\\.)?([a-z0-9_]+)'::regconfig");
 	/**
 	 * Languages written without spaces between words. PostgreSQL can't split them into words, so they are
-	 * indexed as overlapping character bigrams in a copy of the "simple" text search configuration.
+	 * indexed as character n-grams in a copy of the "english" text search configuration.
 	 */
-	private static final Set<String> BIGRAM_LANGUAGES = Set.of("japanese", "chinese", "korean", "thai", "cjk");
-	private static final String BIGRAM_CHARS = "\\u0E00-\\u0E7F\\u1100-\\u11FF\\u3040-\\u30FF\\u3130-\\u318F\\u31F0-\\u31FF\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF66-\\uFF9F\\U00020000-\\U0003134F";
+	private static final Set<String> NGRAM_LANGUAGES = Set.of("japanese", "chinese", "korean", "thai", "cjk");
+	private static final String NGRAM_CHARS = "\\u0E00-\\u0E7F\\u1100-\\u11FF\\u3040-\\u30FF\\u3130-\\u318F\\u31F0-\\u31FF\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF66-\\uFF9F\\U00020000-\\U0003134F";
 
-	private record Fulltext(String language, boolean bigrams) {}
+	private record Fulltext(String language, boolean ngrams) {}
 
 	@PersistenceContext
 	private EntityManager em;
@@ -139,17 +139,17 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 
 	@Override
 	public void buildFulltext(String language) {
-		var bigrams = language != null && BIGRAM_LANGUAGES.contains(language);
-		if (language == null || !FULLTEXT_LANGUAGE.matcher(language).matches() || !bigrams && !textSearchConfigExists(language)) {
+		var ngrams = language != null && NGRAM_LANGUAGES.contains(language);
+		if (language == null || !FULLTEXT_LANGUAGE.matcher(language).matches() || !ngrams && !textSearchConfigExists(language)) {
 			throw new IllegalArgumentException("Unknown text search configuration: " + language);
 		}
 		// Workers sharing the database wait here, then see the new column and skip the rewrite
 		em.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext('ref_fulltext_language'))").getSingleResult();
-		var fulltext = new Fulltext(language, bigrams);
+		var fulltext = new Fulltext(language, ngrams);
 		if (!fulltext.equals(currentFulltext())) {
 			logger.info("Regenerating full text search vectors in {}", language);
-			if (bigrams) createBigrams(language);
-			var text = bigrams ? "cjk_bigrams(%s)" : "%s";
+			if (ngrams) createNgrams(language);
+			var text = ngrams ? "cjk_ngrams(%s, true)" : "%s";
 			em.createNativeQuery("DROP INDEX IF EXISTS ref_fulltext_index").executeUpdate();
 			em.createNativeQuery("ALTER TABLE ref DROP COLUMN IF EXISTS textsearch_en").executeUpdate();
 			em.createNativeQuery("""
@@ -162,7 +162,7 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 				text.formatted("url"))).executeUpdate();
 		}
 		em.createNativeQuery("CREATE INDEX IF NOT EXISTS ref_fulltext_index ON ref USING GIN(textsearch_en)").executeUpdate();
-		afterCommit(() -> PostgreSQLDialect.setFulltextLanguage(language, bigrams));
+		afterCommit(() -> PostgreSQLDialect.setFulltextLanguage(language, ngrams));
 	}
 
 	private boolean textSearchConfigExists(String language) {
@@ -172,28 +172,31 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 	}
 
 	/**
-	 * Splits runs of {@link #BIGRAM_CHARS} into overlapping bigrams separated by spaces, so the "simple" parser
-	 * indexes them as words. Search queries are split the same way.
+	 * NFKC normalizes (full and half width) and splits runs of {@link #NGRAM_CHARS} into overlapping bigrams.
+	 * Bigrams of a run are joined with "、", which the parser drops, so a search becomes a phrase of adjacent
+	 * bigrams. With unigrams, every character is also appended after the bigrams so single character searches match.
+	 * Search queries are split without unigrams. Self contained, since pg_restore runs it with an empty search_path.
 	 */
-	private void createBigrams(String language) {
+	private void createNgrams(String language) {
 		if (!textSearchConfigExists(language)) {
-			em.createNativeQuery("CREATE TEXT SEARCH CONFIGURATION " + language + " (COPY = pg_catalog.simple)").executeUpdate();
+			em.createNativeQuery("CREATE TEXT SEARCH CONFIGURATION " + language + " (COPY = pg_catalog.english)").executeUpdate();
 		}
 		em.createNativeQuery("""
-			CREATE OR REPLACE FUNCTION cjk_bigrams(t text) RETURNS text
+			CREATE OR REPLACE FUNCTION cjk_ngrams(t text, unigrams boolean) RETURNS text
 			LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
 				SELECT coalesce(string_agg(CASE
 					WHEN length(m[1]) > 1 AND m[1] ~ '^[%1$s]' THEN (
-						SELECT string_agg(substr(m[1], i, 2), ' ' ORDER BY i) FROM generate_series(1, length(m[1]) - 1) i)
+						SELECT string_agg(substr(m[1], i, 2), '、' ORDER BY i) FROM generate_series(1, length(m[1]) - 1) i)
 					ELSE m[1] END, ' ' ORDER BY n), '')
-				FROM regexp_matches(t, '[%1$s]+|[^%1$s]+', 'g') WITH ORDINALITY AS r(m, n)
-			$$""".formatted(BIGRAM_CHARS)).executeUpdate();
+					|| CASE WHEN unigrams THEN ' ' || regexp_replace(regexp_replace(normalize(t, NFKC), '[^%1$s]+', ' ', 'g'), '([%1$s])', '\\1 ', 'g') ELSE '' END
+				FROM regexp_matches(normalize(t, NFKC), '[%1$s]+|[^%1$s]+', 'g') WITH ORDINALITY AS r(m, n)
+			$$""".formatted(NGRAM_CHARS)).executeUpdate();
 	}
 
 	@Override
 	public void loadFulltextLanguage() {
 		var fulltext = currentFulltext();
-		if (fulltext != null) PostgreSQLDialect.setFulltextLanguage(fulltext.language(), fulltext.bigrams());
+		if (fulltext != null) PostgreSQLDialect.setFulltextLanguage(fulltext.language(), fulltext.ngrams());
 	}
 
 	/**
@@ -207,7 +210,7 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 			.getResultList();
 		if (expr.isEmpty()) return null;
 		var matcher = FULLTEXT_EXPRESSION.matcher(expr.getFirst().toString());
-		return matcher.find() ? new Fulltext(matcher.group(1), expr.getFirst().toString().contains("cjk_bigrams(")) : null;
+		return matcher.find() ? new Fulltext(matcher.group(1), expr.getFirst().toString().contains("cjk_ngrams(")) : null;
 	}
 
 	@Override
