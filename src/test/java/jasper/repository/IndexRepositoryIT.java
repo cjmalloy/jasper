@@ -816,6 +816,12 @@ public class IndexRepositoryIT {
 			indexRepository.buildFulltext("english");
 			assertThat(refRepository.count(RefFilter.builder().search("running").build().spec())).isEqualTo(1);
 
+			assertThatThrownBy(() -> tx.executeWithoutResult(s -> {
+				indexRepository.buildFulltext("simple");
+				throw new IllegalStateException("rollback");
+			})).hasMessage("rollback");
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("running").build().spec())).isEqualTo(1);
+
 			indexRepository.buildFulltext("simple");
 			assertThat(refRepository.count(RefFilter.builder().search("running").build().spec())).isZero();
 			assertThat(refRepository.count(RefFilter.builder().search("runs").build().spec())).isEqualTo(1);

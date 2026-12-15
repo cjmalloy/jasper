@@ -18,6 +18,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.regex.Pattern;
 
+import static jasper.util.Transactions.afterCommit;
 import static org.apache.commons.lang3.StringUtils.truncate;
 import static org.springframework.util.DigestUtils.md5DigestAsHex;
 
@@ -134,6 +135,8 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 			.getResultList().isEmpty()) {
 			throw new IllegalArgumentException("Unknown text search configuration: " + language);
 		}
+		// Workers sharing the database wait here, then see the new column and skip the rewrite
+		em.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext('ref_fulltext_language'))").getSingleResult();
 		if (!language.equals(currentFulltextLanguage())) {
 			logger.info("Regenerating full text search vectors in {}", language);
 			em.createNativeQuery("DROP INDEX IF EXISTS ref_fulltext_index").executeUpdate();
@@ -145,7 +148,7 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 										 setweight(to_tsvector('%1$s', url), 'C')) STORED""".formatted(language)).executeUpdate();
 		}
 		em.createNativeQuery("CREATE INDEX IF NOT EXISTS ref_fulltext_index ON ref USING GIN(textsearch_en)").executeUpdate();
-		PostgreSQLDialect.setFulltextLanguage(language);
+		afterCommit(() -> PostgreSQLDialect.setFulltextLanguage(language));
 	}
 
 	@Override

@@ -90,7 +90,7 @@ public class Index {
 			try {
 				indexRepository.buildFulltext(index.getFulltextLanguage());
 			} catch (Exception e) {
-				logger.error("Error building full text index", e);
+				logger.error("Error building full text index in {}, searches keep the previous language", index.getFulltextLanguage(), e);
 			}
 		} else {
 			indexRepository.dropFulltext();
