@@ -86,9 +86,9 @@ public class FileCacheTest {
 
 		assertThat(rewrittenManifest())
 			.contains("/api/v1/proxy?url=https%3A%2F%2Fexample.com%2Fvideo%2Fseg0.ts");
-		verify(tagger).internalSourceTag(MANIFEST_URL, SEGMENT_URL, "", "_plugin/delta/cache");
+		verify(tagger).initPlugin(MANIFEST_URL, SEGMENT_URL, "", "_plugin/delta/cache", null, "_plugin/delta/cache");
 		// Without a CDN route, segments are not reserved or checked in storage
-		verify(tagger, never()).initPlugin(any(), any(), any(), any(), any(), any());
+		verify(tagger, never()).initPlugin(any(), any(), any(), eq("_plugin/cache"), any(), any());
 		verify(storage, never()).exists(any(), any(), any());
 	}
 
@@ -96,7 +96,7 @@ public class FileCacheTest {
 	void testManifestProxyMissingSegmentRef() throws IOException {
 		assertThat(rewrittenManifest())
 			.contains("/api/v1/proxy?url=https%3A%2F%2Fexample.com%2Fvideo%2Fseg0.ts");
-		verify(tagger).internalSourceTag(MANIFEST_URL, SEGMENT_URL, "", "_plugin/delta/cache");
+		verify(tagger).initPlugin(MANIFEST_URL, SEGMENT_URL, "", "_plugin/delta/cache", null, "_plugin/delta/cache");
 	}
 
 	@Test
@@ -111,7 +111,7 @@ public class FileCacheTest {
 		assertThat(segment.get().getPlugin("_plugin/cache", Cache.class).getId()).isEqualTo(cache.getValue().getId());
 		assertThat(manifest).contains("https://cdn.example.com/default/cache/" + cache.getValue().getId() + "\n");
 		assertThat(manifest).doesNotContain("/api/v1/proxy");
-		verify(tagger, never()).internalSourceTag(MANIFEST_URL, SEGMENT_URL, "", "_plugin/delta/cache");
+		verify(tagger, never()).initPlugin(MANIFEST_URL, SEGMENT_URL, "", "_plugin/delta/cache", null, "_plugin/delta/cache");
 	}
 
 	@Test
@@ -126,7 +126,7 @@ public class FileCacheTest {
 			});
 
 		assertThat(rewrittenManifest()).contains("https://cdn.example.com/default/cache/winner\n");
-		verify(tagger, never()).internalSourceTag(MANIFEST_URL, SEGMENT_URL, "", "_plugin/delta/cache");
+		verify(tagger, never()).initPlugin(MANIFEST_URL, SEGMENT_URL, "", "_plugin/delta/cache", null, "_plugin/delta/cache");
 	}
 
 	@Test

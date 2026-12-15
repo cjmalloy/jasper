@@ -100,6 +100,17 @@ public class TaggerTest {
 	}
 
 	@Test
+	void testInitPluginWithoutPluginTagsAndAddsSource() {
+		when(refRepository.findOneByUrlAndOrigin(URL, "")).thenReturn(Optional.of(from(URL, "")));
+
+		var ref = tagger.initPlugin(SOURCE, URL, "", "_plugin/delta/cache", null, "_plugin/delta/cache");
+
+		assertThat(ref.getSources()).containsExactly(SOURCE);
+		assertThat(ref.getTags()).contains("_plugin/delta/cache");
+		verify(ingest).update(eq(""), any(Ref.class));
+	}
+
+	@Test
 	void testInitPluginExistingReservationAddsSource() {
 		when(refRepository.findOneByUrlAndOrigin(URL, ""))
 			.thenReturn(Optional.of(from(URL, "", "internal", "_plugin/delta/cache")
@@ -134,28 +145,6 @@ public class TaggerTest {
 
 		assertThat(ref).isNull();
 		verify(ingest, times(Tagger.INIT_PLUGIN_RETRIES)).create(eq(""), any(Ref.class));
-	}
-
-	@Test
-	void testInternalSourceTagCreatesMissingRef() {
-		when(refRepository.findOneByUrlAndOrigin(URL, "")).thenReturn(Optional.empty());
-
-		var ref = tagger.internalSourceTag(SOURCE, URL, "", "_plugin/delta/cache");
-
-		assertThat(ref.getSources()).containsExactly(SOURCE);
-		assertThat(ref.getTags()).contains("internal", "_plugin/delta/cache");
-		verify(ingest).create(eq(""), any(Ref.class));
-	}
-
-	@Test
-	void testInternalSourceTagUpdatesExistingRef() {
-		when(refRepository.findOneByUrlAndOrigin(URL, "")).thenReturn(Optional.of(from(URL, "")));
-
-		var ref = tagger.internalSourceTag(SOURCE, URL, "", "_plugin/delta/cache");
-
-		assertThat(ref.getSources()).containsExactly(SOURCE);
-		assertThat(ref.getTags()).contains("_plugin/delta/cache");
-		verify(ingest).update(eq(""), any(Ref.class));
 	}
 
 	@Test

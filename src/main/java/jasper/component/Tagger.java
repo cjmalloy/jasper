@@ -87,42 +87,6 @@ public class Tagger {
 		}
 	}
 
-	/**
-	 * Add internal tags and a source, creating the Ref if it does not exist.
-	 */
-	@Timed(value = "jasper.tagger", histogram = true)
-	public Ref internalSourceTag(String source, String url, String origin, String ...tags) {
-		for (var attempt = 0; attempt < INIT_PLUGIN_RETRIES; attempt++) {
-			var maybeRef = refRepository.findOneByUrlAndOrigin(url, origin);
-			if (configs.getRemote(origin) != null) return maybeRef.orElse(null);
-			if (maybeRef.isEmpty()) {
-				var ref = from(url, origin, tags).addSource(source);
-				ref.addTag("internal");
-				try {
-					ingest.create(origin, ref);
-				} catch (AlreadyExistsException e) {
-					continue;
-				}
-				return ref;
-			}
-			var ref = maybeRef.get();
-			var hasSource = isBlank(source) || ref.getSources() != null && ref.getSources().contains(source);
-			if (ref.hasTag(tags) && hasSource) return ref;
-			ref.addTags(asList(tags));
-			if (!hasSource) ref.addSource(source);
-			try {
-				ingest.update(origin, ref);
-			} catch (InvalidPluginException e) {
-				ingest.silent(origin, ref);
-			} catch (ModifiedException e) {
-				continue;
-			}
-			return ref;
-		}
-		logger.warn("{} Gave up tagging {} on {} after {} conflicts", origin, asList(tags), url, INIT_PLUGIN_RETRIES);
-		return refRepository.findOneByUrlAndOrigin(url, origin).orElse(null);
-	}
-
 	public Ref remove(String url, String origin, String ...tags) {
 		var maybeRef = refRepository.findOneByUrlAndOrigin(url, origin);
 		if (configs.getRemote(origin) != null) return maybeRef.orElse(null);
@@ -269,6 +233,8 @@ public class Tagger {
 			if (!hasSource) ref.addSource(source);
 			try {
 				ingest.update(origin, ref);
+			} catch (InvalidPluginException e) {
+				ingest.silent(origin, ref);
 			} catch (ModifiedException e) {
 				continue;
 			}
