@@ -24,7 +24,9 @@ import static org.hibernate.query.sqm.produce.function.StandardFunctionReturnTyp
 public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
 
 	private static volatile boolean postgis = true;
-	private static volatile String fulltextLanguage = "english";
+	private static volatile Fulltext fulltext = new Fulltext("english", false);
+
+	private record Fulltext(String language, boolean ngrams) {}
 
 	@Override
 	public void initializeFunctionRegistry(FunctionContributions functionContributions) {
@@ -113,9 +115,10 @@ public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
 		) {
 			@Override
 			public void render(SqlAppender appender, List<? extends SqlAstNode> args, ReturnableType<?> type, SqlAstTranslator<?> translator) {
-				appender.appendSql("websearch_to_tsquery('" + fulltextLanguage + "'::regconfig, ");
+				var config = fulltext;
+				appender.appendSql("websearch_to_tsquery('" + config.language() + "'::regconfig, " + (config.ngrams() ? "cjk_ngrams(" : ""));
 				translator.render(args.get(0), SqlAstNodeRenderingMode.DEFAULT);
-				appender.appendSql(")");
+				appender.appendSql(config.ngrams() ? "))" : ")");
 			}
 		});
 		functionRegistry.registerPattern("trgm_match", "(?1 <% ?2)", bool);
@@ -142,10 +145,11 @@ public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
 
 	/**
 	 * Set by {@link jasper.repository.IndexRepositoryImplPostgres} from the textsearch_en column, so search
-	 * queries use the same text search configuration. Must already be validated, it is inlined.
+	 * queries use the same text search configuration and split CJK text into n-grams the same way.
+	 * Must already be validated, it is inlined.
 	 */
-	public static void setFulltextLanguage(String language) {
-		fulltextLanguage = language;
+	public static void setFulltextLanguage(String language, boolean ngrams) {
+		fulltext = new Fulltext(language, ngrams);
 	}
 
 	private static void registerGeoFunction(SqmFunctionRegistry functionRegistry, String name, BasicType<?> type, String postgisPattern, String fallbackPattern) {

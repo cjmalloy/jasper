@@ -5,6 +5,7 @@ import jakarta.persistence.PersistenceContext;
 import jasper.DisabledOnSqlite;
 import jasper.IntegrationTest;
 import jasper.SqlCapture;
+import jasper.config.PostgreSQLDialect;
 import jasper.repository.filter.RefFilter;
 import jasper.repository.filter.TagFilter;
 import jasper.repository.spec.RefSpec;
@@ -837,6 +838,47 @@ public class IndexRepositoryIT {
 		} finally {
 			indexRepository.buildFulltext("english");
 			tx.executeWithoutResult(s -> jdbc.update("DELETE FROM ref WHERE url = 'https://www.example.com/fulltext/language'"));
+		}
+	}
+
+	@Test
+	@DisabledOnSqlite
+	void testFulltextJapanesePostgres() {
+		tx.executeWithoutResult(s -> jdbc.update("""
+			INSERT INTO ref (url, origin, title, comment, tags, metadata, published, created, modified)
+			VALUES ('https://www.example.com/fulltext/japanese', '', '東京都に住んでいます', 'Running ｻｰﾊﾞｰ と ＡＢＣ 寺', '["public"]'::jsonb, '{}'::jsonb, now(), now(), now()),
+			       ('https://www.example.com/fulltext/japanese/2', '', '東京と京都', '', '["public"]'::jsonb, '{}'::jsonb, now(), now(), now() + interval '1 millisecond'),
+			       ('https://www.example.com/fulltext/japanese/3', '', '猫 hotel 犬', '', '["public"]'::jsonb, '{}'::jsonb, now(), now(), now() + interval '2 millisecond')"""));
+		try {
+			indexRepository.buildFulltext("english");
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("住んで").build().spec())).isZero();
+
+			indexRepository.buildFulltext("japanese");
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("住んで").build().spec())).isEqualTo(1);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("京都").build().spec())).isEqualTo(2);
+			// Bigrams of a word must be adjacent
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("東京都").build().spec())).isEqualTo(1);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("\"住んで\"").build().spec())).isEqualTo(1);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("runs").build().spec())).isEqualTo(1);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("サーバー abc").build().spec())).isEqualTo(1);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("寺").build().spec())).isEqualTo(1);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("住").build().spec())).isEqualTo(1);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("大阪").build().spec())).isZero();
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("京都 -running").build().spec())).isEqualTo(1);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("hotel -東京都").build().spec())).isEqualTo(1);
+			// Single characters keep their source positions in phrases
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("\"猫 犬\"").build().spec())).isZero();
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("\"猫 hotel\"").build().spec())).isEqualTo(1);
+			// A lone kana is a stopword
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("京都 と").build().spec())).isEqualTo(2);
+
+			PostgreSQLDialect.setFulltextLanguage("english", false);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("東京都").build().spec())).isZero();
+			indexRepository.loadFulltextLanguage();
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("東京都").build().spec())).isEqualTo(1);
+		} finally {
+			indexRepository.buildFulltext("english");
+			tx.executeWithoutResult(s -> jdbc.update("DELETE FROM ref WHERE url LIKE 'https://www.example.com/fulltext/japanese%'"));
 		}
 	}
 

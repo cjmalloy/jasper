@@ -30,7 +30,8 @@ public class Index implements Serializable {
 	private boolean fulltext = true;
 	/**
 	 * PostgreSQL text search configuration, e.g. "english" or "simple". Changing it regenerates the search
-	 * vectors of every Ref when the fulltext index is built.
+	 * vectors of every Ref when the fulltext index is built. "japanese", "chinese", "korean", "thai" and "cjk"
+	 * are indexed as character n-grams (with English for Latin text), so no parser extension is needed.
 	 */
 	@Builder.Default
 	private String fulltextLanguage = "english";
