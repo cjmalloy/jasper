@@ -79,11 +79,13 @@ public class CronIT {
 		var deadline = System.nanoTime() + SECONDS.toNanos(10);
 		while (System.nanoTime() < deadline &&
 			(refRepository.findOneByUrlAndOrigin(runUrl, "").orElseThrow().hasTag("+plugin/user/run") ||
-				refRepository.findOneByUrlAndOrigin(URL, "").orElseThrow().hasPluginResponse("+plugin/user/run"))) {
+				refRepository.findOneByUrlAndOrigin(URL, "").orElseThrow().hasPluginResponse("+plugin/user/run") ||
+				!refRepository.findOneByUrlAndOrigin(URL, "").orElseThrow().hasPluginResponse("+plugin/log"))) {
 			Thread.sleep(20);
 		}
 		assertThat(refRepository.findOneByUrlAndOrigin(runUrl, "").orElseThrow().hasTag("+plugin/user/run")).isFalse();
 		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").orElseThrow().hasPluginResponse("+plugin/user/run")).isFalse();
+		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").orElseThrow().hasPluginResponse("+plugin/log")).isTrue();
 		assertThat(ran).isNotDone();
 	}
 
