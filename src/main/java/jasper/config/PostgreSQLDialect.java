@@ -25,6 +25,7 @@ public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
 
 	private static volatile boolean postgis = true;
 	private static volatile String fulltextLanguage = "english";
+	private static volatile boolean fulltextBigrams = false;
 
 	@Override
 	public void initializeFunctionRegistry(FunctionContributions functionContributions) {
@@ -113,9 +114,10 @@ public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
 		) {
 			@Override
 			public void render(SqlAppender appender, List<? extends SqlAstNode> args, ReturnableType<?> type, SqlAstTranslator<?> translator) {
-				appender.appendSql("websearch_to_tsquery('" + fulltextLanguage + "'::regconfig, ");
+				var bigrams = fulltextBigrams;
+				appender.appendSql("websearch_to_tsquery('" + fulltextLanguage + "'::regconfig, " + (bigrams ? "cjk_bigrams(" : ""));
 				translator.render(args.get(0), SqlAstNodeRenderingMode.DEFAULT);
-				appender.appendSql(")");
+				appender.appendSql(bigrams ? "))" : ")");
 			}
 		});
 		functionRegistry.registerPattern("trgm_match", "(?1 <% ?2)", bool);
@@ -142,9 +144,11 @@ public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
 
 	/**
 	 * Set by {@link jasper.repository.IndexRepositoryImplPostgres} from the textsearch_en column, so search
-	 * queries use the same text search configuration. Must already be validated, it is inlined.
+	 * queries use the same text search configuration and split CJK text into bigrams the same way.
+	 * Must already be validated, it is inlined.
 	 */
-	public static void setFulltextLanguage(String language) {
+	public static void setFulltextLanguage(String language, boolean bigrams) {
+		fulltextBigrams = bigrams;
 		fulltextLanguage = language;
 	}
 

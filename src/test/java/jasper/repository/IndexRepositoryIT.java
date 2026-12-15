@@ -842,6 +842,31 @@ public class IndexRepositoryIT {
 
 	@Test
 	@DisabledOnSqlite
+	void testFulltextJapanesePostgres() {
+		tx.executeWithoutResult(s -> jdbc.update("""
+			INSERT INTO ref (url, origin, title, comment, tags, metadata, published, created, modified)
+			VALUES ('https://www.example.com/fulltext/japanese', '', '東京都に住んでいます', 'Running', '["public"]'::jsonb, '{}'::jsonb, now(), now(), now())"""));
+		try {
+			indexRepository.buildFulltext("english");
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("京都").build().spec())).isZero();
+
+			indexRepository.buildFulltext("japanese");
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("京都").build().spec())).isEqualTo(1);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("\"住んで\"").build().spec())).isEqualTo(1);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("running").build().spec())).isEqualTo(1);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("大阪").build().spec())).isZero();
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("京都 -running").build().spec())).isZero();
+
+			indexRepository.loadFulltextLanguage();
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("京都").build().spec())).isEqualTo(1);
+		} finally {
+			indexRepository.buildFulltext("english");
+			tx.executeWithoutResult(s -> jdbc.update("DELETE FROM ref WHERE url = 'https://www.example.com/fulltext/japanese'"));
+		}
+	}
+
+	@Test
+	@DisabledOnSqlite
 	@Transactional
 	void testFuzzyIndexesUsedPostgres() {
 		indexRepository.buildAlts();
