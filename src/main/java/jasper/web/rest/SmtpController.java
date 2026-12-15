@@ -1,5 +1,6 @@
 package jasper.web.rest;
 
+import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -27,6 +28,7 @@ import static jasper.domain.proj.HasOrigin.ORIGIN_LEN;
  * function (role and auth tags) instead of with the webhook auth config. Public API, so internal services
  * such as jasper-smtp do not need CSRF tokens. Takes precedence over webhook scripts.
  */
+@Hidden
 @ClearIdle
 @RestController
 @Validated
