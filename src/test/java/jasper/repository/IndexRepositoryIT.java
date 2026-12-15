@@ -17,6 +17,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.junit.jupiter.EnabledIf;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import jasper.domain.Metadata;
 import jasper.domain.Ref;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @IntegrationTest
@@ -43,6 +45,9 @@ public class IndexRepositoryIT {
 
 	@Autowired
 	JdbcTemplate jdbc;
+
+	@Autowired
+	TransactionTemplate tx;
 
 	@PersistenceContext
 	EntityManager em;
@@ -803,10 +808,44 @@ public class IndexRepositoryIT {
 
 	@Test
 	@DisabledOnSqlite
+	void testFulltextLanguagePostgres() {
+		tx.executeWithoutResult(s -> jdbc.update("""
+			INSERT INTO ref (url, origin, title, comment, tags, metadata, published, created, modified)
+			VALUES ('https://www.example.com/fulltext/language', '', 'Runs', '', '["public"]'::jsonb, '{}'::jsonb, now(), now(), now())"""));
+		try {
+			indexRepository.buildFulltext("english");
+			assertThat(refRepository.count(RefFilter.builder().search("running").build().spec())).isEqualTo(1);
+
+			assertThatThrownBy(() -> tx.executeWithoutResult(s -> {
+				indexRepository.buildFulltext("simple");
+				throw new IllegalStateException("rollback");
+			})).hasMessage("rollback");
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("running").build().spec())).isEqualTo(1);
+
+			indexRepository.buildFulltext("simple");
+			assertThat(refRepository.count(RefFilter.builder().search("running").build().spec())).isZero();
+			assertThat(refRepository.count(RefFilter.builder().search("runs").build().spec())).isEqualTo(1);
+			assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE indexname = 'ref_fulltext_index'")).hasSize(1);
+
+			assertThatThrownBy(() -> indexRepository.buildFulltext("english'); DROP TABLE ref; --"))
+				.hasMessageContaining("Unknown text search configuration");
+			assertThatThrownBy(() -> indexRepository.buildFulltext("klingon"))
+				.hasMessageContaining("Unknown text search configuration");
+
+			indexRepository.buildFulltext("english");
+			assertThat(refRepository.count(RefFilter.builder().search("running").build().spec())).isEqualTo(1);
+		} finally {
+			indexRepository.buildFulltext("english");
+			tx.executeWithoutResult(s -> jdbc.update("DELETE FROM ref WHERE url = 'https://www.example.com/fulltext/language'"));
+		}
+	}
+
+	@Test
+	@DisabledOnSqlite
 	@Transactional
 	void testFuzzyIndexesUsedPostgres() {
 		indexRepository.buildAlts();
-		indexRepository.buildFulltext();
+		indexRepository.buildFulltext("english");
 		indexRepository.buildFuzzy();
 		var refPlan = explainFilter(RefFilter.builder().search("jasper").build().spec(), false, "jasper");
 		assertThat(refPlan)
@@ -835,7 +874,7 @@ public class IndexRepositoryIT {
 	void testSearchExplainAnalyzeBuffersPostgres() {
 		indexRepository.buildAlts();
 		indexRepository.buildExpandedTags();
-		indexRepository.buildFulltext();
+		indexRepository.buildFulltext("english");
 		indexRepository.buildFuzzy();
 		var base = Instant.now().minus(1, java.time.temporal.ChronoUnit.DAYS);
 		jdbc.update("""

@@ -24,6 +24,7 @@ import static org.hibernate.query.sqm.produce.function.StandardFunctionReturnTyp
 public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
 
 	private static volatile boolean postgis = true;
+	private static volatile String fulltextLanguage = "english";
 
 	@Override
 	public void initializeFunctionRegistry(FunctionContributions functionContributions) {
@@ -103,6 +104,20 @@ public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
 		functionRegistry.registerPattern("jsonb_array_append", "(?1 || to_jsonb(CAST(?2 AS text)))", jsonb);
 		// pg_trgm word similarity match (?1 <% ?2 uses GIN gin_trgm_ops index) and ranking
 		functionRegistry.registerPattern("ts_match_vq", "(?1 @@ ?2)", bool);
+		functionRegistry.register("websearch_to_tsquery", new AbstractSqmSelfRenderingFunctionDescriptor(
+			"websearch_to_tsquery",
+			FunctionKind.NORMAL,
+			exactly(1),
+			null,
+			null
+		) {
+			@Override
+			public void render(SqlAppender appender, List<? extends SqlAstNode> args, ReturnableType<?> type, SqlAstTranslator<?> translator) {
+				appender.appendSql("websearch_to_tsquery('" + fulltextLanguage + "'::regconfig, ");
+				translator.render(args.get(0), SqlAstNodeRenderingMode.DEFAULT);
+				appender.appendSql(")");
+			}
+		});
 		functionRegistry.registerPattern("trgm_match", "(?1 <% ?2)", bool);
 		functionRegistry.registerPattern("trgm_rank", "COALESCE(word_similarity(?1, ?2), 0.0)", doubleType);
 		// PostGIS spatial functions (safe_geom(jsonb)), or the PL/pgSQL fallbacks without PostGIS
@@ -123,6 +138,14 @@ public class PostgreSQLDialect extends org.hibernate.dialect.PostgreSQLDialect {
 	 */
 	public static void setPostgis(boolean available) {
 		postgis = available;
+	}
+
+	/**
+	 * Set by {@link jasper.repository.IndexRepositoryImplPostgres} from the textsearch_en column, so search
+	 * queries use the same text search configuration. Must already be validated, it is inlined.
+	 */
+	public static void setFulltextLanguage(String language) {
+		fulltextLanguage = language;
 	}
 
 	private static void registerGeoFunction(SqmFunctionRegistry functionRegistry, String name, BasicType<?> type, String postgisPattern, String fallbackPattern) {
