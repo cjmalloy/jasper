@@ -3047,34 +3047,6 @@ paths:
             '*/*':
               schema:
                 $ref: 'https://opensource.zalando.com/problem/schema.yaml#/Problem'
-  /pub/api/v1/webhook/smtp:
-    post:
-      description: Ingest an email into the Local-Origin of the request. Requires the _webhook/smtp or webhook/smtp Template, and checks its role and auth tags like a function instead of the webhook auth config. No CSRF protection. Takes precedence over /pub/api/v1/webhook/{tag}.
-      tags:
-        - smtp
-      operationId: smtpWebhook
-      parameters:
-        - name: origin
-          in: query
-          required: false
-          description: Origin of the Template, defaults to the Local-Origin of the request.
-          schema:
-            $ref: '#/components/schemas/origin'
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SmtpWebhookDto'
-        required: true
-      responses:
-        '204':
-          description: No Content
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '409':
-          $ref: '#/components/responses/Conflict'
   /pub/api/v1/webhook/{tag}:
     get:
       tags:
@@ -3749,37 +3721,6 @@ components:
           type: string
         data:
           type: string
-    SmtpWebhookDto:
-      type: object
-      properties:
-        spf:
-          type: string
-        references:
-          type: array
-          items:
-            type: string
-        id:
-          type: string
-        date:
-          type: string
-        subject:
-          type: string
-        resentDate:
-          type: string
-        resentId:
-          type: string
-        body:
-          $ref: '#/components/schemas/Body'
-        addresses:
-          $ref: '#/components/schemas/Addresses'
-        attachments:
-          type: array
-          items:
-            $ref: '#/components/schemas/EmailAttachment'
-        embeddedFiles:
-          type: array
-          items:
-            $ref: '#/components/schemas/EmailEmbeddedFile'
   responses:
     Created:
       description: Created
