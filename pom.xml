@@ -24,7 +24,7 @@
 		<testcontainers.version>2.0.5</testcontainers.version>
 		<mapstruct.version>1.6.3</mapstruct.version>
 		<sqlite-jdbc.version>3.55.0.0</sqlite-jdbc.version>
-		<hypersistence-utils-71.version>3.16.0</hypersistence-utils-71.version>
+		<hypersistence-utils-71.version>3.16.1</hypersistence-utils-71.version>
 		<jsontypedef.version>0.2.2</jsontypedef.version>
 		<json-patch.version>1.13</json-patch.version>
 		<problem-spring-web.version>0.29.1</problem-spring-web.version>
