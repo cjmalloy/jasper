@@ -214,7 +214,8 @@ public class Tagger {
 			var maybeRef = refRepository.findOneByUrlAndOrigin(url, origin);
 			if (configs.getRemote(origin) != null) return maybeRef.orElse(null);
 			if (maybeRef.isEmpty()) {
-				var ref = from(url, origin, tags).setPlugin(tag, plugin).addSource(source);
+				var ref = from(url, origin, tags).addSource(source);
+				if (plugin != null) ref.setPlugin(tag, plugin);
 				ref.addTag("internal");
 				try {
 					ingest.create(origin, ref);
@@ -225,9 +226,10 @@ public class Tagger {
 			}
 			var ref = maybeRef.get();
 			var hasSource = isBlank(source) || ref.getSources() != null && ref.getSources().contains(source);
-			if (ref.hasPlugin(tag) && hasSource) return ref;
-			if (!ref.hasPlugin(tag)) {
-				ref.setPlugin(tag, plugin);
+			var hasPlugin = plugin == null ? ref.hasTag(tags) : ref.hasPlugin(tag);
+			if (hasPlugin && hasSource) return ref;
+			if (!hasPlugin) {
+				if (plugin != null) ref.setPlugin(tag, plugin);
 				ref.addTags(asList(tags));
 			}
 			if (!hasSource) ref.addSource(source);
@@ -240,6 +242,10 @@ public class Tagger {
 		}
 		logger.warn("{} Gave up initializing {} on {} after {} conflicts", origin, tag, url, INIT_PLUGIN_RETRIES);
 		return refRepository.findOneByUrlAndOrigin(url, origin).orElse(null);
+	}
+
+	Ref initPlugin(String source, String url, String origin, String ...tags) {
+		return initPlugin(source, url, origin, null, null, tags);
 	}
 
 	Ref plugin(boolean retry, String url, String origin, String title, String tag, Object plugin, String ...tags) {
