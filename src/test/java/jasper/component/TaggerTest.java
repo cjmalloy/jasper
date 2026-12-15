@@ -103,7 +103,7 @@ public class TaggerTest {
 	void testInitPluginWithoutPluginTagsAndAddsSource() {
 		when(refRepository.findOneByUrlAndOrigin(URL, "")).thenReturn(Optional.of(from(URL, "")));
 
-		var ref = tagger.initPlugin(SOURCE, URL, "", "_plugin/delta/cache", null, "_plugin/delta/cache");
+		var ref = tagger.initPlugin(SOURCE, URL, "", "_plugin/delta/cache");
 
 		assertThat(ref.getSources()).containsExactly(SOURCE);
 		assertThat(ref.getTags()).contains("_plugin/delta/cache");

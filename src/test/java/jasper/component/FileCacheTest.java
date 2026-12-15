@@ -53,7 +53,7 @@ public class FileCacheTest {
 		fileCache.storage = storage = mock(Storage.class);
 		when(fileCache.refRepository.findOneByUrlAndOrigin(anyString(), anyString())).thenReturn(Optional.empty());
 		when(fileCache.refRepository.findOneByUrlAndOrigin(SEGMENT_URL, "")).thenAnswer(i -> Optional.ofNullable(segment.get()));
-		when(tagger.initPlugin(eq(MANIFEST_URL), eq(SEGMENT_URL), eq(""), eq("_plugin/cache"), any(), eq("_plugin/delta/cache")))
+		when(tagger.initPlugin(eq(MANIFEST_URL), eq(SEGMENT_URL), eq(""), eq("_plugin/cache"), any(Cache.class), eq("_plugin/delta/cache")))
 			.thenAnswer(i -> {
 				if (segment.get() == null) segment.set(segment(i.<Cache>getArgument(4).getId(), "_plugin/delta/cache"));
 				return segment.get();
@@ -86,9 +86,9 @@ public class FileCacheTest {
 
 		assertThat(rewrittenManifest())
 			.contains("/api/v1/proxy?url=https%3A%2F%2Fexample.com%2Fvideo%2Fseg0.ts");
-		verify(tagger).initPlugin(MANIFEST_URL, SEGMENT_URL, "", "_plugin/delta/cache", null, "_plugin/delta/cache");
+		verify(tagger).initPlugin(MANIFEST_URL, SEGMENT_URL, "", "_plugin/delta/cache");
 		// Without a CDN route, segments are not reserved or checked in storage
-		verify(tagger, never()).initPlugin(any(), any(), any(), eq("_plugin/cache"), any(), any());
+		verify(tagger, never()).initPlugin(any(), any(), any(), eq("_plugin/cache"), any(Cache.class), any());
 		verify(storage, never()).exists(any(), any(), any());
 	}
 
@@ -96,7 +96,7 @@ public class FileCacheTest {
 	void testManifestProxyMissingSegmentRef() throws IOException {
 		assertThat(rewrittenManifest())
 			.contains("/api/v1/proxy?url=https%3A%2F%2Fexample.com%2Fvideo%2Fseg0.ts");
-		verify(tagger).initPlugin(MANIFEST_URL, SEGMENT_URL, "", "_plugin/delta/cache", null, "_plugin/delta/cache");
+		verify(tagger).initPlugin(MANIFEST_URL, SEGMENT_URL, "", "_plugin/delta/cache");
 	}
 
 	@Test
@@ -111,7 +111,7 @@ public class FileCacheTest {
 		assertThat(segment.get().getPlugin("_plugin/cache", Cache.class).getId()).isEqualTo(cache.getValue().getId());
 		assertThat(manifest).contains("https://cdn.example.com/default/cache/" + cache.getValue().getId() + "\n");
 		assertThat(manifest).doesNotContain("/api/v1/proxy");
-		verify(tagger, never()).initPlugin(MANIFEST_URL, SEGMENT_URL, "", "_plugin/delta/cache", null, "_plugin/delta/cache");
+		verify(tagger, never()).initPlugin(MANIFEST_URL, SEGMENT_URL, "", "_plugin/delta/cache");
 	}
 
 	@Test
@@ -119,14 +119,14 @@ public class FileCacheTest {
 		when(storage.getCdnUrl(eq(""), eq("cache"), anyString()))
 			.thenAnswer(i -> "https://cdn.example.com/default/cache/" + i.getArgument(2));
 		// Another pod reserved the segment first
-		when(tagger.initPlugin(eq(MANIFEST_URL), eq(SEGMENT_URL), eq(""), eq("_plugin/cache"), any(), eq("_plugin/delta/cache")))
+		when(tagger.initPlugin(eq(MANIFEST_URL), eq(SEGMENT_URL), eq(""), eq("_plugin/cache"), any(Cache.class), eq("_plugin/delta/cache")))
 			.thenAnswer(i -> {
 				segment.set(segment("winner", "_plugin/delta/cache"));
 				return segment.get();
 			});
 
 		assertThat(rewrittenManifest()).contains("https://cdn.example.com/default/cache/winner\n");
-		verify(tagger, never()).initPlugin(MANIFEST_URL, SEGMENT_URL, "", "_plugin/delta/cache", null, "_plugin/delta/cache");
+		verify(tagger, never()).initPlugin(MANIFEST_URL, SEGMENT_URL, "", "_plugin/delta/cache");
 	}
 
 	@Test
