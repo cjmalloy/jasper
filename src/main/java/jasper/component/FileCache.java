@@ -391,7 +391,7 @@ public class FileCache {
 		var ref = stat(url, origin);
 		if (ref != null && (ref.hasTag("_plugin/cache") || ref.hasTag("_plugin/delta/cache"))) return;
 		tagger.debug(ref, "Archive " + source + " queuing existing Ref for cache");
-		tagger.internalSourceTag(source, url, origin, "_plugin/delta/cache");
+		tagger.internalTag(url, origin, "_plugin/delta/cache");
 	}
 
 	private String fixUrl(String url) {
