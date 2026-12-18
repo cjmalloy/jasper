@@ -157,6 +157,18 @@ public class RssParserTest {
 	}
 
 	@Test
+	void notModifiedClosesResponseWithoutParsingFeed() throws Exception {
+		setUpValidHttpResponse();
+		when(statusLine.getStatusCode()).thenReturn(304);
+
+		rssParser.runScript(feedWithAddTag("science", "+user/alice"), "plugin/script/feed");
+
+		verify(httpResponse).close();
+		verify(httpEntity, never()).getContent();
+		verifyNoInteractions(jasperClient);
+	}
+
+	@Test
 	void testSuccessfulCreate_NoError() throws Exception {
 		setUpValidHttpResponse();
 		var feed = feedWithAddTag("science", "+user/alice");

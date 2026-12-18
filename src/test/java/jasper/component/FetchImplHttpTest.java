@@ -1,0 +1,79 @@
+package jasper.component;
+
+import com.sun.net.httpserver.HttpServer;
+import jasper.security.Auth;
+import jasper.security.HostCheck;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class FetchImplHttpTest {
+	@Mock Auth auth;
+	@Mock HostCheck hostCheck;
+	@Mock ConfigCache configs;
+	@InjectMocks HttpClientFactory factory;
+	@InjectMocks FetchImplHttp fetch;
+
+	HttpServer server;
+	String base;
+
+	@BeforeEach
+	void start() throws IOException {
+		when(auth.getOrigin()).thenReturn("");
+		when(hostCheck.validHost(any(URI.class))).thenReturn(true);
+		fetch.httpClientFactory = factory;
+		server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		base = "http://127.0.0.1:" + server.getAddress().getPort();
+		server.createContext("/redirect", exchange -> {
+			try (exchange) {
+				exchange.getResponseHeaders().set("Location", "/file");
+				exchange.getResponseHeaders().set("Set-Cookie", "session=local; Path=/");
+				exchange.sendResponseHeaders(301, -1);
+			}
+		});
+		server.createContext("/file", exchange -> {
+			try (exchange) {
+				var bytes = (exchange.getRequestHeaders().containsKey("Cookie") ? "cookie sent" : "payload").getBytes(UTF_8);
+				exchange.getResponseHeaders().set("Content-Type", "text/plain");
+				exchange.sendResponseHeaders(200, bytes.length);
+				exchange.getResponseBody().write(bytes);
+			}
+		});
+		server.start();
+	}
+
+	@AfterEach
+	void stop() {
+		server.stop(0);
+		factory.cleanup();
+	}
+
+	@Test
+	@Timeout(10)
+	void redirectsStreamWithoutCookiesAndReleasePoolSlots() throws IOException {
+		// Exceed the four connections per route, including partially read responses.
+		for (var i = 0; i < 6; i++) {
+			try (var response = fetch.doScrape(base + "/redirect", "");
+				var stream = response.getInputStream()) {
+				assertThat(response.getMimeType()).isEqualTo("text/plain");
+				if (i < 5) assertThat(stream.read()).isEqualTo((int) 'p');
+				else assertThat(new String(stream.readAllBytes(), UTF_8)).isEqualTo("payload");
+			}
+		}
+	}
+}
