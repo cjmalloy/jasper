@@ -382,6 +382,18 @@ public class Props {
 		 */
 		private String samlCertificate = "";
 		/**
+		 * Override the security samlAudience for all origins.
+		 */
+		private String samlAudience = "";
+		/**
+		 * Override the security samlUsername for all origins.
+		 */
+		private String samlUsername = "";
+		/**
+		 * Override the security samlVerifiedEmail for all origins.
+		 */
+		private String samlVerifiedEmail = "";
+		/**
 		 * Override the security usernameClaim for all origins.
 		 */
 		private String usernameClaim = "";

@@ -87,7 +87,6 @@ class TokenProviderImplSamlTest {
 		security = new SecurityConfig();
 		security.setMode("saml");
 		security.setSamlCertificate(idpCert);
-		security.setVerifiedEmailClaim("");
 		var configs = mock(ConfigCache.class);
 		when(configs.security(anyString())).thenReturn(security);
 		when(configs.getUser(any())).thenReturn(null);
@@ -164,6 +163,33 @@ class TokenProviderImplSamlTest {
 		assertThat(auth.getClaims().getString("auth")).isEqualTo("ROLE_USER,ROLE_EDITOR");
 		assertThat(auth.getClaims().getIssuedAt()).isNotNull();
 		assertThat(auth.getAuthorities()).extracting("authority").contains("ROLE_USER", "ROLE_EDITOR");
+	}
+
+	@Test
+	void testIgnoresJwtFields() throws Exception {
+		security.setClientId("jwt-client");
+		security.setUsernameClaim("email");
+		security.setAuthoritiesClaim("roles");
+		security.setVerifiedEmailClaim("verified_email");
+		var token = signedAssertion("alice");
+
+		assertThat(tokenProvider.validateToken(token, "")).isTrue();
+		var auth = tokenProvider.getAuthentication(token, "");
+		assertThat(auth.getPrincipal()).isEqualTo("+user/alice");
+		assertThat(auth.getAuthorities()).extracting("authority").contains("ROLE_EDITOR");
+	}
+
+	@Test
+	void testUsernameAttribute() throws Exception {
+		security.setSamlUsername("uid");
+		var doc = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		var statement = (Element) doc.getElementsByTagNameNS(SAML_NS, "AttributeStatement").item(0);
+		var uid = append(doc, statement, "Attribute", null);
+		uid.setAttribute("Name", "uid");
+		append(doc, uid, "AttributeValue", "bob");
+		sign(doc.getDocumentElement(), idpKey);
+
+		assertThat(tokenProvider.getAuthentication(encode(doc), "").getPrincipal()).isEqualTo("+user/bob");
 	}
 
 	@Test
@@ -254,7 +280,7 @@ class TokenProviderImplSamlTest {
 
 	@Test
 	void testAudience() throws Exception {
-		security.setClientId("jasper");
+		security.setSamlAudience("jasper");
 		var doc = assertion("a1", "alice", "jasper", Instant.now().plusSeconds(300));
 		sign(doc.getDocumentElement(), idpKey);
 		var wrong = assertion("a1", "alice", "other", Instant.now().plusSeconds(300));
@@ -267,7 +293,7 @@ class TokenProviderImplSamlTest {
 
 	@Test
 	void testUnverifiedEmail() throws Exception {
-		security.setVerifiedEmailClaim("verified_email");
+		security.setSamlVerifiedEmail("verified_email");
 
 		assertThat(tokenProvider.validateToken(signedAssertion("alice"), "")).isFalse();
 	}

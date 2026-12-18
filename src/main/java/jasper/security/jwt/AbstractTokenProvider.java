@@ -46,7 +46,7 @@ public abstract class AbstractTokenProvider implements TokenProvider {
 		var user = configs.getUser(userTag + origin);
 		var security = configs.security(origin);
 		if (security.isExternalId()) {
-			var email = claims.getString(security.getUsernameClaim());
+			var email = claims.getString(security.usernameClaim());
 			if (user == null) return configs.createUser(userTag, origin, email);
 			if (user.hasExternalId() && configs.getUserByExternalId(origin, email).isEmpty()) {
 				// There is no explicit mapping for `email`, but `user` has an explicit mapping,
@@ -122,7 +122,7 @@ public abstract class AbstractTokenProvider implements TokenProvider {
 
 	List<SimpleGrantedAuthority> getPartialAuthorities(Claims claims, String origin) {
 		var auth = getPartialAuthorities(origin);
-		var authClaim = claims.getString(configs.security(origin).getAuthoritiesClaim());
+		var authClaim = claims.getString(configs.security(origin).authoritiesClaim());
 		if (isNotBlank(authClaim)) {
 			Arrays.stream(authClaim.split(","))
 				.filter(r -> !r.isBlank())
@@ -141,8 +141,8 @@ public abstract class AbstractTokenProvider implements TokenProvider {
 			userTagHeader = userTagHeader.toLowerCase();
 		}
 		var security = configs.security(origin);
-		var principal = claims.getString(security.getUsernameClaim());
-		logger.debug("{} User tag set by JWT claim {}: ({})", origin, security.getUsernameClaim(), principal);
+		var principal = claims.getString(security.usernameClaim());
+		logger.debug("{} User tag set by claim {}: ({})", origin, security.usernameClaim(), principal);
 		if (props.isAllowUserTagHeader() && isNotBlank(userTagHeader)) {
 			principal = userTagHeader;
 			logger.debug("{} User tag set by header: {}", origin, principal);
