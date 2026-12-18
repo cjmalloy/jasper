@@ -144,4 +144,12 @@ class HostCheckTest {
 
 		assertThatThrownBy(() -> hostCheck.resolve("127.0.0.1")).isInstanceOf(UnknownHostException.class);
 	}
+
+	@Test
+	void ipv4BlacklistMatchesAlternateLiteralForms() {
+		when(configs.root()).thenReturn(ServerConfig.builder().hostBlacklist(List.of("93.184.215.14")).build());
+		for (var host : List.of("93.184.215.14", "93.184.215.014", "1572394766", "93.12113678")) {
+			assertThat(hostCheck.validHost(URI.create("https://" + host))).isFalse();
+		}
+	}
 }

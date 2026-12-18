@@ -96,12 +96,11 @@ public class HostCheck {
 	}
 
 	private static String normalize(String host) {
-		if (host.contains(":")) {
-			try {
-				return InetAddress.ofLiteral(host).getHostAddress();
-			} catch (IllegalArgumentException e) {
-				logger.warn("Invalid IPv6 host rule: {}", host);
-			}
+		// Canonicalize IP literals so alternate forms (e.g. 93.184.215.014, 1572394766) match the same rule
+		try {
+			return InetAddress.ofLiteral(host).getHostAddress();
+		} catch (IllegalArgumentException e) {
+			if (host.contains(":")) logger.warn("Invalid IPv6 host rule: {}", host);
 		}
 		return host.toLowerCase(Locale.ROOT).replaceFirst("\\.$", "");
 	}

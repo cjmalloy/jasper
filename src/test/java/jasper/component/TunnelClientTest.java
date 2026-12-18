@@ -330,6 +330,15 @@ class TunnelClientTest {
 	}
 
 	@Test
+	void directProxyToDisallowedHostAddsErrorWithoutRequest() {
+		var direct = Ref.from("http://localhost:38022", "", "+user/test");
+		var request = mock(TunnelClient.ProxyRequest.class);
+		tunnelClient.proxy(direct, request);
+		verify(request, never()).go(any());
+		verify(tagger).attachError(eq("http://localhost:38022"), eq(""), anyString(), contains("localhost"));
+	}
+
+	@Test
 	void cachedPrivatePeerIsRejectedEvenWhenNewDnsIsPublic() throws Exception {
 		var client = forwardingClient();
 		when(client.isOpen()).thenReturn(true);

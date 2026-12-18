@@ -129,6 +129,14 @@ public class TunnelClient {
 				throw new InvalidTunnelException("Error parsing tunnel URI", e);
 			}
 			if (!hasMatchingTag(remote, "+plugin/origin/tunnel")) {
+				if (url.getHost() == null) throw new InvalidTunnelException("Missing host");
+				try {
+					hostCheck.resolve(JASPER, url.getHost());
+				} catch (InvalidHostException e) {
+					throw new InvalidTunnelException(e.getMessage(), e);
+				} catch (UnknownHostException e) {
+					// Let the request fail as a retryable connection error
+				}
 				// A nested direct replication must not inherit the outer tunnel.
 				withLocalJasperPort(-1, () -> request.go(url));
 			} else {
