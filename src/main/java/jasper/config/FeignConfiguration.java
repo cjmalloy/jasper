@@ -33,17 +33,10 @@ public class FeignConfiguration {
 		return new feign.DefaultContract();
 	}
 
-	private static final ThreadLocal<Integer> LOCAL_JASPER_PORT = new ThreadLocal<>();
+	private static final ScopedValue<Integer> LOCAL_JASPER_PORT = ScopedValue.newInstance();
 
 	public static void withLocalJasperPort(int port, Runnable action) {
-		var previous = LOCAL_JASPER_PORT.get();
-		LOCAL_JASPER_PORT.set(port);
-		try {
-			action.run();
-		} finally {
-			if (previous == null) LOCAL_JASPER_PORT.remove();
-			else LOCAL_JASPER_PORT.set(previous);
-		}
+		ScopedValue.where(LOCAL_JASPER_PORT, port).run(action);
 	}
 
 	@Bean
@@ -55,7 +48,7 @@ public class FeignConfiguration {
 			}
 			var uri = URI.create(request.url());
 			if ("http".equals(uri.getScheme()) && "localhost".equals(uri.getHost()) && uri.getPort() > 0
-				&& Integer.valueOf(uri.getPort()).equals(LOCAL_JASPER_PORT.get())
+				&& uri.getPort() == LOCAL_JASPER_PORT.orElse(-1)
 				&& target == JasperClient.class) {
 				return new ApacheHttp5Client(factory.getLocalClient()).execute(request, options);
 			}
