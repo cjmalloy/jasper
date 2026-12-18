@@ -15,6 +15,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.web.context.request.ServletWebRequest;
 
 import java.net.InetSocketAddress;
@@ -35,6 +36,7 @@ import static jasper.security.Auth.USER_TAG_HEADER;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @IntegrationTest
+@TestPropertySource(properties = "jasper.override.server.host-whitelist=localhost")
 class JasperClientIT {
 	static final String QUERY = "+plugin/test:!_secret|public user";
 	static final Instant AFTER = Instant.parse("2024-01-02T03:04:05.123456789Z");

@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpServer;
 import jasper.IntegrationTest;
 import jasper.client.JasperClient;
 import jasper.client.OembedClient;
+import jasper.config.Props;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,9 +13,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.UnknownHostException;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static jasper.config.FeignConfiguration.withLocalJasperPort;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -27,7 +31,7 @@ class FeignHostCheckIT {
 	OembedClient oembedClient;
 
 	@Autowired
-	TunnelClient tunnelClient;
+	Props props;
 
 	HttpServer server;
 	int port;
@@ -52,7 +56,6 @@ class FeignHostCheckIT {
 	@AfterEach
 	void stop() {
 		server.stop(0);
-		tunnelClient.tunnels.remove("test");
 	}
 
 	@Test
@@ -64,15 +67,36 @@ class FeignHostCheckIT {
 
 	@Test
 	void oembedClientChecksHost() {
-		assertThatThrownBy(() -> oembedClient.oembed(URI.create("http://127.0.0.1:" + port + "/oembed"), Map.of("url", "https://example.com")));
+		assertThatThrownBy(() -> oembedClient.oembed(URI.create("http://127.0.0.1:" + port + "/oembed"), Map.of("url", "https://example.com")))
+			.hasRootCauseInstanceOf(UnknownHostException.class).hasRootCauseMessage("Invalid host: 127.0.0.1");
 		assertThat(hits).hasValue(0);
 	}
 
 	@Test
-	void jasperClientAllowsLocalhostThroughTunnel() {
-		tunnelClient.tunnels.put("test", new TunnelClient.TunnelInfo(port, 1, null));
+	void rechecksPolicyOnReusedConnections() {
+		var overrides = props.getOverride().getServer();
+		var previous = overrides.getHostWhitelist();
+		var local = URI.create("http://localhost:" + port);
+		try {
+			overrides.setHostWhitelist(List.of("localhost"));
+			assertThat(jasperClient.refCursor(local, "")).isNotNull();
+			overrides.setHostWhitelist(List.of("example.com"));
+			assertThatThrownBy(() -> jasperClient.refCursor(local, "")).hasRootCauseMessage("Invalid host: localhost");
+			assertThat(hits).hasValue(1);
+		} finally {
+			overrides.setHostWhitelist(previous);
+		}
+	}
 
-		assertThat(jasperClient.refCursor(URI.create("http://localhost:" + port), "")).isNotNull();
+	@Test
+	void onlyScopedJasperRequestsCanUseTheLocalPort() {
+		var local = URI.create("http://localhost:" + port);
+		withLocalJasperPort(port, () -> {
+			assertThat(jasperClient.refCursor(local, "")).isNotNull();
+			assertThatThrownBy(() -> oembedClient.oembed(local, Map.of("url", "https://example.com")))
+				.hasRootCauseMessage("Invalid host: localhost");
+		});
+		assertThatThrownBy(() -> jasperClient.refCursor(local, "")).hasRootCauseMessage("Invalid host: localhost");
 		assertThat(hits).hasValue(1);
 	}
 }

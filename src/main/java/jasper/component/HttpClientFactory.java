@@ -56,7 +56,7 @@ public class HttpClientFactory {
 	@Autowired
 	HostCheck hostCheck;
 
-	record PoolKey(String tenantId, boolean serial, boolean tunnel) {}
+	record PoolKey(String tenantId, boolean serial, boolean local) {}
 	private final Map<PoolKey, PoolingHttpClientConnectionManager> managers = new ConcurrentHashMap<>();
 	private final Map<PoolKey, CloseableHttpClient> clients = new ConcurrentHashMap<>();
 
@@ -67,7 +67,7 @@ public class HttpClientFactory {
 			var stats = manager.getTotalStats();
 			logger.info("HTTP Connection Pool: {} ({} {}): Leased={}, Available={}, Pending={}, Max={}",
 				formatOrigin(entry.getKey().tenantId),
-				entry.getKey().tunnel() ? "tunnel" : entry.getKey().serial() ? "serial" : "parallel",
+				entry.getKey().local() ? "local" : entry.getKey().serial() ? "serial" : "parallel",
 				manager.getDefaultMaxPerRoute(),
 				stats.getLeased(),
 				stats.getAvailable(),
@@ -103,9 +103,9 @@ public class HttpClientFactory {
 	}
 
 	/**
-	 * Serial client for the local end of an SSH tunnel, which HostCheck only allows on open tunnel ports.
+	 * Only for scoped Jasper requests to the local server or an SSH forward.
 	 */
-	public CloseableHttpClient getTunnelClient() {
+	public CloseableHttpClient getLocalClient() {
 		return getOrCreateClientForTenant(getCurrentTenant(), true, true);
 	}
 
@@ -117,8 +117,8 @@ public class HttpClientFactory {
 		}
 	}
 
-	private CloseableHttpClient getOrCreateClientForTenant(String tenantId, boolean serial, boolean tunnel) {
-		var key = new PoolKey(tenantId, serial, tunnel);
+	private CloseableHttpClient getOrCreateClientForTenant(String tenantId, boolean serial, boolean local) {
+		var key = new PoolKey(tenantId, serial, local);
 		return clients.computeIfAbsent(key, id -> {
 			var cm = managers.computeIfAbsent(id, tid -> {
 				var builder = PoolingHttpClientConnectionManagerBuilder.create()
@@ -128,9 +128,10 @@ public class HttpClientFactory {
 						.setConnectTimeout(Timeout.ofMinutes(5))
 						.setSocketTimeout(Timeout.ofMinutes(5))
 						.build());
-				if (!tunnel) builder.setDnsResolver(new SystemDefaultDnsResolver() {
+				builder.setDnsResolver(new SystemDefaultDnsResolver() {
 					@Override
 					public InetAddress[] resolve(String host) throws UnknownHostException {
+						if (local && "localhost".equals(host)) return new InetAddress[]{ InetAddress.getLoopbackAddress() };
 						return hostCheck.resolve(host);
 					}
 				});
@@ -162,6 +163,7 @@ public class HttpClientFactory {
 					// Match HC4: only 303 redirects other methods, so POSTs aren't silently turned into GETs.
 					@Override
 					public boolean isRedirected(HttpRequest request, HttpResponse response, HttpContext context) throws ProtocolException {
+						if (local) return false;
 						if (!super.isRedirected(request, response, context)) return false;
 						if (response.getCode() == HttpStatus.SC_SEE_OTHER) return true;
 						return Method.GET.isSame(request.getMethod()) || Method.HEAD.isSame(request.getMethod());

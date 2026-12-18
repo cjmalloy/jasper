@@ -2,6 +2,7 @@ package jasper.config;
 
 import feign.Client;
 import feign.hc5.ApacheHttp5Client;
+import jasper.client.JasperClient;
 import jasper.component.HttpClientFactory;
 import jasper.security.HostCheck;
 import org.springframework.cloud.openfeign.EnableFeignClients;
@@ -30,13 +31,23 @@ public class FeignConfiguration {
 		return new feign.DefaultContract();
 	}
 
-	/**
-	 * Check every Feign host with HostCheck. Localhost is only reachable through an open SSH tunnel.
-	 */
+	private static final ScopedValue<Integer> LOCAL_JASPER_PORT = ScopedValue.newInstance();
+
+	public static void withLocalJasperPort(int port, Runnable action) {
+		ScopedValue.where(LOCAL_JASPER_PORT, port).run(action);
+	}
+
 	@Bean
 	public Client feignHttpClient(HttpClientFactory factory, HostCheck hostCheck) {
-		return (request, options) -> new ApacheHttp5Client(hostCheck.isTunnel(URI.create(request.url()))
-			? factory.getTunnelClient()
-			: factory.getSerialClient()).execute(request, options);
+		return (request, options) -> {
+			var uri = URI.create(request.url());
+			if ("http".equals(uri.getScheme()) && "localhost".equals(uri.getHost()) && uri.getPort() > 0
+				&& uri.getPort() == LOCAL_JASPER_PORT.orElse(-1)
+				&& request.requestTemplate().feignTarget().type() == JasperClient.class) {
+				return new ApacheHttp5Client(factory.getLocalClient()).execute(request, options);
+			}
+			if (!hostCheck.validHost(uri)) throw new HostCheck.InvalidHostException(uri.getHost());
+			return new ApacheHttp5Client(factory.getSerialClient()).execute(request, options);
+		};
 	}
 }

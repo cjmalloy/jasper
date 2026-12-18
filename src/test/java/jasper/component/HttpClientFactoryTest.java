@@ -99,6 +99,13 @@ class HttpClientFactoryTest {
 	}
 
 	@Test
+	void localClientDoesNotForwardScopedRequests() throws IOException {
+		var local = "http://localhost:" + server.getAddress().getPort();
+		assertThat(execute(factory.getLocalClient(), new HttpGet(local + "/redirect/302"))).isEqualTo(302);
+		assertThat(targetHits).hasValue(0);
+	}
+
+	@Test
 	void serialClientFollowsSeeOtherAndGetRedirects() throws IOException {
 		assertThat(execute(factory.getSerialClient(), post("/redirect/303"))).isEqualTo(200);
 		assertThat(execute(factory.getSerialClient(), new HttpGet(base + "/redirect/302"))).isEqualTo(200);

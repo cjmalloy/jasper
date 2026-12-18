@@ -49,6 +49,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import static jasper.config.FeignConfiguration.withLocalJasperPort;
 import static jasper.plugin.Cron.getCron;
 import static jasper.plugin.Feed.getFeed;
 import static jasper.security.Auth.LOCAL_ORIGIN_HEADER;
@@ -192,7 +193,9 @@ public class RssParser {
 								feed.setPublished(ref.getPublished().minus(1, ChronoUnit.DAYS));
 								ingest.update(feed.getOrigin(), feed);
 							}
-							jasperClient.refPush(URI.create(api), authorHeaders(feed), feed.getOrigin(), List.of(mapper.domainToDto(ref)));
+							var local = URI.create(api);
+							withLocalJasperPort(local.getPort(), () ->
+								jasperClient.refPush(local, authorHeaders(feed), feed.getOrigin(), List.of(mapper.domainToDto(ref))));
 						} catch (NotFoundException e) {
 							logger.debug("{} Skipping RSS entry in feed {} which failed matching conditions. {} {}",
 								feed.getOrigin(), feed.getTitle(), entry.getTitle(), entry.getLink());

@@ -166,12 +166,12 @@ public interface Config {
 		@Builder.Default
 		private List<String> scriptWhitelist = null;
 		/**
-		 * Whitelist domains to be allowed to fetch from.
+		 * Allowed hosts. A leading *. matches subdomains but not the domain itself.
 		 */
 		@Builder.Default
 		private List<String> hostWhitelist = null;
 		/**
-		 * Blacklist domains to be allowed to fetch from. Takes precedence over domain whitelist.
+		 * Blocked hosts. Uses the same wildcard rules and takes precedence over the whitelist.
 		 */
 		@Builder.Default
 		private List<String> hostBlacklist = List.of("*.local");
