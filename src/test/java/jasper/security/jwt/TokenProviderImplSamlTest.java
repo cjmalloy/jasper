@@ -1,0 +1,281 @@
+package jasper.security.jwt;
+
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import jasper.component.ConfigCache;
+import jasper.config.Config.SecurityConfig;
+import jasper.config.Props;
+import jasper.management.SecurityMetersService;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+
+import javax.xml.crypto.dsig.CanonicalizationMethod;
+import javax.xml.crypto.dsig.DigestMethod;
+import javax.xml.crypto.dsig.SignatureMethod;
+import javax.xml.crypto.dsig.Transform;
+import javax.xml.crypto.dsig.XMLSignatureFactory;
+import javax.xml.crypto.dsig.dom.DOMSignContext;
+import javax.xml.crypto.dsig.spec.C14NMethodParameterSpec;
+import javax.xml.crypto.dsig.spec.TransformParameterSpec;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.transform.TransformerFactory;
+import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.stream.StreamResult;
+import java.io.ByteArrayOutputStream;
+import java.io.FileInputStream;
+import java.nio.file.Path;
+import java.security.KeyStore;
+import java.security.PrivateKey;
+import java.security.cert.X509Certificate;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.List;
+
+import static jasper.security.jwt.TokenProviderImplSaml.SAMLP_NS;
+import static jasper.security.jwt.TokenProviderImplSaml.SAML_NS;
+import static jasper.security.jwt.TokenProviderImplSaml.SUCCESS;
+import static javax.xml.XMLConstants.XMLNS_ATTRIBUTE_NS_URI;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class TokenProviderImplSamlTest {
+
+	static PrivateKey idpKey;
+	static String idpCert;
+	static PrivateKey otherKey;
+	static String otherCert;
+
+	SecurityConfig security;
+	TokenProviderImplSaml tokenProvider;
+
+	@BeforeAll
+	static void keys(@TempDir Path dir) throws Exception {
+		var idp = keyStore(dir, "idp", 2048);
+		idpKey = (PrivateKey) idp.getKey("idp", "changeit".toCharArray());
+		idpCert = pem((X509Certificate) idp.getCertificate("idp"));
+		var other = keyStore(dir, "other", 3072);
+		otherKey = (PrivateKey) other.getKey("other", "changeit".toCharArray());
+		otherCert = pem((X509Certificate) other.getCertificate("other"));
+	}
+
+	static String pem(X509Certificate cert) throws Exception {
+		return "-----BEGIN CERTIFICATE-----\n" + Base64.getMimeEncoder().encodeToString(cert.getEncoded()) + "\n-----END CERTIFICATE-----\n";
+	}
+
+	static KeyStore keyStore(Path dir, String alias, int size) throws Exception {
+		var file = dir.resolve(alias + ".p12").toString();
+		var keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString();
+		var p = new ProcessBuilder(keytool, "-genkeypair", "-alias", alias, "-keyalg", "RSA", "-keysize", String.valueOf(size),
+			"-dname", "CN=" + alias, "-validity", "2", "-storetype", "PKCS12", "-keystore", file,
+			"-storepass", "changeit", "-keypass", "changeit").inheritIO().start();
+		assertThat(p.waitFor()).isZero();
+		var ks = KeyStore.getInstance("PKCS12");
+		try (var in = new FileInputStream(file)) {
+			ks.load(in, "changeit".toCharArray());
+		}
+		return ks;
+	}
+
+	@BeforeEach
+	void setup() {
+		security = new SecurityConfig();
+		security.setMode("saml");
+		security.setSamlCertificate(idpCert);
+		security.setVerifiedEmailClaim("");
+		var configs = mock(ConfigCache.class);
+		when(configs.security(anyString())).thenReturn(security);
+		when(configs.getUser(any())).thenReturn(null);
+		tokenProvider = new TokenProviderImplSaml(new Props(), configs, new SecurityMetersService(new SimpleMeterRegistry()));
+	}
+
+	Document assertion(String id, String nameId, String audience, Instant notOnOrAfter) throws Exception {
+		var dbf = DocumentBuilderFactory.newInstance();
+		dbf.setNamespaceAware(true);
+		var doc = dbf.newDocumentBuilder().newDocument();
+		doc.appendChild(assertionElement(doc, id, nameId, audience, notOnOrAfter));
+		return doc;
+	}
+
+	Element assertionElement(Document doc, String id, String nameId, String audience, Instant notOnOrAfter) {
+		var a = doc.createElementNS(SAML_NS, "saml:Assertion");
+		a.setAttributeNS(XMLNS_ATTRIBUTE_NS_URI, "xmlns:saml", SAML_NS);
+		a.setAttribute("ID", id);
+		a.setAttribute("Version", "2.0");
+		a.setAttribute("IssueInstant", Instant.now().toString());
+		append(doc, a, "Issuer", "https://idp.example.com");
+		var subject = append(doc, a, "Subject", null);
+		append(doc, subject, "NameID", nameId);
+		var conditions = append(doc, a, "Conditions", null);
+		conditions.setAttribute("NotOnOrAfter", notOnOrAfter.toString());
+		if (audience != null) append(doc, append(doc, conditions, "AudienceRestriction", null), "Audience", audience);
+		var authn = append(doc, a, "AuthnStatement", null);
+		authn.setAttribute("AuthnInstant", Instant.now().toString());
+		var attr = append(doc, append(doc, a, "AttributeStatement", null), "Attribute", null);
+		attr.setAttribute("Name", "auth");
+		append(doc, attr, "AttributeValue", "ROLE_USER");
+		append(doc, attr, "AttributeValue", "ROLE_EDITOR");
+		return a;
+	}
+
+	Element append(Document doc, Element parent, String name, String text) {
+		var el = doc.createElementNS(SAML_NS, "saml:" + name);
+		if (text != null) el.setTextContent(text);
+		parent.appendChild(el);
+		return el;
+	}
+
+	void sign(Element el, PrivateKey key) throws Exception {
+		var f = XMLSignatureFactory.getInstance("DOM");
+		var ref = f.newReference("#" + el.getAttribute("ID"), f.newDigestMethod(DigestMethod.SHA256, null),
+			List.of(f.newTransform(Transform.ENVELOPED, (TransformParameterSpec) null),
+				f.newTransform(CanonicalizationMethod.EXCLUSIVE, (TransformParameterSpec) null)), null, null);
+		var si = f.newSignedInfo(f.newCanonicalizationMethod(CanonicalizationMethod.EXCLUSIVE, (C14NMethodParameterSpec) null),
+			f.newSignatureMethod(SignatureMethod.RSA_SHA256, null), List.of(ref));
+		var ctx = new DOMSignContext(key, el, el.getFirstChild().getNextSibling());
+		ctx.setIdAttributeNS(el, null, "ID");
+		f.newXMLSignature(si, null).sign(ctx);
+	}
+
+	String encode(Document doc) throws Exception {
+		var out = new ByteArrayOutputStream();
+		TransformerFactory.newInstance().newTransformer().transform(new DOMSource(doc), new StreamResult(out));
+		return Base64.getEncoder().encodeToString(out.toByteArray());
+	}
+
+	String signedAssertion(String nameId) throws Exception {
+		var doc = assertion("a1", nameId, null, Instant.now().plusSeconds(300));
+		sign(doc.getDocumentElement(), idpKey);
+		return encode(doc);
+	}
+
+	@Test
+	void testValidAssertion() throws Exception {
+		var token = signedAssertion("alice@example.com");
+
+		assertThat(tokenProvider.validateToken(token, "")).isTrue();
+		var auth = (JwtAuthentication) tokenProvider.getAuthentication(token, "");
+		assertThat(auth.getPrincipal()).isEqualTo("+user/alice");
+		assertThat(auth.getClaims().getString("auth")).isEqualTo("ROLE_USER,ROLE_EDITOR");
+		assertThat(auth.getClaims().getIssuedAt()).isNotNull();
+		assertThat(auth.getAuthorities()).extracting("authority").contains("ROLE_USER", "ROLE_EDITOR");
+	}
+
+	@Test
+	void testUrlSafeBase64() throws Exception {
+		var token = signedAssertion("alice").replace('+', '-').replace('/', '_').replace("=", "");
+
+		assertThat(tokenProvider.validateToken(token, "")).isTrue();
+	}
+
+	@Test
+	void testSignedResponse() throws Exception {
+		var doc = assertion("a1", "bob", null, Instant.now().plusSeconds(300));
+		var response = doc.createElementNS(SAMLP_NS, "samlp:Response");
+		response.setAttributeNS(XMLNS_ATTRIBUTE_NS_URI, "xmlns:samlp", SAMLP_NS);
+		response.setAttributeNS(XMLNS_ATTRIBUTE_NS_URI, "xmlns:saml", SAML_NS);
+		response.setAttribute("ID", "r1");
+		var issuer = doc.createElementNS(SAML_NS, "saml:Issuer");
+		issuer.setTextContent("https://idp.example.com");
+		response.appendChild(issuer);
+		var status = doc.createElementNS(SAMLP_NS, "samlp:Status");
+		var code = doc.createElementNS(SAMLP_NS, "samlp:StatusCode");
+		code.setAttribute("Value", SUCCESS);
+		status.appendChild(code);
+		response.appendChild(status);
+		response.appendChild(doc.replaceChild(response, doc.getDocumentElement()));
+		sign(response, idpKey);
+
+		assertThat(tokenProvider.validateToken(encode(doc), "")).isTrue();
+		assertThat(tokenProvider.getAuthentication(encode(doc), "").getPrincipal()).isEqualTo("+user/bob");
+	}
+
+	@Test
+	void testNoCertificate() throws Exception {
+		security.setSamlCertificate("");
+
+		assertThat(tokenProvider.validateToken(signedAssertion("alice"), "")).isFalse();
+	}
+
+	@Test
+	void testUnsigned() throws Exception {
+		assertThat(tokenProvider.validateToken(encode(assertion("a1", "alice", null, Instant.now().plusSeconds(300))), "")).isFalse();
+	}
+
+	@Test
+	void testRotatedCertificates() throws Exception {
+		security.setSamlCertificate(otherCert + idpCert);
+
+		assertThat(tokenProvider.validateToken(signedAssertion("alice"), "")).isTrue();
+	}
+
+	@Test
+	void testWrongKey() throws Exception {
+		var doc = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		sign(doc.getDocumentElement(), otherKey);
+
+		assertThat(tokenProvider.validateToken(encode(doc), "")).isFalse();
+	}
+
+	@Test
+	void testTampered() throws Exception {
+		var doc = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		sign(doc.getDocumentElement(), idpKey);
+		doc.getElementsByTagNameNS(SAML_NS, "NameID").item(0).setTextContent("admin");
+
+		assertThat(tokenProvider.validateToken(encode(doc), "")).isFalse();
+	}
+
+	@Test
+	void testSignatureWrapping() throws Exception {
+		var doc = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		var signed = doc.getDocumentElement();
+		sign(signed, idpKey);
+		var evil = assertionElement(doc, "evil", "admin", null, Instant.now().plusSeconds(300));
+		var signature = signed.getElementsByTagNameNS("http://www.w3.org/2000/09/xmldsig#", "Signature").item(0);
+		evil.insertBefore(signature, evil.getFirstChild().getNextSibling());
+		evil.appendChild(doc.replaceChild(evil, signed));
+
+		assertThat(tokenProvider.validateToken(encode(doc), "")).isFalse();
+	}
+
+	@Test
+	void testExpired() throws Exception {
+		var doc = assertion("a1", "alice", null, Instant.now().minusSeconds(1));
+		sign(doc.getDocumentElement(), idpKey);
+
+		assertThat(tokenProvider.validateToken(encode(doc), "")).isFalse();
+	}
+
+	@Test
+	void testAudience() throws Exception {
+		security.setClientId("jasper");
+		var doc = assertion("a1", "alice", "jasper", Instant.now().plusSeconds(300));
+		sign(doc.getDocumentElement(), idpKey);
+		var wrong = assertion("a1", "alice", "other", Instant.now().plusSeconds(300));
+		sign(wrong.getDocumentElement(), idpKey);
+
+		assertThat(tokenProvider.validateToken(encode(doc), "")).isTrue();
+		assertThat(tokenProvider.validateToken(encode(wrong), "")).isFalse();
+		assertThat(tokenProvider.validateToken(signedAssertion("alice"), "")).isFalse();
+	}
+
+	@Test
+	void testUnverifiedEmail() throws Exception {
+		security.setVerifiedEmailClaim("verified_email");
+
+		assertThat(tokenProvider.validateToken(signedAssertion("alice"), "")).isFalse();
+	}
+
+	@Test
+	void testDoctypeRejected() {
+		var xml = "<?xml version=\"1.0\"?><!DOCTYPE a [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><a>&x;</a>";
+
+		assertThat(tokenProvider.validateToken(Base64.getEncoder().encodeToString(xml.getBytes()), "")).isFalse();
+	}
+}

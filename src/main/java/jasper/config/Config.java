@@ -319,7 +319,7 @@ public interface Config {
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	class SecurityConfig implements Serializable {
 		/**
-		 * Authentication mode (jwt or jwks).
+		 * Authentication mode (jwt, jwks or saml).
 		 */
 		private String mode = "";
 		/**
@@ -338,6 +338,10 @@ public interface Config {
 		 * URI to JWKS endpoint for token validation.
 		 */
 		private String jwksUri = "";
+		/**
+		 * PEM encoded X.509 certificates of the SAML identity provider for signature validation.
+		 */
+		private String samlCertificate = "";
 		/**
 		 * OAuth2 token endpoint.
 		 */
@@ -498,6 +502,7 @@ public interface Config {
 				wrapped = wrapped.withSecret(security.getSecret());
 			}
 			if (isNotBlank(security.getJwksUri())) wrapped = wrapped.withJwksUri(security.getJwksUri());
+			if (isNotBlank(security.getSamlCertificate())) wrapped = wrapped.withSamlCertificate(security.getSamlCertificate());
 			if (isNotBlank(security.getUsernameClaim())) wrapped = wrapped.withUsernameClaim(security.getUsernameClaim());
 			if (!"unset".equals(security.getVerifiedEmailClaim())) wrapped = wrapped.withVerifiedEmailClaim(security.getVerifiedEmailClaim());
 			if (isNotBlank(security.getDefaultUser())) wrapped = wrapped.withDefaultUser(security.getDefaultUser());
