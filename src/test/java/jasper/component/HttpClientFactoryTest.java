@@ -28,11 +28,14 @@ import java.net.URI;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static jasper.security.HostCheck.Service.GENERAL;
+import static jasper.security.HostCheck.Service.JASPER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
@@ -52,8 +55,8 @@ class HttpClientFactoryTest {
 	@BeforeEach
 	void start() throws IOException {
 		when(auth.getOrigin()).thenReturn("");
-		lenient().when(hostCheck.validHost(any(URI.class))).thenReturn(true);
-		lenient().when(hostCheck.resolve(anyString())).thenAnswer(i -> InetAddress.getAllByName(i.getArgument(0)));
+		lenient().when(hostCheck.validHost(eq(GENERAL), any(URI.class))).thenReturn(true);
+		lenient().when(hostCheck.resolve(eq(GENERAL), anyString())).thenAnswer(i -> InetAddress.getAllByName(i.getArgument(1)));
 		server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
 		base = "http://127.0.0.1:" + server.getAddress().getPort();
 		for (var code : new int[]{ 301, 302, 303, 307, 308 }) {
@@ -101,7 +104,7 @@ class HttpClientFactoryTest {
 	@ParameterizedTest
 	@ValueSource(ints = { 301, 302, 307, 308 })
 	void serialClientDoesNotFollowPostRedirects(int code) throws IOException {
-		assertThat(execute(factory.getSerialClient(), post("/redirect/" + code))).isEqualTo(code);
+		assertThat(execute(factory.getSerialClient(GENERAL), post("/redirect/" + code))).isEqualTo(code);
 		assertThat(targetHits).hasValue(0);
 	}
 
@@ -111,9 +114,9 @@ class HttpClientFactoryTest {
 		var url = "http://example.invalid:" + server.getAddress().getPort() + "/target";
 		var peer = InetAddress.getByName("127.0.0.1");
 		doReturn(new InetAddress[]{peer}).doReturn(new InetAddress[]{InetAddress.getByName("93.184.215.14")})
-			.when(hostCheck).resolve("example.invalid");
+			.when(hostCheck).resolve(GENERAL, "example.invalid");
 		assertThat(execute(client, new HttpGet(url))).isEqualTo(200);
-		doThrow(new HostCheck.InvalidHostException("example.invalid")).when(hostCheck).checkAddresses("example.invalid", peer);
+		doThrow(new HostCheck.InvalidHostException("example.invalid")).when(hostCheck).checkAddresses(GENERAL, "example.invalid", peer);
 		assertThatThrownBy(() -> execute(client, new HttpGet(url))).isInstanceOf(HostCheck.InvalidHostException.class);
 		assertThat(targetHits).hasValue(1);
 	}
@@ -130,7 +133,7 @@ class HttpClientFactoryTest {
 			}
 		});
 		doReturn(new InetAddress[]{InetAddress.getByName("127.0.0.1")})
-			.doThrow(new HostCheck.InvalidHostException("example.invalid")).when(hostCheck).resolve("example.invalid");
+			.doThrow(new HostCheck.InvalidHostException("example.invalid")).when(hostCheck).resolve(JASPER, "example.invalid");
 		var socks = factory.getSockJsClient(new TunnelClient.Reservation(url, false, () -> {}));
 		assertThatThrownBy(() -> socks.execute(new TextWebSocketHandler(), url.toString()).get(10, TimeUnit.SECONDS))
 			.hasRootCauseInstanceOf(HostCheck.InvalidHostException.class);
@@ -165,8 +168,8 @@ class HttpClientFactoryTest {
 
 	@Test
 	void serialClientFollowsSeeOtherAndGetRedirects() throws IOException {
-		assertThat(execute(factory.getSerialClient(), post("/redirect/303"))).isEqualTo(200);
-		assertThat(execute(factory.getSerialClient(), new HttpGet(base + "/redirect/302"))).isEqualTo(200);
+		assertThat(execute(factory.getSerialClient(GENERAL), post("/redirect/303"))).isEqualTo(200);
+		assertThat(execute(factory.getSerialClient(GENERAL), new HttpGet(base + "/redirect/302"))).isEqualTo(200);
 		assertThat(targetHits).hasValue(2);
 	}
 
@@ -174,7 +177,7 @@ class HttpClientFactoryTest {
 	@ValueSource(strings = { "429", "503" })
 	@Timeout(5)
 	void serialClientDoesNotRetryPostOnStatus(String code) throws IOException {
-		assertThat(execute(factory.getSerialClient(), post("/busy?" + code))).isEqualTo(Integer.parseInt(code));
+		assertThat(execute(factory.getSerialClient(GENERAL), post("/busy?" + code))).isEqualTo(Integer.parseInt(code));
 		assertThat(busyHits).hasValue(1);
 	}
 

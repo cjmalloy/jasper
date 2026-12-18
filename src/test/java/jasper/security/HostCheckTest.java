@@ -13,6 +13,9 @@ import java.net.URI;
 import java.net.UnknownHostException;
 import java.util.List;
 
+import static jasper.security.HostCheck.Service.GENERAL;
+import static jasper.security.HostCheck.Service.JASPER;
+import static jasper.security.HostCheck.Service.SCIM;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
@@ -21,6 +24,28 @@ import static org.mockito.Mockito.when;
 class HostCheckTest {
 	@Mock ConfigCache configs;
 	@InjectMocks HostCheck hostCheck;
+
+	@Test
+	void serviceWhitelistsAreIndependentAndShareTheBlacklist() {
+		var local = URI.create("http://127.0.0.1");
+		var publicHost = URI.create("https://93.184.215.14");
+		var hosts = List.of("127.0.0.1");
+		when(configs.root()).thenReturn(ServerConfig.builder().hostWhitelist(hosts).build());
+		for (var service : List.of(JASPER, SCIM)) {
+			assertThat(hostCheck.validHost(service, local)).isFalse();
+			assertThat(hostCheck.validHost(service, publicHost)).isTrue();
+		}
+		when(configs.root()).thenReturn(ServerConfig.builder().scimWhitelist(hosts).build());
+		assertThat(hostCheck.validHost(SCIM, local)).isTrue();
+		assertThat(hostCheck.validHost(SCIM, publicHost)).isFalse();
+		assertThat(hostCheck.validHost(JASPER, local)).isFalse();
+		assertThat(hostCheck.validHost(GENERAL, local)).isFalse();
+		when(configs.root()).thenReturn(ServerConfig.builder().hostWhitelist(hosts).jasperWhitelist(hosts)
+			.scimWhitelist(hosts).hostBlacklist(hosts).build());
+		for (var service : HostCheck.Service.values()) {
+			assertThat(hostCheck.validHost(service, local)).isFalse();
+		}
+	}
 
 	@Test
 	void rejectsLocalhostRegardlessOfPort() {
@@ -37,9 +62,9 @@ class HostCheckTest {
 		when(configs.root()).thenReturn(ServerConfig.builder()
 			.hostWhitelist(List.of("*.example.com")).hostBlacklist(List.of("*.private.example.com")).build());
 		var addresses = new InetAddress[]{InetAddress.getByName("93.184.215.14")};
-		hostCheck.checkAddresses("provider.example.com", addresses);
+		hostCheck.checkAddresses(GENERAL, "provider.example.com", addresses);
 		for (var host : List.of("example.com", "notexample.com", "a.PRIVATE.example.com.")) {
-			assertThatThrownBy(() -> hostCheck.checkAddresses(host, addresses)).isInstanceOf(HostCheck.InvalidHostException.class);
+			assertThatThrownBy(() -> hostCheck.checkAddresses(GENERAL, host, addresses)).isInstanceOf(HostCheck.InvalidHostException.class);
 		}
 	}
 
@@ -88,7 +113,7 @@ class HostCheckTest {
 	void validHostRejectsMixedPublicAndPrivateAddresses() throws UnknownHostException {
 		when(configs.root()).thenReturn(ServerConfig.builder().build());
 
-		assertThatThrownBy(() -> hostCheck.checkAddresses("mixed.example",
+		assertThatThrownBy(() -> hostCheck.checkAddresses(GENERAL, "mixed.example",
 			InetAddress.getByName("93.184.215.14"),
 			InetAddress.getByName("10.0.0.1")
 		)).isInstanceOf(HostCheck.InvalidHostException.class);

@@ -7,6 +7,7 @@ import jasper.client.ScimClient;
 import jasper.client.TokenClient;
 import jasper.component.HttpClientFactory;
 import jasper.security.HostCheck;
+import jasper.security.HostCheck.Service;
 import org.springframework.cloud.openfeign.EnableFeignClients;
 import org.springframework.cloud.openfeign.FeignClientsConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -40,20 +41,32 @@ public class FeignConfiguration {
 	}
 
 	@Bean
-	public Client feignHttpClient(HttpClientFactory factory, HostCheck hostCheck) {
+	public Client feignHttpClient(HttpClientFactory factory, HostCheck hostCheck, Props props) {
 		return (request, options) -> {
 			var target = request.requestTemplate().feignTarget().type();
-			if (target == ScimClient.class || target == TokenClient.class) {
-				return new ApacheHttp5Client(factory.getIdentityClient()).execute(request, options);
-			}
 			var uri = URI.create(request.url());
+			var service = target == JasperClient.class ? Service.JASPER : Service.GENERAL;
+			if (target == ScimClient.class || target == TokenClient.class) {
+				var overrides = props.getOverride().getSecurity();
+				var endpoint = target == ScimClient.class ? overrides.getScimEndpoint() : overrides.getTokenEndpoint();
+				service = matchesOverride(uri, endpoint) ? Service.OPERATOR_IDENTITY : Service.SCIM;
+			}
 			if ("http".equals(uri.getScheme()) && "localhost".equals(uri.getHost()) && uri.getPort() > 0
 				&& uri.getPort() == LOCAL_JASPER_PORT.orElse(-1)
 				&& target == JasperClient.class) {
 				return new ApacheHttp5Client(factory.getLocalClient()).execute(request, options);
 			}
-			if (!hostCheck.validHost(uri)) throw new HostCheck.InvalidHostException(uri.getHost());
-			return new ApacheHttp5Client(factory.getSerialClient()).execute(request, options);
+			if (!hostCheck.validHost(service, uri)) throw new HostCheck.InvalidHostException(uri.getHost());
+			return new ApacheHttp5Client(factory.getSerialClient(service)).execute(request, options);
 		};
+	}
+
+	private static boolean matchesOverride(URI request, String endpoint) {
+		if (endpoint == null || endpoint.isBlank()) return false;
+		var base = URI.create(endpoint).normalize();
+		if (base.getHost() == null || !base.resolve("/").equals(request.resolve("/"))) return false;
+		var path = request.normalize().getRawPath();
+		var prefix = base.getRawPath();
+		return path.equals(prefix) || path.startsWith(prefix.endsWith("/") ? prefix : prefix + "/");
 	}
 }

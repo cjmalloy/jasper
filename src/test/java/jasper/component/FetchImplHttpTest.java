@@ -18,11 +18,14 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
 
+import static jasper.security.HostCheck.Service.GENERAL;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -40,7 +43,8 @@ class FetchImplHttpTest {
 	void start() throws IOException {
 		when(auth.getOrigin()).thenReturn("");
 		when(hostCheck.validHost(any(URI.class))).thenReturn(true);
-		when(hostCheck.resolve(anyString())).thenAnswer(i -> InetAddress.getAllByName(i.getArgument(0)));
+		lenient().when(hostCheck.validHost(eq(GENERAL), any(URI.class))).thenReturn(true);
+		lenient().when(hostCheck.resolve(eq(GENERAL), anyString())).thenAnswer(i -> InetAddress.getAllByName(i.getArgument(1)));
 		fetch.httpClientFactory = factory;
 		server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
 		base = "http://127.0.0.1:" + server.getAddress().getPort();
@@ -70,7 +74,7 @@ class FetchImplHttpTest {
 
 	@Test
 	void checksRedirectTargetBeforeFetching() {
-		when(hostCheck.validHost(URI.create(base + "/file"))).thenReturn(false);
+		when(hostCheck.validHost(GENERAL, URI.create(base + "/file"))).thenReturn(false);
 
 		assertThatThrownBy(() -> fetch.doScrape(base + "/redirect", ""))
 			.isInstanceOf(IOException.class)
@@ -80,7 +84,7 @@ class FetchImplHttpTest {
 	@Test
 	void checksResolvedAddressWhenConnecting() throws IOException {
 		// The host passed the URL check, but DNS now points somewhere invalid.
-		when(hostCheck.resolve(anyString())).thenThrow(new UnknownHostException("Invalid host: 127.0.0.1"));
+		when(hostCheck.resolve(eq(GENERAL), anyString())).thenThrow(new UnknownHostException("Invalid host: 127.0.0.1"));
 
 		assertThatThrownBy(() -> fetch.doScrape(base + "/file", ""))
 			.isInstanceOf(UnknownHostException.class)

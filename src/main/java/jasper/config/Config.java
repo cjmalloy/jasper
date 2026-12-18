@@ -170,6 +170,8 @@ public interface Config {
 		 */
 		@Builder.Default
 		private List<String> hostWhitelist = null;
+		private List<String> scimWhitelist;
+		private List<String> jasperWhitelist;
 		/**
 		 * Blocked hosts. Uses the same wildcard rules and takes precedence over the whitelist.
 		 */
@@ -252,6 +254,8 @@ public interface Config {
 			if (isNotEmpty(server.getScriptSelectors())) wrapped = wrapped.withScriptSelectors(server.getScriptSelectors());
 			if (isNotEmpty(server.getScriptWhitelist())) wrapped = wrapped.withScriptWhitelist(server.getScriptWhitelist());
 			if (isNotEmpty(server.getHostWhitelist())) wrapped = wrapped.withHostWhitelist(server.getHostWhitelist());
+			if (isNotEmpty(server.getScimWhitelist())) wrapped = wrapped.withScimWhitelist(server.getScimWhitelist());
+			if (isNotEmpty(server.getJasperWhitelist())) wrapped = wrapped.withJasperWhitelist(server.getJasperWhitelist());
 			if (isNotEmpty(server.getHostBlacklist())) wrapped = wrapped.withHostBlacklist(server.getHostBlacklist());
 			if (server.getMaxRequests() != null) wrapped = wrapped.withMaxRequests(server.getMaxRequests());
 			if (server.getMaxRequestsPeriod() != null) wrapped = wrapped.withMaxRequestsPeriod(server.getMaxRequestsPeriod());

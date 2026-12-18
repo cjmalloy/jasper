@@ -47,6 +47,7 @@ import static jasper.domain.proj.Tag.defaultOrigin;
 import static jasper.domain.proj.Tag.reverseOrigin;
 import static jasper.plugin.Origin.getOrigin;
 import static jasper.plugin.Tunnel.getTunnel;
+import static jasper.security.HostCheck.Service.JASPER;
 import static jasper.util.Logging.getMessage;
 import static org.apache.commons.lang3.StringUtils.isNotBlank;
 import static org.apache.commons.lang3.exception.ExceptionUtils.getThrowableList;
@@ -195,7 +196,7 @@ public class TunnelClient {
 			if (!hasMatchingTag(remote, "+plugin/origin/tunnel")) {
 				if (url.getHost() == null) throw new InvalidTunnelException("Missing websocket host");
 				try {
-					hostCheck.resolve(url.getHost());
+					hostCheck.resolve(JASPER, url.getHost());
 				} catch (InvalidHostException e) {
 					throw new InvalidTunnelException(e.getMessage(), e);
 				} catch (UnknownHostException e) {
@@ -291,9 +292,9 @@ public class TunnelClient {
 				}
 				InetAddress address;
 				try {
-					address = hostCheck.resolve(host)[0];
+					address = hostCheck.resolve(JASPER, host)[0];
 					if (v != null && v.client.isOpen()) {
-						hostCheck.checkAddresses(host, v.peer);
+						hostCheck.checkAddresses(JASPER, host, v.peer);
 						return new TunnelInfo(v.tunnelPort, v.connections + 1, v.client, v.peer);
 					}
 				} catch (InvalidHostException e) {

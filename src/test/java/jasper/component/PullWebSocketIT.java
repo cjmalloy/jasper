@@ -34,12 +34,12 @@ class PullWebSocketIT {
 		}
 
 		var overrides = props.getOverride().getServer();
-		var previous = overrides.getHostWhitelist();
-		overrides.setHostWhitelist(List.of("localhost"));
+		var previous = overrides.getJasperWhitelist();
+		overrides.setJasperWhitelist(List.of("localhost"));
 		try (var session = direct.execute(new TextWebSocketHandler(), url.toString()).get(10, TimeUnit.SECONDS)) {
 			assertThat(session.isOpen()).isTrue();
 		} finally {
-			overrides.setHostWhitelist(previous);
+			overrides.setJasperWhitelist(previous);
 		}
 	}
 }

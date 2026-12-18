@@ -75,16 +75,18 @@ class FeignHostCheckIT {
 	@Test
 	void rechecksPolicyOnReusedConnections() {
 		var overrides = props.getOverride().getServer();
-		var previous = overrides.getHostWhitelist();
+		var previous = overrides.getJasperWhitelist();
 		var local = URI.create("http://localhost:" + port);
 		try {
-			overrides.setHostWhitelist(List.of("localhost"));
+			overrides.setJasperWhitelist(List.of("localhost"));
 			assertThat(jasperClient.refCursor(local, "")).isNotNull();
-			overrides.setHostWhitelist(List.of("example.com"));
+			assertThatThrownBy(() -> oembedClient.oembed(local, Map.of("url", "https://example.com")))
+				.hasRootCauseMessage("Invalid host: localhost");
+			overrides.setJasperWhitelist(List.of("example.com"));
 			assertThatThrownBy(() -> jasperClient.refCursor(local, "")).hasRootCauseMessage("Invalid host: localhost");
 			assertThat(hits).hasValue(1);
 		} finally {
-			overrides.setHostWhitelist(previous);
+			overrides.setJasperWhitelist(previous);
 		}
 	}
 

@@ -36,7 +36,7 @@ import static jasper.security.Auth.USER_TAG_HEADER;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @IntegrationTest
-@TestPropertySource(properties = "jasper.override.server.host-whitelist=localhost")
+@TestPropertySource(properties = "jasper.override.server.jasper-whitelist=localhost")
 class JasperClientIT {
 	static final String QUERY = "+plugin/test:!_secret|public user";
 	static final Instant AFTER = Instant.parse("2024-01-02T03:04:05.123456789Z");

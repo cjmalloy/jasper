@@ -43,6 +43,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 
+import static jasper.security.HostCheck.Service.JASPER;
 import static jasper.util.Crypto.keyPair;
 import static jasper.util.Crypto.writeSshPrivateKey;
 import static org.apache.sshd.common.SshConstants.SSH2_DISCONNECT_BY_APPLICATION;
@@ -123,7 +124,7 @@ class TunnelClientTest {
 		lenient().when(configs.root()).thenReturn(ServerConfig.builder().build());
 		try {
 			lenient().doReturn(new InetAddress[]{ InetAddress.getByAddress("example.com", new byte[]{ 93, (byte) 184, (byte) 215, 14 }) })
-				.when(hostCheck).resolve("example.com");
+				.when(hostCheck).resolve(JASPER, "example.com");
 		} catch (IOException e) {
 			throw new RuntimeException(e);
 		}
@@ -332,14 +333,14 @@ class TunnelClientTest {
 	void cachedPrivatePeerIsRejectedEvenWhenNewDnsIsPublic() throws Exception {
 		var client = forwardingClient();
 		when(client.isOpen()).thenReturn(true);
-		when(configs.root()).thenReturn(ServerConfig.builder().hostWhitelist(List.of("example.com")).build());
-		doReturn(new InetAddress[]{InetAddress.getByName("10.0.0.1")}).when(hostCheck).resolve("example.com");
+		when(configs.root()).thenReturn(ServerConfig.builder().jasperWhitelist(List.of("example.com")).build());
+		doReturn(new InetAddress[]{InetAddress.getByName("10.0.0.1")}).when(hostCheck).resolve(JASPER, "example.com");
 		try (MockedStatic<SshClient> clients = mockStatic(SshClient.class)) {
 			clients.when(SshClient::setUpDefaultClient).thenReturn(client);
 			try (var reservation = tunnelClient.reserveProxy(remote)) {
 				assertThat(reservation.tunneled()).isTrue();
 				when(configs.root()).thenReturn(ServerConfig.builder().build());
-				doReturn(new InetAddress[]{InetAddress.getByName("93.184.215.14")}).when(hostCheck).resolve("example.com");
+				doReturn(new InetAddress[]{InetAddress.getByName("93.184.215.14")}).when(hostCheck).resolve(JASPER, "example.com");
 				assertThatThrownBy(() -> tunnelClient.reserveProxy(remote))
 					.isInstanceOf(InvalidTunnelException.class).hasCauseInstanceOf(HostCheck.InvalidHostException.class);
 			}
@@ -354,7 +355,7 @@ class TunnelClientTest {
 			clients.when(SshClient::setUpDefaultClient).thenReturn(client);
 			var reservation = tunnelClient.reserveProxy(remote);
 			var second = tunnelClient.reserveProxy(remote);
-			doThrow(new HostCheck.InvalidHostException("example.com")).when(hostCheck).resolve("example.com");
+			doThrow(new HostCheck.InvalidHostException("example.com")).when(hostCheck).resolve(JASPER, "example.com");
 			assertThatThrownBy(() -> tunnelClient.reserveProxy(remote)).isInstanceOf(InvalidTunnelException.class);
 			remote.setTags(List.of("+user/other", "+plugin/origin/tunnel"));
 			reservation.close();

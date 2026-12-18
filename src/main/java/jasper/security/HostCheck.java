@@ -17,15 +17,22 @@ import static org.apache.commons.collections4.CollectionUtils.isNotEmpty;
 
 @Component
 public class HostCheck {
+	public enum Service { GENERAL, JASPER, SCIM, OPERATOR_IDENTITY }
+
 	private static final Logger logger = LoggerFactory.getLogger(HostCheck.class);
 
 	@Autowired
 	ConfigCache configs;
 
 	public boolean validHost(URI uri) {
+		return validHost(Service.GENERAL, uri);
+	}
+
+	public boolean validHost(Service service, URI uri) {
 		if (uri.getHost() == null) return false;
 		try {
-			return validHost(uri.getHost(), InetAddress.getAllByName(uri.getHost()));
+			resolve(service, uri.getHost());
+			return true;
 		} catch (IOException e) {
 			return false;
 		}
@@ -36,23 +43,32 @@ public class HostCheck {
 	 * addresses prevents DNS rebinding between the check and the connection.
 	 */
 	public InetAddress[] resolve(String host) throws UnknownHostException {
+		return resolve(Service.GENERAL, host);
+	}
+
+	public InetAddress[] resolve(Service service, String host) throws UnknownHostException {
 		var addresses = InetAddress.getAllByName(host);
-		checkAddresses(host, addresses);
+		checkAddresses(service, host, addresses);
 		return addresses;
 	}
 
-	public void checkAddresses(String host, InetAddress... addresses) throws InvalidHostException {
-		if (addresses.length == 0 || !validHost(host, addresses)) {
+	public void checkAddresses(Service service, String host, InetAddress... addresses) throws InvalidHostException {
+		if (addresses.length == 0 || !validHost(service, host, addresses)) {
 			logger.info("Invalid host {}", host);
 			throw new InvalidHostException(host);
 		}
 	}
 
-	private boolean validHost(String host, InetAddress[] addresses) {
+	private boolean validHost(Service service, String host, InetAddress[] addresses) {
 		var root = configs.root();
-		if (isNotEmpty(root.getHostWhitelist())) {
-			if (!matches(host, root.getHostWhitelist())) return false;
-		} else {
+		var whitelist = switch (service) {
+			case SCIM, OPERATOR_IDENTITY -> root.getScimWhitelist();
+			case JASPER -> root.getJasperWhitelist();
+			case GENERAL -> root.getHostWhitelist();
+		};
+		if (isNotEmpty(whitelist)) {
+			if (!matches(host, whitelist)) return false;
+		} else if (service != Service.OPERATOR_IDENTITY) {
 			for (var address : addresses) {
 				if (address.isLoopbackAddress()) return false;
 				if (address.isMulticastAddress()) return false;

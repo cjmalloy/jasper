@@ -304,6 +304,8 @@ public class Props {
 		 * Override the server list of whitelisted hosts.
 		 */
 		private List<String> hostWhitelist;
+		private List<String> scimWhitelist;
+		private List<String> jasperWhitelist;
 		/**
 		 * Override the server list of blacklisted hosts.
 		 */

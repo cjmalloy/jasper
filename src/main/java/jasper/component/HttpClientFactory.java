@@ -4,6 +4,7 @@ import jakarta.annotation.PreDestroy;
 import jasper.config.Props;
 import jasper.security.Auth;
 import jasper.security.HostCheck;
+import jasper.security.HostCheck.Service;
 import org.apache.commons.io.IOUtils;
 import org.apache.hc.client5.http.SystemDefaultDnsResolver;
 import org.apache.hc.client5.http.config.ConnectionConfig;
@@ -78,7 +79,16 @@ public class HttpClientFactory {
 	@Autowired
 	HostCheck hostCheck;
 
-	enum Pool { PARALLEL, SERIAL, LOCAL, IDENTITY }
+	enum Pool {
+		PARALLEL(Service.GENERAL), SERIAL(Service.GENERAL), JASPER(Service.JASPER), SCIM(Service.SCIM),
+		LOCAL(null), OPERATOR_IDENTITY(Service.OPERATOR_IDENTITY);
+
+		final Service service;
+
+		Pool(Service service) {
+			this.service = service;
+		}
+	}
 	record PoolKey(String tenantId, Pool pool) {}
 	private final Map<PoolKey, PoolingHttpClientConnectionManager> managers = new ConcurrentHashMap<>();
 	private final Map<PoolKey, CloseableHttpClient> clients = new ConcurrentHashMap<>();
@@ -118,8 +128,13 @@ public class HttpClientFactory {
 		});
 	}
 
-	public CloseableHttpClient getSerialClient() {
-		return getOrCreateClientForTenant(getCurrentTenant(), Pool.SERIAL);
+	public CloseableHttpClient getSerialClient(Service service) {
+		return getOrCreateClientForTenant(getCurrentTenant(), switch (service) {
+			case GENERAL -> Pool.SERIAL;
+			case JASPER -> Pool.JASPER;
+			case SCIM -> Pool.SCIM;
+			case OPERATOR_IDENTITY -> Pool.OPERATOR_IDENTITY;
+		});
 	}
 
 	public CloseableHttpClient getClient() {
@@ -133,15 +148,11 @@ public class HttpClientFactory {
 		return getOrCreateClientForTenant(getCurrentTenant(), Pool.LOCAL);
 	}
 
-	public CloseableHttpClient getIdentityClient() {
-		return getOrCreateClientForTenant(getCurrentTenant(), Pool.IDENTITY);
-	}
-
 	public SockJsClient getSockJsClient(TunnelClient.Reservation proxy) {
-		var pool = proxy.tunneled() ? Pool.LOCAL : Pool.PARALLEL;
+		var pool = proxy.tunneled() ? Pool.LOCAL : Pool.JASPER;
 		var container = webSockets.computeIfAbsent(pool, this::createWebSocketContainer);
 		var socks = new SockJsClient(List.of(new WebSocketTransport(new StandardWebSocketClient(container))));
-		var http = proxy.tunneled() ? getLocalClient() : getClient();
+		var http = getOrCreateClientForTenant(getCurrentTenant(), pool);
 		socks.setInfoReceiver(new RestTemplateXhrTransport(new RestTemplate(new HttpComponentsClientHttpRequestFactory(http))));
 		return socks;
 	}
@@ -170,10 +181,11 @@ public class HttpClientFactory {
 	}
 
 	private InetAddress[] resolve(Pool pool, String host) throws UnknownHostException {
-		if (pool == Pool.LOCAL && "localhost".equals(host)) {
+		if (pool == Pool.LOCAL) {
+			if (!"localhost".equals(host)) throw new HostCheck.InvalidHostException(host);
 			return new InetAddress[]{ InetAddress.getByName("127.0.0.1"), InetAddress.getByName("::1") };
 		}
-		return hostCheck.resolve(host);
+		return hostCheck.resolve(pool.service, host);
 	}
 
 	private String getCurrentTenant() {
@@ -195,8 +207,7 @@ public class HttpClientFactory {
 						.setConnectTimeout(Timeout.ofMinutes(5))
 						.setSocketTimeout(Timeout.ofMinutes(5))
 						.build());
-				// SCIM and OAuth use internal service endpoints configured by the administrator.
-				if (pool != Pool.IDENTITY) builder.setDnsResolver(new SystemDefaultDnsResolver() {
+				builder.setDnsResolver(new SystemDefaultDnsResolver() {
 					@Override
 					public InetAddress[] resolve(String host) throws UnknownHostException {
 						return HttpClientFactory.this.resolve(pool, host);
@@ -230,7 +241,7 @@ public class HttpClientFactory {
 					// Match HC4: only 303 redirects other methods, so POSTs aren't silently turned into GETs.
 					@Override
 					public boolean isRedirected(HttpRequest request, HttpResponse response, HttpContext context) throws ProtocolException {
-						if (pool == Pool.LOCAL || pool == Pool.IDENTITY) return false;
+						if (pool == Pool.LOCAL || pool == Pool.SCIM || pool == Pool.OPERATOR_IDENTITY) return false;
 						if (!super.isRedirected(request, response, context)) return false;
 						if (response.getCode() == HttpStatus.SC_SEE_OTHER) return true;
 						return Method.GET.isSame(request.getMethod()) || Method.HEAD.isSame(request.getMethod());
@@ -239,11 +250,11 @@ public class HttpClientFactory {
 					@Override
 					public URI getLocationURI(HttpRequest request, HttpResponse response, HttpContext context) throws HttpException {
 						var location = super.getLocationURI(request, response, context);
-						if (!hostCheck.validHost(location)) throw new ProtocolException("Invalid redirect host.");
+						if (!hostCheck.validHost(pool.service, location)) throw new ProtocolException("Invalid redirect host.");
 						return location;
 					}
 				});
-			if (pool == Pool.SERIAL || pool == Pool.PARALLEL) {
+			if (pool.service != null) {
 				// A pooled socket may still point at a private address after DNS and policy change.
 				builder.setRequestExecutor(new HttpRequestExecutor() {
 					@Override
@@ -253,7 +264,7 @@ public class HttpClientFactory {
 						if (!(connection.getRemoteAddress() instanceof InetSocketAddress peer) || peer.isUnresolved()) {
 							throw new HostCheck.InvalidHostException(host);
 						}
-						hostCheck.checkAddresses(host, peer.getAddress());
+						hostCheck.checkAddresses(pool.service, host, peer.getAddress());
 						return super.execute(request, connection, callback, context);
 					}
 				});
