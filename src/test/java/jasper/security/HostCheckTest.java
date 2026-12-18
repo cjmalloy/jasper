@@ -7,7 +7,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.net.InetAddress;
 import java.net.URI;
@@ -38,10 +37,31 @@ class HostCheckTest {
 		when(configs.root()).thenReturn(ServerConfig.builder()
 			.hostWhitelist(List.of("*.example.com")).hostBlacklist(List.of("*.private.example.com")).build());
 		var addresses = new InetAddress[]{InetAddress.getByName("93.184.215.14")};
-		assertThat(ReflectionTestUtils.<Boolean>invokeMethod(hostCheck, "validHost", "provider.example.com", addresses)).isTrue();
+		hostCheck.checkAddresses("provider.example.com", addresses);
 		for (var host : List.of("example.com", "notexample.com", "a.PRIVATE.example.com.")) {
-			assertThat(ReflectionTestUtils.<Boolean>invokeMethod(hostCheck, "validHost", host, addresses)).isFalse();
+			assertThatThrownBy(() -> hostCheck.checkAddresses(host, addresses)).isInstanceOf(HostCheck.InvalidHostException.class);
 		}
+	}
+
+	@Test
+	void sharedIpv4SpaceRequiresExplicitWhitelist() throws UnknownHostException {
+		when(configs.root()).thenReturn(ServerConfig.builder().build());
+		for (var host : List.of("100.64.0.0", "100.100.100.200", "100.127.255.255")) {
+			assertThatThrownBy(() -> hostCheck.resolve(host)).isInstanceOf(HostCheck.InvalidHostException.class);
+		}
+		assertThat(hostCheck.resolve("100.63.255.255")).isNotEmpty();
+		assertThat(hostCheck.resolve("100.128.0.0")).isNotEmpty();
+		when(configs.root()).thenReturn(ServerConfig.builder().hostWhitelist(List.of("100.64.0.1")).build());
+		assertThat(hostCheck.resolve("100.64.0.1")).isNotEmpty();
+	}
+
+	@Test
+	void ipv6RulesCompareAddressesRegardlessOfBracketsOrCompression() throws UnknownHostException {
+		var uri = URI.create("https://[2606:4700:4700::1111]/");
+		when(configs.root()).thenReturn(ServerConfig.builder().hostWhitelist(List.of("2606:4700:4700:0:0:0:0:1111")).build());
+		assertThat(hostCheck.validHost(uri)).isTrue();
+		when(configs.root()).thenReturn(ServerConfig.builder().hostBlacklist(List.of("[2606:4700:4700::1111]")).build());
+		assertThatThrownBy(() -> hostCheck.resolve("2606:4700:4700:0:0:0:0:1111")).isInstanceOf(HostCheck.InvalidHostException.class);
 	}
 
 	@Test
@@ -68,10 +88,10 @@ class HostCheckTest {
 	void validHostRejectsMixedPublicAndPrivateAddresses() throws UnknownHostException {
 		when(configs.root()).thenReturn(ServerConfig.builder().build());
 
-		assertThat(ReflectionTestUtils.<Boolean>invokeMethod(hostCheck, "validHost", "mixed.example", new InetAddress[]{
+		assertThatThrownBy(() -> hostCheck.checkAddresses("mixed.example",
 			InetAddress.getByName("93.184.215.14"),
 			InetAddress.getByName("10.0.0.1")
-		})).isFalse();
+		)).isInstanceOf(HostCheck.InvalidHostException.class);
 	}
 
 	@Test

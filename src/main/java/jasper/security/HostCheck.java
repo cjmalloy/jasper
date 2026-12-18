@@ -37,11 +37,15 @@ public class HostCheck {
 	 */
 	public InetAddress[] resolve(String host) throws UnknownHostException {
 		var addresses = InetAddress.getAllByName(host);
-		if (!validHost(host, addresses)) {
+		checkAddresses(host, addresses);
+		return addresses;
+	}
+
+	public void checkAddresses(String host, InetAddress... addresses) throws InvalidHostException {
+		if (addresses.length == 0 || !validHost(host, addresses)) {
 			logger.info("Invalid host {}", host);
 			throw new InvalidHostException(host);
 		}
-		return addresses;
 	}
 
 	private boolean validHost(String host, InetAddress[] addresses) {
@@ -55,7 +59,10 @@ public class HostCheck {
 				if (address.isAnyLocalAddress()) return false;
 				if (address.isSiteLocalAddress()) return false;
 				if (address.isLinkLocalAddress()) return false;
-				if (address.getAddress().length == 16 && (address.getAddress()[0] & 0xfe) == 0xfc) return false;
+				var bytes = address.getAddress();
+				// Shared IPv4 space (100.64.0.0/10) and unique-local IPv6 (fc00::/7).
+				if (bytes.length == 4 && bytes[0] == 100 && (bytes[1] & 0xc0) == 0x40) return false;
+				if (bytes.length == 16 && (bytes[0] & 0xfe) == 0xfc) return false;
 			}
 		}
 		return !matches(host, root.getHostBlacklist());
@@ -63,13 +70,24 @@ public class HostCheck {
 
 	private static boolean matches(String host, List<String> patterns) {
 		if (patterns == null) return false;
-		var name = host.toLowerCase(Locale.ROOT).replaceFirst("\\.$", "");
+		var name = normalize(host);
 		for (var pattern : patterns) {
-			var rule = pattern.toLowerCase(Locale.ROOT).replaceFirst("\\.$", "");
+			var rule = normalize(pattern);
 			if (name.equals(rule)) return true;
 			if (rule.startsWith("*.") && name.length() >= rule.length() && name.endsWith(rule.substring(1))) return true;
 		}
 		return false;
+	}
+
+	private static String normalize(String host) {
+		if (host.contains(":")) {
+			try {
+				return InetAddress.ofLiteral(host).getHostAddress();
+			} catch (IllegalArgumentException e) {
+				logger.warn("Invalid IPv6 host rule: {}", host);
+			}
+		}
+		return host.toLowerCase(Locale.ROOT).replaceFirst("\\.$", "");
 	}
 
 	public static class InvalidHostException extends UnknownHostException {

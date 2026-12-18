@@ -74,7 +74,7 @@ public class TunnelClient {
 	@Autowired
 	Tagger tagger;
 
-	record TunnelInfo(int tunnelPort, int connections, SshClient client) {}
+	record TunnelInfo(int tunnelPort, int connections, SshClient client, InetAddress peer) {}
 	record TunnelKey(String origin, String author, String host, String username, int port) {}
 	Map<TunnelKey, TunnelInfo> tunnels = new ConcurrentHashMap<>();
 	static final Duration RETRY_COOLDOWN = Duration.ofSeconds(10);
@@ -176,7 +176,7 @@ public class TunnelClient {
 		}
 	}
 
-	public record Reservation(URI url, Runnable release) implements AutoCloseable {
+	public record Reservation(URI url, boolean tunneled, Runnable release) implements AutoCloseable {
 		@Override
 		public void close() {
 			release.run();
@@ -192,7 +192,17 @@ public class TunnelClient {
 			} catch (URISyntaxException e) {
 				throw new InvalidTunnelException("Error parsing tunnel URI", e);
 			}
-			if (!hasMatchingTag(remote, "+plugin/origin/tunnel")) return new Reservation(url, () -> {});
+			if (!hasMatchingTag(remote, "+plugin/origin/tunnel")) {
+				if (url.getHost() == null) throw new InvalidTunnelException("Missing websocket host");
+				try {
+					hostCheck.resolve(url.getHost());
+				} catch (InvalidHostException e) {
+					throw new InvalidTunnelException(e.getMessage(), e);
+				} catch (UnknownHostException e) {
+					throw new RetryableTunnelException("Error resolving websocket host", e);
+				}
+				return new Reservation(url, false, () -> {});
+			}
 			var users = authors(remote);
 			if (users.isEmpty()) {
 				throw new InvalidTunnelException("Tunnel requested, but no user signature to lookup private key.");
@@ -209,7 +219,7 @@ public class TunnelClient {
 			var tunnelPort = pooledConnection(key, serverKeyVerifier(remote), user.get().getKey());
 			try {
 				var released = new AtomicBoolean();
-				return new Reservation(new URI("http://localhost:" + tunnelPort), () -> {
+				return new Reservation(new URI("http://localhost:" + tunnelPort), true, () -> {
 					if (released.compareAndSet(false, true)) releaseTunnel(tunnelPort, key);
 				});
 			} catch (URISyntaxException e) {
@@ -282,13 +292,16 @@ public class TunnelClient {
 				InetAddress address;
 				try {
 					address = hostCheck.resolve(host)[0];
+					if (v != null && v.client.isOpen()) {
+						hostCheck.checkAddresses(host, v.peer);
+						return new TunnelInfo(v.tunnelPort, v.connections + 1, v.client, v.peer);
+					}
 				} catch (InvalidHostException e) {
 					throw new InvalidTunnelException(e.getMessage(), e);
 				} catch (UnknownHostException e) {
 					cooldowns.put(remote, Instant.now().plus(RETRY_COOLDOWN));
 					throw new RuntimeException(new RetryableTunnelException("Error resolving tunnel host", e));
 				}
-				if (v != null && v.client.isOpen()) return new TunnelInfo(v.tunnelPort, v.connections + 1, v.client);
 				Iterable<KeyPair> identities;
 				try {
 					identities = loadKeyPairIdentities(null, ofName(username), new ByteArrayInputStream(key), null);
@@ -327,7 +340,7 @@ public class TunnelClient {
 						}
 					});
 					cooldowns.remove(remote);
-					return new TunnelInfo(tunnelPort, 1, client);
+					return new TunnelInfo(tunnelPort, 1, client, address);
 				} catch (Exception e) {
 					client.stop();
 					logger.debug("{} Error creating tunnel SSH client", origin, e);
@@ -369,7 +382,7 @@ public class TunnelClient {
 		tunnels.compute(remote, (k, v) -> {
 			if (v == null) return null;
 			if (v.tunnelPort != tunnelPort) return v;
-			return new TunnelInfo(v.tunnelPort, v.connections - 1, v.client);
+			return new TunnelInfo(v.tunnelPort, v.connections - 1, v.client, v.peer);
 		});
 		taskScheduler.schedule(() -> cleanupTunnel(tunnelPort, remote), Instant.now().plus(1, ChronoUnit.MINUTES));
 	}

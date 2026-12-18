@@ -18,18 +18,23 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
 import java.net.URI;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
@@ -98,6 +103,38 @@ class HttpClientFactoryTest {
 	void serialClientDoesNotFollowPostRedirects(int code) throws IOException {
 		assertThat(execute(factory.getSerialClient(), post("/redirect/" + code))).isEqualTo(code);
 		assertThat(targetHits).hasValue(0);
+	}
+
+	@Test
+	void rechecksConnectedPeerWhenTheHostPolicyChanges() throws IOException {
+		var client = factory.getClient();
+		var url = "http://example.invalid:" + server.getAddress().getPort() + "/target";
+		var peer = InetAddress.getByName("127.0.0.1");
+		doReturn(new InetAddress[]{peer}).doReturn(new InetAddress[]{InetAddress.getByName("93.184.215.14")})
+			.when(hostCheck).resolve("example.invalid");
+		assertThat(execute(client, new HttpGet(url))).isEqualTo(200);
+		doThrow(new HostCheck.InvalidHostException("example.invalid")).when(hostCheck).checkAddresses("example.invalid", peer);
+		assertThatThrownBy(() -> execute(client, new HttpGet(url))).isInstanceOf(HostCheck.InvalidHostException.class);
+		assertThat(targetHits).hasValue(1);
+	}
+
+	@Test
+	void checksSockJsHandshakeIndependentlyOfInfoRequest() throws Exception {
+		var url = URI.create("http://example.invalid:" + server.getAddress().getPort() + "/stomp");
+		server.createContext("/stomp/", exchange -> {
+			try (exchange) {
+				targetHits.incrementAndGet();
+				var bytes = "{\"websocket\":true}".getBytes();
+				exchange.sendResponseHeaders(200, bytes.length);
+				exchange.getResponseBody().write(bytes);
+			}
+		});
+		doReturn(new InetAddress[]{InetAddress.getByName("127.0.0.1")})
+			.doThrow(new HostCheck.InvalidHostException("example.invalid")).when(hostCheck).resolve("example.invalid");
+		var socks = factory.getSockJsClient(new TunnelClient.Reservation(url, false, () -> {}));
+		assertThatThrownBy(() -> socks.execute(new TextWebSocketHandler(), url.toString()).get(10, TimeUnit.SECONDS))
+			.hasRootCauseInstanceOf(HostCheck.InvalidHostException.class);
+		assertThat(targetHits).hasValue(1);
 	}
 
 	@Test

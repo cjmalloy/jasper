@@ -726,7 +726,8 @@ different nodes to run different workloads.
 | `storageBucket`            | Default storage bucket. Never served by a CDN.                                                  | `""`                                       |
 | `storageRoutes`            | Storage routes by tenant and namespace. The first match wins.                                   | `[]`                                       |
 
-Host lists apply to fetches, RSS feeds, oEmbed, replication, the cache API and SSH tunnel destinations.
+Host lists apply to fetches, RSS feeds, oEmbed, replication (including WebSocket pulls), the cache API
+and SSH tunnel destinations. Shared IPv4 addresses (`100.64.0.0/10`) require explicit allowlisting.
 The configured SCIM and OAuth token endpoints are internal services and do not use either list.
 
 #### Security Config (`_config/security` Template)

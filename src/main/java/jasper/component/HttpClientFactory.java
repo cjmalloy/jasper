@@ -17,26 +17,48 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.client5.http.protocol.HttpClientContext;
+import org.apache.hc.core5.http.ClassicHttpRequest;
+import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.HttpException;
 import org.apache.hc.core5.http.HttpRequest;
 import org.apache.hc.core5.http.HttpResponse;
 import org.apache.hc.core5.http.HttpStatus;
 import org.apache.hc.core5.http.Method;
 import org.apache.hc.core5.http.ProtocolException;
+import org.apache.hc.core5.http.impl.io.HttpRequestExecutor;
+import org.apache.hc.core5.http.io.HttpClientConnection;
+import org.apache.hc.core5.http.io.HttpResponseInformationCallback;
 import org.apache.hc.core5.http.protocol.HttpContext;
 import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.Timeout;
+import org.eclipse.jetty.client.DuplexConnectionPool;
+import org.eclipse.jetty.client.HttpClient;
+import org.eclipse.jetty.client.transport.HttpClientTransportOverHTTP;
+import org.eclipse.jetty.ee11.websocket.jakarta.client.JakartaWebSocketClientContainer;
+import org.eclipse.jetty.http.HttpCookieStore;
+import org.eclipse.jetty.util.component.LifeCycle;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.support.ScopeNotActiveException;
+import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestTemplate;
+import org.springframework.web.socket.client.standard.StandardWebSocketClient;
+import org.springframework.web.socket.sockjs.client.RestTemplateXhrTransport;
+import org.springframework.web.socket.sockjs.client.SockJsClient;
+import org.springframework.web.socket.sockjs.client.WebSocketTransport;
 
+import java.io.IOException;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -60,6 +82,7 @@ public class HttpClientFactory {
 	record PoolKey(String tenantId, Pool pool) {}
 	private final Map<PoolKey, PoolingHttpClientConnectionManager> managers = new ConcurrentHashMap<>();
 	private final Map<PoolKey, CloseableHttpClient> clients = new ConcurrentHashMap<>();
+	private final Map<Pool, JakartaWebSocketClientContainer> webSockets = new ConcurrentHashMap<>();
 
 	@Scheduled(fixedDelay = 30, initialDelay = 1, timeUnit = TimeUnit.MINUTES)
 	public void logStats() {
@@ -114,6 +137,45 @@ public class HttpClientFactory {
 		return getOrCreateClientForTenant(getCurrentTenant(), Pool.IDENTITY);
 	}
 
+	public SockJsClient getSockJsClient(TunnelClient.Reservation proxy) {
+		var pool = proxy.tunneled() ? Pool.LOCAL : Pool.PARALLEL;
+		var container = webSockets.computeIfAbsent(pool, this::createWebSocketContainer);
+		var socks = new SockJsClient(List.of(new WebSocketTransport(new StandardWebSocketClient(container))));
+		var http = proxy.tunneled() ? getLocalClient() : getClient();
+		socks.setInfoReceiver(new RestTemplateXhrTransport(new RestTemplate(new HttpComponentsClientHttpRequestFactory(http))));
+		return socks;
+	}
+
+	private JakartaWebSocketClientContainer createWebSocketContainer(Pool pool) {
+		// Keep the original authority for Host and TLS, but connect only to checked addresses.
+		var transport = new HttpClientTransportOverHTTP(1);
+		transport.setConnectionPoolFactory(destination -> {
+			var connections = new DuplexConnectionPool(destination, destination.getHttpClient().getMaxConnectionsPerDestination());
+			connections.setMaxUsage(1);
+			return connections;
+		});
+		var client = new HttpClient(transport);
+		client.setFollowRedirects(false);
+		client.setHttpCookieStore(new HttpCookieStore.Empty());
+		client.setSocketAddressResolver((host, port, context, promise) -> {
+			try {
+				promise.succeeded(Arrays.stream(resolve(pool, host)).map(a -> new InetSocketAddress(a, port)).toList());
+			} catch (UnknownHostException e) {
+				promise.failed(e);
+			}
+		});
+		var container = new JakartaWebSocketClientContainer(client);
+		LifeCycle.start(container);
+		return container;
+	}
+
+	private InetAddress[] resolve(Pool pool, String host) throws UnknownHostException {
+		if (pool == Pool.LOCAL && "localhost".equals(host)) {
+			return new InetAddress[]{ InetAddress.getByName("127.0.0.1"), InetAddress.getByName("::1") };
+		}
+		return hostCheck.resolve(host);
+	}
+
 	private String getCurrentTenant() {
 		try {
 			return auth.getOrigin();
@@ -137,10 +199,7 @@ public class HttpClientFactory {
 				if (pool != Pool.IDENTITY) builder.setDnsResolver(new SystemDefaultDnsResolver() {
 					@Override
 					public InetAddress[] resolve(String host) throws UnknownHostException {
-						if (pool == Pool.LOCAL && "localhost".equals(host)) {
-							return new InetAddress[]{ InetAddress.getByName("127.0.0.1"), InetAddress.getByName("::1") };
-						}
-						return hostCheck.resolve(host);
+						return HttpClientFactory.this.resolve(pool, host);
 					}
 				});
 				return builder.build();
@@ -184,12 +243,28 @@ public class HttpClientFactory {
 						return location;
 					}
 				});
+			if (pool == Pool.SERIAL || pool == Pool.PARALLEL) {
+				// A pooled socket may still point at a private address after DNS and policy change.
+				builder.setRequestExecutor(new HttpRequestExecutor() {
+					@Override
+					public ClassicHttpResponse execute(ClassicHttpRequest request, HttpClientConnection connection,
+							HttpResponseInformationCallback callback, HttpContext context) throws IOException, HttpException {
+						var host = HttpClientContext.cast(context).getHttpRoute().getTargetHost().getHostName();
+						if (!(connection.getRemoteAddress() instanceof InetSocketAddress peer) || peer.isUnresolved()) {
+							throw new HostCheck.InvalidHostException(host);
+						}
+						hostCheck.checkAddresses(host, peer.getAddress());
+						return super.execute(request, connection, callback, context);
+					}
+				});
+			}
 			return builder.build();
 		});
 	}
 
 	@PreDestroy
 	public void cleanup() {
+		webSockets.values().forEach(container -> LifeCycle.stop(container));
 		clients.values().forEach(IOUtils::closeQuietly);
 		managers.values().forEach(PoolingHttpClientConnectionManager::close);
 	}

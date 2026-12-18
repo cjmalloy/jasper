@@ -63,6 +63,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -318,6 +319,31 @@ class TunnelClientTest {
 			.createLocalPortForwardingTracker(anyInt(), any(SshdSocketAddress.class)).getBoundAddress().getPort())
 			.thenReturn(12345);
 		return client;
+	}
+
+	@Test
+	void directWebsocketCannotReserveLoopback() {
+		var direct = Ref.from("http://localhost:38022", "", "+user/test");
+		assertThatThrownBy(() -> tunnelClient.reserveProxy(direct))
+			.isInstanceOf(InvalidTunnelException.class).hasMessageContaining("localhost");
+	}
+
+	@Test
+	void cachedPrivatePeerIsRejectedEvenWhenNewDnsIsPublic() throws Exception {
+		var client = forwardingClient();
+		when(client.isOpen()).thenReturn(true);
+		when(configs.root()).thenReturn(ServerConfig.builder().hostWhitelist(List.of("example.com")).build());
+		doReturn(new InetAddress[]{InetAddress.getByName("10.0.0.1")}).when(hostCheck).resolve("example.com");
+		try (MockedStatic<SshClient> clients = mockStatic(SshClient.class)) {
+			clients.when(SshClient::setUpDefaultClient).thenReturn(client);
+			try (var reservation = tunnelClient.reserveProxy(remote)) {
+				assertThat(reservation.tunneled()).isTrue();
+				when(configs.root()).thenReturn(ServerConfig.builder().build());
+				doReturn(new InetAddress[]{InetAddress.getByName("93.184.215.14")}).when(hostCheck).resolve("example.com");
+				assertThatThrownBy(() -> tunnelClient.reserveProxy(remote))
+					.isInstanceOf(InvalidTunnelException.class).hasCauseInstanceOf(HostCheck.InvalidHostException.class);
+			}
+		}
 	}
 
 	@Test

@@ -2,6 +2,7 @@ package jasper.component.channel;
 
 import jakarta.websocket.DeploymentException;
 import jasper.component.ConfigCache;
+import jasper.component.HttpClientFactory;
 import jasper.component.Replicator;
 import jasper.component.ScriptExecutorFactory;
 import jasper.component.Tagger;
@@ -26,16 +27,12 @@ import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
-import org.springframework.web.socket.sockjs.client.SockJsClient;
-import org.springframework.web.socket.sockjs.client.WebSocketTransport;
 
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -67,6 +64,9 @@ public class Pull {
 
 	@Autowired
 	TunnelClient tunnelClient;
+
+	@Autowired
+	HttpClientFactory httpClientFactory;
 
 	@Autowired
 	Watch watch;
@@ -154,9 +154,15 @@ public class Pull {
 				return null;
 			}
 			logger.info("{} Monitoring origin ({}) via websocket {}: {}", remote.getOrigin(), formatOrigin(localOrigin), remote.getTitle(), remote.getUrl());
-			var stomp = getWebSocketStompClient();
-			stomp.setDefaultHeartbeat(new long[]{10000, 10000});
-			stomp.setTaskScheduler(taskScheduler);
+			WebSocketStompClient stomp;
+			try {
+				stomp = getWebSocketStompClient(proxy);
+				stomp.setDefaultHeartbeat(new long[]{10000, 10000});
+				stomp.setTaskScheduler(taskScheduler);
+			} catch (RuntimeException e) {
+				proxy.close();
+				throw e;
+			}
 			// Not in the pulls map until this compute returns, which may be after connecting
 			var connected = new AtomicBoolean();
 			var handler = new StompSessionHandlerAdapter() {
@@ -265,8 +271,8 @@ public class Pull {
 		});
 	}
 
-	private WebSocketStompClient getWebSocketStompClient() {
-		var socks = new SockJsClient(List.of(new WebSocketTransport(new StandardWebSocketClient())));
+	private WebSocketStompClient getWebSocketStompClient(TunnelClient.Reservation proxy) {
+		var socks = httpClientFactory.getSockJsClient(proxy);
 		socks.setConnectTimeoutScheduler(taskScheduler);
 		var stomp = new WebSocketStompClient(socks);
 		stomp.setMessageConverter(new MessageConverter() {
