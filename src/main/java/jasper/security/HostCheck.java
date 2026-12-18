@@ -51,6 +51,8 @@ public class HostCheck {
 				if (address.isMulticastAddress()) return false;
 				if (address.isAnyLocalAddress()) return false;
 				if (address.isSiteLocalAddress()) return false;
+				if (address.isLinkLocalAddress()) return false;
+				if (address.getAddress().length == 16 && (address.getAddress()[0] & 0xfe) == 0xfc) return false;
 			}
 		}
 		if (isNotEmpty(root.getHostBlacklist())) {
