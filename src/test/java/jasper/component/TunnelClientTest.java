@@ -6,7 +6,9 @@ import jasper.domain.Ref;
 import jasper.domain.User;
 import jasper.errors.TunnelCooldownException;
 import jasper.plugin.Tunnel;
+import jasper.config.Config.ServerConfig;
 import jasper.repository.UserRepository;
+import jasper.security.HostCheck;
 import org.apache.sshd.client.SshClient;
 import org.apache.sshd.common.SshException;
 import org.apache.sshd.common.util.net.SshdSocketAddress;
@@ -20,12 +22,14 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.IOException;
 import java.net.ConnectException;
+import java.net.InetAddress;
 import java.net.NoRouteToHostException;
 import java.nio.channels.UnresolvedAddressException;
 import java.security.KeyPairGenerator;
@@ -84,6 +88,12 @@ class TunnelClientTest {
 	@Mock
 	SshClient sshClient;
 
+	@Mock
+	ConfigCache configs;
+
+	@Spy
+	HostCheck hostCheck = new HostCheck();
+
 	Ref remote;
 
 	static byte[] key;
@@ -104,6 +114,35 @@ class TunnelClientTest {
 		user.setTag("+user/test");
 		user.setKey(key);
 		lenient().when(userRepository.findOneByQualifiedTag("+user/test")).thenReturn(Optional.of(user));
+
+		ReflectionTestUtils.setField(hostCheck, "configs", configs);
+		lenient().when(configs.root()).thenReturn(ServerConfig.builder().build());
+		try {
+			lenient().doReturn(new InetAddress[]{ InetAddress.getByAddress("example.com", new byte[]{ 93, (byte) 184, (byte) 215, 14 }) })
+				.when(hostCheck).resolve("example.com");
+		} catch (IOException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	@Test
+	void invalidSshHostAddsErrorWithoutConnecting() throws Exception {
+		var tunnel = new Tunnel();
+		tunnel.setSshHost("127.0.0.1");
+		remote.setPlugin("+plugin/origin/tunnel", tunnel);
+
+		try (MockedStatic<SshClient> clients = mockStatic(SshClient.class)) {
+			clients.when(SshClient::setUpDefaultClient).thenReturn(sshClient);
+
+			tunnelClient.proxy(remote, uri -> fail("Proxy request should not run"));
+		}
+
+		verify(sshClient, never()).connect(anyString(), anyString(), anyInt());
+		verify(tagger).attachError(
+			eq(remote.getUrl()),
+			eq(remote.getOrigin()),
+			contains("Fatal error creating SSH tunnel"),
+			contains("Invalid host"));
 	}
 
 	@Test
