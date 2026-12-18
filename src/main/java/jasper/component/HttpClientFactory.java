@@ -56,7 +56,7 @@ public class HttpClientFactory {
 	@Autowired
 	HostCheck hostCheck;
 
-	enum Pool { PARALLEL, SERIAL, LOCAL, SCIM }
+	enum Pool { PARALLEL, SERIAL, LOCAL, IDENTITY }
 	record PoolKey(String tenantId, Pool pool) {}
 	private final Map<PoolKey, PoolingHttpClientConnectionManager> managers = new ConcurrentHashMap<>();
 	private final Map<PoolKey, CloseableHttpClient> clients = new ConcurrentHashMap<>();
@@ -110,8 +110,8 @@ public class HttpClientFactory {
 		return getOrCreateClientForTenant(getCurrentTenant(), Pool.LOCAL);
 	}
 
-	public CloseableHttpClient getScimClient() {
-		return getOrCreateClientForTenant(getCurrentTenant(), Pool.SCIM);
+	public CloseableHttpClient getIdentityClient() {
+		return getOrCreateClientForTenant(getCurrentTenant(), Pool.IDENTITY);
 	}
 
 	private String getCurrentTenant() {
@@ -133,11 +133,13 @@ public class HttpClientFactory {
 						.setConnectTimeout(Timeout.ofMinutes(5))
 						.setSocketTimeout(Timeout.ofMinutes(5))
 						.build());
-				// SCIM uses the internal service endpoint configured by the administrator.
-				if (pool != Pool.SCIM) builder.setDnsResolver(new SystemDefaultDnsResolver() {
+				// SCIM and OAuth use internal service endpoints configured by the administrator.
+				if (pool != Pool.IDENTITY) builder.setDnsResolver(new SystemDefaultDnsResolver() {
 					@Override
 					public InetAddress[] resolve(String host) throws UnknownHostException {
-						if (pool == Pool.LOCAL && "localhost".equals(host)) return new InetAddress[]{ InetAddress.getLoopbackAddress() };
+						if (pool == Pool.LOCAL && "localhost".equals(host)) {
+							return new InetAddress[]{ InetAddress.getByName("127.0.0.1"), InetAddress.getByName("::1") };
+						}
 						return hostCheck.resolve(host);
 					}
 				});
@@ -169,7 +171,7 @@ public class HttpClientFactory {
 					// Match HC4: only 303 redirects other methods, so POSTs aren't silently turned into GETs.
 					@Override
 					public boolean isRedirected(HttpRequest request, HttpResponse response, HttpContext context) throws ProtocolException {
-						if (pool == Pool.LOCAL || pool == Pool.SCIM) return false;
+						if (pool == Pool.LOCAL || pool == Pool.IDENTITY) return false;
 						if (!super.isRedirected(request, response, context)) return false;
 						if (response.getCode() == HttpStatus.SC_SEE_OTHER) return true;
 						return Method.GET.isSame(request.getMethod()) || Method.HEAD.isSame(request.getMethod());

@@ -4,6 +4,7 @@ import feign.Client;
 import feign.hc5.ApacheHttp5Client;
 import jasper.client.JasperClient;
 import jasper.client.ScimClient;
+import jasper.client.TokenClient;
 import jasper.component.HttpClientFactory;
 import jasper.security.HostCheck;
 import org.springframework.cloud.openfeign.EnableFeignClients;
@@ -32,22 +33,29 @@ public class FeignConfiguration {
 		return new feign.DefaultContract();
 	}
 
-	private static final ScopedValue<Integer> LOCAL_JASPER_PORT = ScopedValue.newInstance();
+	private static final ThreadLocal<Integer> LOCAL_JASPER_PORT = new ThreadLocal<>();
 
 	public static void withLocalJasperPort(int port, Runnable action) {
-		ScopedValue.where(LOCAL_JASPER_PORT, port).run(action);
+		var previous = LOCAL_JASPER_PORT.get();
+		LOCAL_JASPER_PORT.set(port);
+		try {
+			action.run();
+		} finally {
+			if (previous == null) LOCAL_JASPER_PORT.remove();
+			else LOCAL_JASPER_PORT.set(previous);
+		}
 	}
 
 	@Bean
 	public Client feignHttpClient(HttpClientFactory factory, HostCheck hostCheck) {
 		return (request, options) -> {
 			var target = request.requestTemplate().feignTarget().type();
-			if (target == ScimClient.class) {
-				return new ApacheHttp5Client(factory.getScimClient()).execute(request, options);
+			if (target == ScimClient.class || target == TokenClient.class) {
+				return new ApacheHttp5Client(factory.getIdentityClient()).execute(request, options);
 			}
 			var uri = URI.create(request.url());
 			if ("http".equals(uri.getScheme()) && "localhost".equals(uri.getHost()) && uri.getPort() > 0
-				&& uri.getPort() == LOCAL_JASPER_PORT.orElse(-1)
+				&& Integer.valueOf(uri.getPort()).equals(LOCAL_JASPER_PORT.get())
 				&& target == JasperClient.class) {
 				return new ApacheHttp5Client(factory.getLocalClient()).execute(request, options);
 			}

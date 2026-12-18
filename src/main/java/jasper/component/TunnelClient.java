@@ -38,6 +38,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static jasper.config.FeignConfiguration.withLocalJasperPort;
 import static jasper.domain.proj.HasTags.authors;
@@ -175,7 +176,14 @@ public class TunnelClient {
 		}
 	}
 
-	public URI reserveProxy(HasTags remote) throws RetryableTunnelException {
+	public record Reservation(URI url, Runnable release) implements AutoCloseable {
+		@Override
+		public void close() {
+			release.run();
+		}
+	}
+
+	public Reservation reserveProxy(HasTags remote) throws RetryableTunnelException {
 		try {
 			var config = getOrigin(remote);
 			URI url;
@@ -184,7 +192,7 @@ public class TunnelClient {
 			} catch (URISyntaxException e) {
 				throw new InvalidTunnelException("Error parsing tunnel URI", e);
 			}
-			if (!hasMatchingTag(remote, "+plugin/origin/tunnel")) return url;
+			if (!hasMatchingTag(remote, "+plugin/origin/tunnel")) return new Reservation(url, () -> {});
 			var users = authors(remote);
 			if (users.isEmpty()) {
 				throw new InvalidTunnelException("Tunnel requested, but no user signature to lookup private key.");
@@ -200,7 +208,10 @@ public class TunnelClient {
 			var key = new TunnelKey(remote.getOrigin(), users.get(0), host, username, port);
 			var tunnelPort = pooledConnection(key, serverKeyVerifier(remote), user.get().getKey());
 			try {
-				return new URI("http://localhost:" + tunnelPort);
+				var released = new AtomicBoolean();
+				return new Reservation(new URI("http://localhost:" + tunnelPort), () -> {
+					if (released.compareAndSet(false, true)) releaseTunnel(tunnelPort, key);
+				});
 			} catch (URISyntaxException e) {
 				killTunnel(key);
 				throw new InvalidTunnelException("Error creating tunnel tracker", e);
@@ -239,24 +250,6 @@ public class TunnelClient {
 		};
 	}
 
-	public void releaseProxy(HasTags remote) {
-		var config = getOrigin(remote);
-		URI url;
-		try {
-			url = new URI(isNotBlank(config.getProxy()) ? config.getProxy() : remote.getUrl());
-		} catch (URISyntaxException e) {
-			throw new InvalidTunnelException("Error parsing tunnel URI", e);
-		}
-		if (hasMatchingTag(remote, "+plugin/origin/tunnel")) {
-			var users = authors(remote);
-			var tunnel = getTunnel(remote);
-			var host = isNotBlank(tunnel.getSshHost()) ? tunnel.getSshHost() : url.getHost();
-			var username = linuxUsername(defaultOrigin(isNotBlank(tunnel.getRemoteUser()) ? tunnel.getRemoteUser() : users.get(0), config.getRemote()));
-			var port = tunnel.getSshPort();
-			releaseTunnel(null, new TunnelKey(remote.getOrigin(), users.get(0), host, username, port));
-		}
-	}
-
 	public void killProxy(HasTags remote) {
 		var config = getOrigin(remote);
 		URI url;
@@ -282,21 +275,9 @@ public class TunnelClient {
 		var port = remote.port();
 		try {
 			return tunnels.compute(remote, (k, v) -> {
-				if (v != null) {
-					if  (v.client.isOpen()) return new TunnelInfo(v.tunnelPort, v.connections + 1, v.client);
-				}
 				var cooldown = cooldowns.get(remote);
 				if (cooldown != null && cooldown.isAfter(Instant.now())) {
 					throw new RuntimeException(new TunnelCooldownException("SSH tunnel to " + remote + " is cooling down until " + cooldown));
-				}
-				Iterable<KeyPair> identities;
-				try {
-					identities = loadKeyPairIdentities(null, ofName(username), new ByteArrayInputStream(key), null);
-				} catch (IOException | GeneralSecurityException e) {
-					throw new InvalidTunnelException("Error loading tunnel private key", e);
-				}
-				if (identities == null || !identities.iterator().hasNext()) {
-					throw new InvalidTunnelException("Tunnel private key could not be parsed");
 				}
 				InetAddress address;
 				try {
@@ -306,6 +287,16 @@ public class TunnelClient {
 				} catch (UnknownHostException e) {
 					cooldowns.put(remote, Instant.now().plus(RETRY_COOLDOWN));
 					throw new RuntimeException(new RetryableTunnelException("Error resolving tunnel host", e));
+				}
+				if (v != null && v.client.isOpen()) return new TunnelInfo(v.tunnelPort, v.connections + 1, v.client);
+				Iterable<KeyPair> identities;
+				try {
+					identities = loadKeyPairIdentities(null, ofName(username), new ByteArrayInputStream(key), null);
+				} catch (IOException | GeneralSecurityException e) {
+					throw new InvalidTunnelException("Error loading tunnel private key", e);
+				}
+				if (identities == null || !identities.iterator().hasNext()) {
+					throw new InvalidTunnelException("Tunnel private key could not be parsed");
 				}
 				var client = SshClient.setUpDefaultClient();
 				try {
@@ -374,19 +365,19 @@ public class TunnelClient {
 		return !(e instanceof IOException);
 	}
 
-	private void releaseTunnel(Integer tunnelPort, TunnelKey remote) {
+	private void releaseTunnel(int tunnelPort, TunnelKey remote) {
 		tunnels.compute(remote, (k, v) -> {
 			if (v == null) return null;
-			if (tunnelPort != null && v.tunnelPort != tunnelPort) return v;
+			if (v.tunnelPort != tunnelPort) return v;
 			return new TunnelInfo(v.tunnelPort, v.connections - 1, v.client);
 		});
 		taskScheduler.schedule(() -> cleanupTunnel(tunnelPort, remote), Instant.now().plus(1, ChronoUnit.MINUTES));
 	}
 
-	private void cleanupTunnel(Integer tunnelPort, TunnelKey remote) {
+	private void cleanupTunnel(int tunnelPort, TunnelKey remote) {
 		tunnels.compute(remote, (k, v) -> {
 			if (v == null) return null;
-			if (tunnelPort != null && v.tunnelPort != tunnelPort) return v;
+			if (v.tunnelPort != tunnelPort) return v;
 			if (v.connections <= 0) {
 				v.client.stop();
 				return null;

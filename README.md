@@ -712,7 +712,7 @@ different nodes to run different workloads.
 | `maxPullEntityBatch`       | Maximum batch size for pull replication.                                                        | `5000`                                     |
 | `scriptSelectors`          | Whitelist of selectors (tag + origin) to run scripts. Supports `@*`, `@origin.*` (one level).   | `[""]` (root origin only)                  |
 | `scriptWhitelist`          | Whitelist of script SHA-256 hashes allowed to run. If empty, all scripts are allowed.           | `null` (all allowed)                       |
-| `hostWhitelist`            | Whitelist of domains allowed for fetches, oEmbed, replication, the cache API and SSH tunnels. If empty, all public hosts are allowed (except blacklist). | `null` (all public hosts allowed)          |
+| `hostWhitelist`            | If nonempty, only listed hosts are allowed, even for public fetches and feeds.                  | `null` (all public hosts allowed)          |
 | `hostBlacklist`            | Blacklist of domains not allowed to fetch from. Takes precedence over whitelist.                | `["*.local"]`                              |
 | `maxConcurrentScripts`     | Maximum concurrent script executions server-wide.                                               | `100_000`                                  |
 | `maxConcurrentFns`         | Maximum concurrent function executions server-wide.                                             | `100_000`                                  |
@@ -725,6 +725,9 @@ different nodes to run different workloads.
 | `storage`                  | Default storage provider: `local`, `gcs` or `s3`.                                               | `"local"`                                  |
 | `storageBucket`            | Default storage bucket. Never served by a CDN.                                                  | `""`                                       |
 | `storageRoutes`            | Storage routes by tenant and namespace. The first match wins.                                   | `[]`                                       |
+
+Host lists apply to fetches, RSS feeds, oEmbed, replication, the cache API and SSH tunnel destinations.
+The configured SCIM and OAuth token endpoints are internal services and do not use either list.
 
 #### Security Config (`_config/security` Template)
 The `_config/security` template is installed per-origin to configure authentication and authorization

@@ -92,6 +92,8 @@ class FeignHostCheckIT {
 	void onlyScopedJasperRequestsCanUseTheLocalPort() {
 		var local = URI.create("http://localhost:" + port);
 		withLocalJasperPort(port, () -> {
+			assertThatThrownBy(() -> withLocalJasperPort(-1, () -> jasperClient.refCursor(local, "")))
+				.hasRootCauseMessage("Invalid host: localhost");
 			assertThat(jasperClient.refCursor(local, "")).isNotNull();
 			assertThatThrownBy(() -> oembedClient.oembed(local, Map.of("url", "https://example.com")))
 				.hasRootCauseMessage("Invalid host: localhost");

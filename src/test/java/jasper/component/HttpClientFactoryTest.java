@@ -22,10 +22,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.net.URI;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
@@ -96,6 +98,25 @@ class HttpClientFactoryTest {
 	void serialClientDoesNotFollowPostRedirects(int code) throws IOException {
 		assertThat(execute(factory.getSerialClient(), post("/redirect/" + code))).isEqualTo(code);
 		assertThat(targetHits).hasValue(0);
+	}
+
+	@Test
+	void localClientFallsBackToIpv6Loopback() throws IOException {
+		var loopback = InetAddress.getByName("::1");
+		assumeTrue(NetworkInterface.getByInetAddress(loopback) != null);
+		var ipv6 = HttpServer.create(new InetSocketAddress(loopback, 0), 0);
+		ipv6.createContext("/", exchange -> {
+			try (exchange) {
+				exchange.sendResponseHeaders(204, -1);
+			}
+		});
+		ipv6.start();
+		try {
+			var request = new HttpGet("http://localhost:" + ipv6.getAddress().getPort());
+			assertThat(execute(factory.getLocalClient(), request)).isEqualTo(204);
+		} finally {
+			ipv6.stop(0);
+		}
 	}
 
 	@Test

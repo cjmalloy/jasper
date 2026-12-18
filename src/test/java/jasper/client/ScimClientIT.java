@@ -26,6 +26,9 @@ class ScimClientIT {
 	private ScimClient scimClient;
 
 	@Autowired
+	private TokenClient tokenClient;
+
+	@Autowired
 	private ProfileManagerScim profileManager;
 
 	@Autowired
@@ -36,6 +39,14 @@ class ScimClientIT {
 		var requestBody = new AtomicReference<String>();
 		var requestQuery = new AtomicReference<String>();
 		var server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+		server.createContext("/token", exchange -> {
+			try (exchange) {
+				var bytes = "{\"access_token\":\"test-token\"}".getBytes(StandardCharsets.UTF_8);
+				exchange.getResponseHeaders().set("Content-Type", "application/json");
+				exchange.sendResponseHeaders(200, bytes.length);
+				exchange.getResponseBody().write(bytes);
+			}
+		});
 		server.createContext("/Users", exchange -> {
 			var query = exchange.getRequestURI().getRawQuery();
 			requestQuery.set(query == null ? null : URLDecoder.decode(query, StandardCharsets.UTF_8));
@@ -63,7 +74,9 @@ class ScimClientIT {
 		try {
 			assertThat(profileManager).isNotNull();
 			var baseUri = URI.create("http://localhost:" + server.getAddress().getPort());
-			var lookup = scimClient.getUser(baseUri, "test-token", "x");
+			var token = tokenClient.tokenService(baseUri.resolve("/token"), "client", "fixture", "admin");
+			assertThat(token.getAccess_token()).isEqualTo("test-token");
+			var lookup = scimClient.getUser(baseUri, token.getAccess_token(), "x");
 			assertThat(requestQuery.get()).isEqualTo("filter=userName eq \"x\"");
 			assertThat(lookup.getSchemas()).containsExactly("urn:ietf:params:scim:api:messages:2.0:ListResponse");
 			assertThat(lookup.getResources()).hasSize(1);
