@@ -29,9 +29,10 @@
 		<json-patch.version>1.13</json-patch.version>
 		<problem-spring-web.version>0.29.1</problem-spring-web.version>
 		<springdoc-openapi.version>3.3.0</springdoc-openapi.version>
-		<openapi-generator-maven-plugin.version>5.4.0</openapi-generator-maven-plugin.version>
 		<archunit-junit5.version>1.5.1</archunit-junit5.version>
-		<javatuples.version>1.2</javatuples.version>
+		<metadata-extractor.version>2.22.0</metadata-extractor.version>
+		<sshd.version>2.21.0</sshd.version>
+		<jchronic.version>0.2.8</jchronic.version>
 		<rome.version>2.1.0</rome.version>
 		<apache-httpclient.version>5.6.6</apache-httpclient.version>
 		<commons-io.version>2.22.0</commons-io.version>
@@ -43,6 +44,11 @@
 		<awssdk.version>2.61.1</awssdk.version>
 		<jsoup.version>1.24.1</jsoup.version>
 		<xmlunit.version>2.14.0</xmlunit.version>
+		<jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
+		<maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
+		<maven-resources-plugin.version>3.5.0</maven-resources-plugin.version>
+		<maven-jar-plugin.version>3.5.1</maven-jar-plugin.version>
+		<maven-surefire-plugin.version>3.7.0</maven-surefire-plugin.version>
 	</properties>
 
 	<dependencies>
@@ -178,7 +184,7 @@
 		<dependency>
 			<groupId>com.drewnoakes</groupId>
 			<artifactId>metadata-extractor</artifactId>
-			<version>2.22.0</version>
+			<version>${metadata-extractor.version}</version>
 		</dependency>
 		<dependency>
 			<groupId>com.jsontypedef.jtd</groupId>
@@ -284,7 +290,7 @@
 		<dependency>
 			<groupId>org.apache.sshd</groupId>
 			<artifactId>sshd-core</artifactId>
-			<version>2.21.0</version>
+			<version>${sshd.version}</version>
 		</dependency>
 		<dependency>
 			<groupId>org.postgresql</groupId>
@@ -303,7 +309,7 @@
 		<dependency>
 			<groupId>com.rubiconproject.oss</groupId>
 			<artifactId>jchronic</artifactId>
-			<version>0.2.8</version>
+			<version>${jchronic.version}</version>
 		</dependency>
 
 		<!-- Spring Cloud -->
@@ -410,6 +416,14 @@
 
 	<dependencyManagement>
 		<dependencies>
+			<!-- Maven uses the first imported BOM for overlapping dependencies. -->
+			<dependency>
+				<groupId>org.testcontainers</groupId>
+				<artifactId>testcontainers-bom</artifactId>
+				<version>${testcontainers.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
 			<dependency>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-dependencies</artifactId>
@@ -421,13 +435,6 @@
 				<groupId>org.springframework.cloud</groupId>
 				<artifactId>spring-cloud-dependencies</artifactId>
 				<version>${spring-cloud.version}</version>
-				<type>pom</type>
-				<scope>import</scope>
-			</dependency>
-			<dependency>
-				<groupId>org.testcontainers</groupId>
-				<artifactId>testcontainers-bom</artifactId>
-				<version>${testcontainers.version}</version>
 				<type>pom</type>
 				<scope>import</scope>
 			</dependency>
@@ -459,7 +466,7 @@
 			<plugin>
 				<groupId>org.jacoco</groupId>
 				<artifactId>jacoco-maven-plugin</artifactId>
-				<version>0.8.16</version>
+				<version>${jacoco-maven-plugin.version}</version>
 				<executions>
 					<execution>
 						<goals>
@@ -495,7 +502,7 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-compiler-plugin</artifactId>
-				<version>3.16.0</version>
+				<version>${maven-compiler-plugin.version}</version>
 				<configuration>
 					<parameters>true</parameters>
 					<source>${java.version}</source>
@@ -507,7 +514,7 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-resources-plugin</artifactId>
-				<version>3.5.0</version>
+				<version>${maven-resources-plugin.version}</version>
 				<configuration>
 					<propertiesEncoding>${project.build.sourceEncoding}</propertiesEncoding>
 					<delimiters>
@@ -519,7 +526,7 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-jar-plugin</artifactId>
-				<version>3.5.1</version>
+				<version>${maven-jar-plugin.version}</version>
 				<configuration>
 					<archive>
 						<manifest>
@@ -532,7 +539,7 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-surefire-plugin</artifactId>
-				<version>3.7.0</version>
+				<version>${maven-surefire-plugin.version}</version>
 				<configuration>
 					<includes>
 						<include>**/*Test.java</include>
@@ -544,7 +551,7 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-failsafe-plugin</artifactId>
-				<version>3.7.0</version>
+				<version>${maven-surefire-plugin.version}</version>
 				<executions>
 					<execution>
 						<goals>
