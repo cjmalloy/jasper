@@ -18,6 +18,7 @@ import java.net.URI;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
@@ -61,6 +62,15 @@ class FetchImplHttpTest {
 	void stop() {
 		server.stop(0);
 		factory.cleanup();
+	}
+
+	@Test
+	void checksRedirectTargetBeforeFetching() {
+		when(hostCheck.validHost(URI.create(base + "/file"))).thenReturn(false);
+
+		assertThatThrownBy(() -> fetch.doScrape(base + "/redirect", ""))
+			.isInstanceOf(IOException.class)
+			.hasMessageContaining("Invalid redirect host");
 	}
 
 	@Test

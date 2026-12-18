@@ -14,12 +14,12 @@ import jasper.plugin.Feed;
 import jasper.repository.RefRepository;
 import jasper.security.HostCheck;
 import jasper.service.dto.RefReplDto;
-import org.apache.http.HttpEntity;
-import org.apache.http.HttpHeaders;
-import org.apache.http.StatusLine;
-import org.apache.http.client.methods.CloseableHttpResponse;
-import org.apache.http.client.methods.HttpGet;
-import org.apache.http.impl.client.CloseableHttpClient;
+import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.core5.http.ClassicHttpResponse;
+import org.apache.hc.core5.http.Header;
+import org.apache.hc.core5.http.HttpEntity;
+import org.apache.hc.core5.http.HttpHeaders;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -66,13 +66,10 @@ public class RssParserTest {
 	CloseableHttpClient httpClient;
 
 	@Mock
-	CloseableHttpResponse httpResponse;
+	ClassicHttpResponse httpResponse;
 
 	@Mock
 	HttpEntity httpEntity;
-
-	@Mock
-	StatusLine statusLine;
 
 	@Mock
 	Ingest ingest;
@@ -117,12 +114,11 @@ public class RssParserTest {
 
 	void setUpValidHttpResponse() throws Exception {
 		when(hostCheck.validHost(any(URI.class))).thenReturn(true);
-		when(statusLine.getStatusCode()).thenReturn(200);
-		when(httpResponse.getStatusLine()).thenReturn(statusLine);
+		when(httpResponse.getCode()).thenReturn(200);
 		when(httpResponse.getEntity()).thenReturn(httpEntity);
 		when(httpResponse.getFirstHeader(anyString())).thenReturn(null);
 		when(httpEntity.getContent()).thenAnswer(inv -> new ByteArrayInputStream(RSS_FEED.getBytes()));
-		when(httpClient.execute(any(HttpGet.class))).thenReturn(httpResponse);
+		when(httpClient.executeOpen(isNull(), any(HttpGet.class), isNull())).thenReturn(httpResponse);
 		when(refRepository.existsByUrlAndOrigin(anyString(), anyString())).thenReturn(false);
 	}
 
@@ -159,11 +155,12 @@ public class RssParserTest {
 	@Test
 	void notModifiedClosesResponseWithoutParsingFeed() throws Exception {
 		setUpValidHttpResponse();
-		when(statusLine.getStatusCode()).thenReturn(304);
+		when(httpResponse.getCode()).thenReturn(304);
 
 		rssParser.runScript(feedWithAddTag("science", "+user/alice"), "plugin/script/feed");
 
 		verify(httpResponse).close();
+		verify(httpClient, never()).close();
 		verify(httpEntity, never()).getContent();
 		verifyNoInteractions(jasperClient);
 	}
@@ -277,7 +274,7 @@ public class RssParserTest {
 	@Test
 	void testEtag_StoredInInternalResponse() throws Exception {
 		setUpValidHttpResponse();
-		var etag = mock(org.apache.http.Header.class);
+		var etag = mock(Header.class);
 		when(etag.getValue()).thenReturn("\"abc\"");
 		when(httpResponse.getFirstHeader(HttpHeaders.ETAG)).thenReturn(etag);
 		var feed = feedWithAddTag("science", "+user/alice");
@@ -293,7 +290,7 @@ public class RssParserTest {
 	void testEtag_SentFromInternalResponse() throws Exception {
 		setUpValidHttpResponse();
 		when(tagger.getInternalResponse("plugin/script/feed", ORIGIN, FEED_URL)).thenReturn("\"abc\"");
-		var etag = mock(org.apache.http.Header.class);
+		var etag = mock(Header.class);
 		when(etag.getValue()).thenReturn("\"abc\"");
 		when(httpResponse.getFirstHeader(HttpHeaders.ETAG)).thenReturn(etag);
 		var feed = feedWithAddTag("science", "+user/alice");
@@ -301,7 +298,7 @@ public class RssParserTest {
 		rssParser.runScript(feed, "plugin/script/feed");
 
 		var captor = ArgumentCaptor.forClass(HttpGet.class);
-		verify(httpClient).execute(captor.capture());
+		verify(httpClient).executeOpen(isNull(), captor.capture(), isNull());
 		assertThat(captor.getValue().getFirstHeader(HttpHeaders.IF_NONE_MATCH).getValue()).isEqualTo("\"abc\"");
 		verify(tagger, never()).internalResponse(any(), any(), any(), any());
 	}
@@ -321,7 +318,7 @@ public class RssParserTest {
 	void testEtag_Disabled() throws Exception {
 		setUpValidHttpResponse();
 		when(tagger.getInternalResponse(any(), any(), any())).thenReturn("\"abc\"");
-		var etag = mock(org.apache.http.Header.class);
+		var etag = mock(Header.class);
 		when(etag.getValue()).thenReturn("\"def\"");
 		when(httpResponse.getFirstHeader(HttpHeaders.ETAG)).thenReturn(etag);
 		var feed = feedRef("+user/alice");
@@ -334,7 +331,7 @@ public class RssParserTest {
 		rssParser.runScript(feed, "plugin/script/feed");
 
 		var captor = ArgumentCaptor.forClass(HttpGet.class);
-		verify(httpClient).execute(captor.capture());
+		verify(httpClient).executeOpen(isNull(), captor.capture(), isNull());
 		assertThat(captor.getValue().getFirstHeader(HttpHeaders.IF_NONE_MATCH)).isNull();
 		verify(tagger, never()).internalResponse(any(), any(), any(), any());
 	}

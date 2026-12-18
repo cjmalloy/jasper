@@ -26,8 +26,8 @@ import jasper.plugin.Thumbnail;
 import jasper.plugin.Video;
 import jasper.repository.RefRepository;
 import jasper.security.HostCheck;
-import org.apache.http.HttpHeaders;
-import org.apache.http.client.methods.HttpGet;
+import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.core5.http.HttpHeaders;
 import org.jdom2.input.JDOMParseException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -124,13 +124,13 @@ public class RssParser {
 	private void scrape(Ref feed, String scriptTag) throws IOException, FeedException {
 		var config = getFeed(feed, scriptTag);
 
-		try (var progress = tagger.progress(feed.getUrl(), feed.getOrigin());
-			var client = httpClientFactory.getClient()) {
-			var request = new HttpGet(feed.getUrl());
-			if (!hostCheck.validHost(request.getURI())) {
-				logger.info("{} Invalid host {}", feed.getOrigin(), request.getURI().getHost());
+		try (var progress = tagger.progress(feed.getUrl(), feed.getOrigin())) {
+			var uri = URI.create(feed.getUrl());
+			if (!hostCheck.validHost(uri)) {
+				logger.info("{} Invalid host {}", feed.getOrigin(), uri.getHost());
 				return;
 			}
+			var request = new HttpGet(uri);
 
 			var cachedEtag = config.isDisableEtag() ? null : tagger.getInternalResponse(scriptTag, feed.getOrigin(), feed.getUrl());
 			if (cachedEtag != null) {
@@ -146,8 +146,8 @@ public class RssParser {
 				}
 			}
 			request.setHeader(HttpHeaders.USER_AGENT, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.4896.75 Safari/537.36");
-			try (var response = client.execute(request)) {
-				if (response.getStatusLine().getStatusCode() == 304) {
+			try (var response = httpClientFactory.getClient().executeOpen(null, request, null)) {
+				if (response.getCode() == 304) {
 					if (lastScrape == null) {
 						logger.info("{} Feed {} not modified", feed.getOrigin(), feed.getTitle());
 					} else {
@@ -155,6 +155,7 @@ public class RssParser {
 					}
 					return;
 				}
+				if (response.getEntity() == null) throw new IOException("Empty feed response: " + response.getCode());
 				try (var stream = response.getEntity().getContent()) {
 					if (!config.isDisableEtag()) {
 						var etag = response.getFirstHeader(HttpHeaders.ETAG);

@@ -1,5 +1,6 @@
 package jasper.config;
 
+import feign.hc5.ApacheHttp5Client;
 import jasper.component.HttpClientFactory;
 import org.springframework.cloud.openfeign.EnableFeignClients;
 import org.springframework.cloud.openfeign.FeignClientsConfiguration;
@@ -26,7 +27,7 @@ public class FeignConfiguration {
 	}
 
 	@Bean
-	public feign.httpclient.ApacheHttpClient feignHttpClient(HttpClientFactory factory) {
-		return new feign.httpclient.ApacheHttpClient(factory.getSerialClient());
+	public ApacheHttp5Client feignHttpClient(HttpClientFactory factory) {
+		return new ApacheHttp5Client(factory.getSerialClient());
 	}
 }

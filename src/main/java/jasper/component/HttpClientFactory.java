@@ -3,11 +3,24 @@ package jasper.component;
 import jakarta.annotation.PreDestroy;
 import jasper.config.Props;
 import jasper.security.Auth;
+import jasper.security.HostCheck;
 import org.apache.commons.io.IOUtils;
-import org.apache.http.client.config.RequestConfig;
-import org.apache.http.impl.client.CloseableHttpClient;
-import org.apache.http.impl.client.HttpClients;
-import org.apache.http.impl.conn.PoolingHttpClientConnectionManager;
+import org.apache.hc.client5.http.config.ConnectionConfig;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.entity.DeflateInputStreamFactory;
+import org.apache.hc.client5.http.entity.GZIPInputStreamFactory;
+import org.apache.hc.client5.http.entity.InputStreamFactory;
+import org.apache.hc.client5.http.impl.DefaultRedirectStrategy;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager;
+import org.apache.hc.core5.http.HttpException;
+import org.apache.hc.core5.http.HttpRequest;
+import org.apache.hc.core5.http.HttpResponse;
+import org.apache.hc.core5.http.ProtocolException;
+import org.apache.hc.core5.http.protocol.HttpContext;
+import org.apache.hc.core5.util.TimeValue;
+import org.apache.hc.core5.util.Timeout;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,6 +28,8 @@ import org.springframework.beans.factory.support.ScopeNotActiveException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.net.URI;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -30,6 +45,9 @@ public class HttpClientFactory {
 
 	@Autowired
 	Auth auth;
+
+	@Autowired
+	HostCheck hostCheck;
 
 	record PoolKey(String tenantId, boolean serial) {}
 	private final Map<PoolKey, PoolingHttpClientConnectionManager> managers = new ConcurrentHashMap<>();
@@ -64,8 +82,8 @@ public class HttpClientFactory {
 	@Scheduled(fixedDelay = 30, timeUnit = TimeUnit.SECONDS)
 	public void evictIdleConnections() {
 		managers.values().forEach(manager -> {
-			manager.closeExpiredConnections();
-			manager.closeIdleConnections(30, TimeUnit.SECONDS);
+			manager.closeExpired();
+			manager.closeIdle(TimeValue.ofSeconds(30));
 		});
 	}
 
@@ -92,20 +110,36 @@ public class HttpClientFactory {
 				var manager = new PoolingHttpClientConnectionManager();
 				manager.setMaxTotal(100);
 				manager.setDefaultMaxPerRoute(serial ? 1 : 4);
+				manager.setDefaultConnectionConfig(ConnectionConfig.custom()
+					.setConnectTimeout(Timeout.ofMinutes(5))
+					.setSocketTimeout(Timeout.ofMinutes(5))
+					.build());
 				return manager;
 			});
 
-			return HttpClients.custom()
+			// Don't advertise additional codecs just because Commons Compress is on the classpath.
+			var decoders = new LinkedHashMap<String, InputStreamFactory>();
+			decoders.put("gzip", GZIPInputStreamFactory.getInstance());
+			decoders.put("deflate", DeflateInputStreamFactory.getInstance());
+			var builder = HttpClients.custom()
+				.setContentDecoderRegistry(decoders)
 				.setConnectionManager(cm)
 				.setConnectionManagerShared(true)
 				.setDefaultRequestConfig(RequestConfig.custom()
-					.setConnectTimeout(5 * 60 * 1000)
-					.setConnectionRequestTimeout(30 * 1000)
-					.setSocketTimeout(5 * 60 * 1000)
+					.setConnectionRequestTimeout(Timeout.ofSeconds(30))
+					.setResponseTimeout(Timeout.ofMinutes(5))
 					.build())
 				.disableCookieManagement()
-				.disableConnectionState()
-				.build();
+				.disableConnectionState();
+			if (!serial) builder.setRedirectStrategy(new DefaultRedirectStrategy() {
+				@Override
+				public URI getLocationURI(HttpRequest request, HttpResponse response, HttpContext context) throws HttpException {
+					var location = super.getLocationURI(request, response, context);
+					if (!hostCheck.validHost(location)) throw new ProtocolException("Invalid redirect host.");
+					return location;
+				}
+			});
+			return builder.build();
 		});
 	}
 
