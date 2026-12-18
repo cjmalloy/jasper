@@ -11,6 +11,7 @@ import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.entity.DeflateInputStreamFactory;
 import org.apache.hc.client5.http.entity.GZIPInputStreamFactory;
 import org.apache.hc.client5.http.entity.InputStreamFactory;
+import org.apache.hc.client5.http.impl.DefaultHttpRequestRetryStrategy;
 import org.apache.hc.client5.http.impl.DefaultRedirectStrategy;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
@@ -19,6 +20,8 @@ import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuil
 import org.apache.hc.core5.http.HttpException;
 import org.apache.hc.core5.http.HttpRequest;
 import org.apache.hc.core5.http.HttpResponse;
+import org.apache.hc.core5.http.HttpStatus;
+import org.apache.hc.core5.http.Method;
 import org.apache.hc.core5.http.ProtocolException;
 import org.apache.hc.core5.http.protocol.HttpContext;
 import org.apache.hc.core5.util.TimeValue;
@@ -140,15 +143,30 @@ public class HttpClientFactory {
 					.setResponseTimeout(Timeout.ofMinutes(5))
 					.build())
 				.disableCookieManagement()
-				.disableConnectionState();
-			if (!serial) builder.setRedirectStrategy(new DefaultRedirectStrategy() {
-				@Override
-				public URI getLocationURI(HttpRequest request, HttpResponse response, HttpContext context) throws HttpException {
-					var location = super.getLocationURI(request, response, context);
-					if (!hostCheck.validHost(location)) throw new ProtocolException("Invalid redirect host.");
-					return location;
-				}
-			});
+				.disableConnectionState()
+				// Match HC4: don't retry on 429/503, which could replay non-idempotent writes.
+				.setRetryStrategy(new DefaultHttpRequestRetryStrategy() {
+					@Override
+					public boolean retryRequest(HttpResponse response, int execCount, HttpContext context) {
+						return false;
+					}
+				})
+				.setRedirectStrategy(new DefaultRedirectStrategy() {
+					// Match HC4: only 303 redirects other methods, so POSTs aren't silently turned into GETs.
+					@Override
+					public boolean isRedirected(HttpRequest request, HttpResponse response, HttpContext context) throws ProtocolException {
+						if (!super.isRedirected(request, response, context)) return false;
+						if (response.getCode() == HttpStatus.SC_SEE_OTHER) return true;
+						return Method.GET.isSame(request.getMethod()) || Method.HEAD.isSame(request.getMethod());
+					}
+
+					@Override
+					public URI getLocationURI(HttpRequest request, HttpResponse response, HttpContext context) throws HttpException {
+						var location = super.getLocationURI(request, response, context);
+						if (!serial && !hostCheck.validHost(location)) throw new ProtocolException("Invalid redirect host.");
+						return location;
+					}
+				});
 			return builder.build();
 		});
 	}
