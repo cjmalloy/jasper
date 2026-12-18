@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @IntegrationTest
-@TestPropertySource(properties = {"spring.profiles.include=scim", "jasper.override.server.host-whitelist=localhost"})
+@TestPropertySource(properties = "spring.profiles.include=scim")
 class ScimClientIT {
 	@Autowired
 	private ScimClient scimClient;

@@ -56,7 +56,8 @@ public class HttpClientFactory {
 	@Autowired
 	HostCheck hostCheck;
 
-	record PoolKey(String tenantId, boolean serial, boolean local) {}
+	enum Pool { PARALLEL, SERIAL, LOCAL, SCIM }
+	record PoolKey(String tenantId, Pool pool) {}
 	private final Map<PoolKey, PoolingHttpClientConnectionManager> managers = new ConcurrentHashMap<>();
 	private final Map<PoolKey, CloseableHttpClient> clients = new ConcurrentHashMap<>();
 
@@ -67,7 +68,7 @@ public class HttpClientFactory {
 			var stats = manager.getTotalStats();
 			logger.info("HTTP Connection Pool: {} ({} {}): Leased={}, Available={}, Pending={}, Max={}",
 				formatOrigin(entry.getKey().tenantId),
-				entry.getKey().local() ? "local" : entry.getKey().serial() ? "serial" : "parallel",
+				entry.getKey().pool(),
 				manager.getDefaultMaxPerRoute(),
 				stats.getLeased(),
 				stats.getAvailable(),
@@ -95,18 +96,22 @@ public class HttpClientFactory {
 	}
 
 	public CloseableHttpClient getSerialClient() {
-		return getOrCreateClientForTenant(getCurrentTenant(), true, false);
+		return getOrCreateClientForTenant(getCurrentTenant(), Pool.SERIAL);
 	}
 
 	public CloseableHttpClient getClient() {
-		return getOrCreateClientForTenant(getCurrentTenant(), false, false);
+		return getOrCreateClientForTenant(getCurrentTenant(), Pool.PARALLEL);
 	}
 
 	/**
 	 * Only for scoped Jasper requests to the local server or an SSH forward.
 	 */
 	public CloseableHttpClient getLocalClient() {
-		return getOrCreateClientForTenant(getCurrentTenant(), true, true);
+		return getOrCreateClientForTenant(getCurrentTenant(), Pool.LOCAL);
+	}
+
+	public CloseableHttpClient getScimClient() {
+		return getOrCreateClientForTenant(getCurrentTenant(), Pool.SCIM);
 	}
 
 	private String getCurrentTenant() {
@@ -117,21 +122,22 @@ public class HttpClientFactory {
 		}
 	}
 
-	private CloseableHttpClient getOrCreateClientForTenant(String tenantId, boolean serial, boolean local) {
-		var key = new PoolKey(tenantId, serial, local);
+	private CloseableHttpClient getOrCreateClientForTenant(String tenantId, Pool pool) {
+		var key = new PoolKey(tenantId, pool);
 		return clients.computeIfAbsent(key, id -> {
 			var cm = managers.computeIfAbsent(id, tid -> {
 				var builder = PoolingHttpClientConnectionManagerBuilder.create()
 					.setMaxConnTotal(100)
-					.setMaxConnPerRoute(serial ? 1 : 4)
+					.setMaxConnPerRoute(pool == Pool.PARALLEL ? 4 : 1)
 					.setDefaultConnectionConfig(ConnectionConfig.custom()
 						.setConnectTimeout(Timeout.ofMinutes(5))
 						.setSocketTimeout(Timeout.ofMinutes(5))
 						.build());
-				builder.setDnsResolver(new SystemDefaultDnsResolver() {
+				// SCIM uses the internal service endpoint configured by the administrator.
+				if (pool != Pool.SCIM) builder.setDnsResolver(new SystemDefaultDnsResolver() {
 					@Override
 					public InetAddress[] resolve(String host) throws UnknownHostException {
-						if (local && "localhost".equals(host)) return new InetAddress[]{ InetAddress.getLoopbackAddress() };
+						if (pool == Pool.LOCAL && "localhost".equals(host)) return new InetAddress[]{ InetAddress.getLoopbackAddress() };
 						return hostCheck.resolve(host);
 					}
 				});
@@ -163,7 +169,7 @@ public class HttpClientFactory {
 					// Match HC4: only 303 redirects other methods, so POSTs aren't silently turned into GETs.
 					@Override
 					public boolean isRedirected(HttpRequest request, HttpResponse response, HttpContext context) throws ProtocolException {
-						if (local) return false;
+						if (pool == Pool.LOCAL || pool == Pool.SCIM) return false;
 						if (!super.isRedirected(request, response, context)) return false;
 						if (response.getCode() == HttpStatus.SC_SEE_OTHER) return true;
 						return Method.GET.isSame(request.getMethod()) || Method.HEAD.isSame(request.getMethod());

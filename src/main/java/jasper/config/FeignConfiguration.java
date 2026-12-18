@@ -3,6 +3,7 @@ package jasper.config;
 import feign.Client;
 import feign.hc5.ApacheHttp5Client;
 import jasper.client.JasperClient;
+import jasper.client.ScimClient;
 import jasper.component.HttpClientFactory;
 import jasper.security.HostCheck;
 import org.springframework.cloud.openfeign.EnableFeignClients;
@@ -40,10 +41,14 @@ public class FeignConfiguration {
 	@Bean
 	public Client feignHttpClient(HttpClientFactory factory, HostCheck hostCheck) {
 		return (request, options) -> {
+			var target = request.requestTemplate().feignTarget().type();
+			if (target == ScimClient.class) {
+				return new ApacheHttp5Client(factory.getScimClient()).execute(request, options);
+			}
 			var uri = URI.create(request.url());
 			if ("http".equals(uri.getScheme()) && "localhost".equals(uri.getHost()) && uri.getPort() > 0
 				&& uri.getPort() == LOCAL_JASPER_PORT.orElse(-1)
-				&& request.requestTemplate().feignTarget().type() == JasperClient.class) {
+				&& target == JasperClient.class) {
 				return new ApacheHttp5Client(factory.getLocalClient()).execute(request, options);
 			}
 			if (!hostCheck.validHost(uri)) throw new HostCheck.InvalidHostException(uri.getHost());
