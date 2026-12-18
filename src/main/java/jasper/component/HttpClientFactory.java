@@ -56,7 +56,7 @@ public class HttpClientFactory {
 	@Autowired
 	HostCheck hostCheck;
 
-	record PoolKey(String tenantId, boolean serial) {}
+	record PoolKey(String tenantId, boolean serial, boolean tunnel) {}
 	private final Map<PoolKey, PoolingHttpClientConnectionManager> managers = new ConcurrentHashMap<>();
 	private final Map<PoolKey, CloseableHttpClient> clients = new ConcurrentHashMap<>();
 
@@ -67,7 +67,7 @@ public class HttpClientFactory {
 			var stats = manager.getTotalStats();
 			logger.info("HTTP Connection Pool: {} ({} {}): Leased={}, Available={}, Pending={}, Max={}",
 				formatOrigin(entry.getKey().tenantId),
-				entry.getKey().serial() ? "serial" : "parallel",
+				entry.getKey().tunnel() ? "tunnel" : entry.getKey().serial() ? "serial" : "parallel",
 				manager.getDefaultMaxPerRoute(),
 				stats.getLeased(),
 				stats.getAvailable(),
@@ -95,11 +95,18 @@ public class HttpClientFactory {
 	}
 
 	public CloseableHttpClient getSerialClient() {
-		return getOrCreateClientForTenant(getCurrentTenant(), true);
+		return getOrCreateClientForTenant(getCurrentTenant(), true, false);
 	}
 
 	public CloseableHttpClient getClient() {
-		return getOrCreateClientForTenant(getCurrentTenant(), false);
+		return getOrCreateClientForTenant(getCurrentTenant(), false, false);
+	}
+
+	/**
+	 * Serial client for the local end of an SSH tunnel, which HostCheck only allows on open tunnel ports.
+	 */
+	public CloseableHttpClient getTunnelClient() {
+		return getOrCreateClientForTenant(getCurrentTenant(), true, true);
 	}
 
 	private String getCurrentTenant() {
@@ -110,8 +117,8 @@ public class HttpClientFactory {
 		}
 	}
 
-	private CloseableHttpClient getOrCreateClientForTenant(String tenantId, boolean serial) {
-		var key = new PoolKey(tenantId, serial);
+	private CloseableHttpClient getOrCreateClientForTenant(String tenantId, boolean serial, boolean tunnel) {
+		var key = new PoolKey(tenantId, serial, tunnel);
 		return clients.computeIfAbsent(key, id -> {
 			var cm = managers.computeIfAbsent(id, tid -> {
 				var builder = PoolingHttpClientConnectionManagerBuilder.create()
@@ -121,7 +128,7 @@ public class HttpClientFactory {
 						.setConnectTimeout(Timeout.ofMinutes(5))
 						.setSocketTimeout(Timeout.ofMinutes(5))
 						.build());
-				if (!serial) builder.setDnsResolver(new SystemDefaultDnsResolver() {
+				if (!tunnel) builder.setDnsResolver(new SystemDefaultDnsResolver() {
 					@Override
 					public InetAddress[] resolve(String host) throws UnknownHostException {
 						return hostCheck.resolve(host);
@@ -163,7 +170,7 @@ public class HttpClientFactory {
 					@Override
 					public URI getLocationURI(HttpRequest request, HttpResponse response, HttpContext context) throws HttpException {
 						var location = super.getLocationURI(request, response, context);
-						if (!serial && !hostCheck.validHost(location)) throw new ProtocolException("Invalid redirect host.");
+						if (!hostCheck.validHost(location)) throw new ProtocolException("Invalid redirect host.");
 						return location;
 					}
 				});

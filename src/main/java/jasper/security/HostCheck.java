@@ -1,8 +1,10 @@
 package jasper.security;
 
 import jasper.component.ConfigCache;
+import jasper.component.TunnelClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -20,7 +22,20 @@ public class HostCheck {
 	@Autowired
 	ConfigCache configs;
 
+	@Autowired
+	ObjectProvider<TunnelClient> tunnelClient;
+
+	/**
+	 * Localhost is only allowed for the local end of an open SSH tunnel.
+	 */
+	public boolean isTunnel(URI uri) {
+		if (!"http".equals(uri.getScheme()) || !"localhost".equals(uri.getHost())) return false;
+		var tunnels = tunnelClient == null ? null : tunnelClient.getIfAvailable();
+		return tunnels != null && tunnels.isTunnelPort(uri.getPort());
+	}
+
 	public boolean validHost(URI uri) {
+		if (isTunnel(uri)) return true;
 		try {
 			return validHost(uri.getHost(), InetAddress.getAllByName(uri.getHost()));
 		} catch (IOException e) {
@@ -36,7 +51,7 @@ public class HostCheck {
 		var addresses = InetAddress.getAllByName(host);
 		if (!validHost(host, addresses)) {
 			logger.info("Invalid host {}", host);
-			throw new UnknownHostException("Invalid host: " + host);
+			throw new InvalidHostException(host);
 		}
 		return addresses;
 	}
@@ -68,5 +83,11 @@ public class HostCheck {
 			if (host.equals(h)) return true;
 		}
 		return false;
+	}
+
+	public static class InvalidHostException extends UnknownHostException {
+		public InvalidHostException(String host) {
+			super("Invalid host: " + host);
+		}
 	}
 }

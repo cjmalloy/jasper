@@ -5,6 +5,8 @@ import jasper.errors.InvalidTunnelException;
 import jasper.errors.RetryableTunnelException;
 import jasper.errors.TunnelCooldownException;
 import jasper.repository.UserRepository;
+import jasper.security.HostCheck;
+import jasper.security.HostCheck.InvalidHostException;
 import org.apache.sshd.client.SshClient;
 import org.apache.sshd.client.auth.keyboard.UserInteraction;
 import org.apache.sshd.client.keyverifier.ServerKeyVerifier;
@@ -23,7 +25,9 @@ import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.URI;
+import java.net.UnknownHostException;
 import java.net.URISyntaxException;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
@@ -58,6 +62,9 @@ public class TunnelClient {
 
 	@Autowired
 	TaskScheduler taskScheduler;
+
+	@Autowired
+	HostCheck hostCheck;
 
 	@Autowired
 	UserRepository userRepository;
@@ -106,6 +113,10 @@ public class TunnelClient {
 				}
 			});
 		}
+	}
+
+	public boolean isTunnelPort(int port) {
+		return tunnels.values().stream().anyMatch(t -> t.tunnelPort == port);
 	}
 
 	public void proxy(HasTags remote, ProxyRequest request) {
@@ -282,6 +293,15 @@ public class TunnelClient {
 				if (identities == null || !identities.iterator().hasNext()) {
 					throw new InvalidTunnelException("Tunnel private key could not be parsed");
 				}
+				InetAddress address;
+				try {
+					address = hostCheck.resolve(host)[0];
+				} catch (InvalidHostException e) {
+					throw new InvalidTunnelException(e.getMessage(), e);
+				} catch (UnknownHostException e) {
+					cooldowns.put(remote, Instant.now().plus(RETRY_COOLDOWN));
+					throw new RuntimeException(new RetryableTunnelException("Error resolving tunnel host", e));
+				}
 				var client = SshClient.setUpDefaultClient();
 				try {
 					final int[] httpPort = {38022};
@@ -298,7 +318,7 @@ public class TunnelClient {
 					});
 					client.setServerKeyVerifier(serverKeyVerifier);
 					client.start();
-					var session = client.connect(username, host, port).verify(30, TimeUnit.SECONDS).getSession();
+					var session = client.connect(username, address.getHostAddress(), port).verify(30, TimeUnit.SECONDS).getSession();
 					identities.forEach(session::addPublicKeyIdentity);
 					session.auth().verify(30, TimeUnit.SECONDS);
 					var tracker = session.createLocalPortForwardingTracker(0, new SshdSocketAddress("localhost", httpPort[0]));
