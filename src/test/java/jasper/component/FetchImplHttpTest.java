@@ -13,13 +13,16 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.UnknownHostException;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -37,6 +40,7 @@ class FetchImplHttpTest {
 	void start() throws IOException {
 		when(auth.getOrigin()).thenReturn("");
 		when(hostCheck.validHost(any(URI.class))).thenReturn(true);
+		when(hostCheck.resolve(anyString())).thenAnswer(i -> InetAddress.getAllByName(i.getArgument(0)));
 		fetch.httpClientFactory = factory;
 		server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
 		base = "http://127.0.0.1:" + server.getAddress().getPort();
@@ -71,6 +75,16 @@ class FetchImplHttpTest {
 		assertThatThrownBy(() -> fetch.doScrape(base + "/redirect", ""))
 			.isInstanceOf(IOException.class)
 			.hasMessageContaining("Invalid redirect host");
+	}
+
+	@Test
+	void checksResolvedAddressWhenConnecting() throws IOException {
+		// The host passed the URL check, but DNS now points somewhere invalid.
+		when(hostCheck.resolve(anyString())).thenThrow(new UnknownHostException("Invalid host: 127.0.0.1"));
+
+		assertThatThrownBy(() -> fetch.doScrape(base + "/file", ""))
+			.isInstanceOf(UnknownHostException.class)
+			.hasMessageContaining("Invalid host");
 	}
 
 	@Test

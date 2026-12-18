@@ -5,6 +5,7 @@ import jasper.config.Props;
 import jasper.security.Auth;
 import jasper.security.HostCheck;
 import org.apache.commons.io.IOUtils;
+import org.apache.hc.client5.http.SystemDefaultDnsResolver;
 import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.entity.DeflateInputStreamFactory;
@@ -14,6 +15,7 @@ import org.apache.hc.client5.http.impl.DefaultRedirectStrategy;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
 import org.apache.hc.core5.http.HttpException;
 import org.apache.hc.core5.http.HttpRequest;
 import org.apache.hc.core5.http.HttpResponse;
@@ -28,7 +30,9 @@ import org.springframework.beans.factory.support.ScopeNotActiveException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.net.InetAddress;
 import java.net.URI;
+import java.net.UnknownHostException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -107,14 +111,20 @@ public class HttpClientFactory {
 		var key = new PoolKey(tenantId, serial);
 		return clients.computeIfAbsent(key, id -> {
 			var cm = managers.computeIfAbsent(id, tid -> {
-				var manager = new PoolingHttpClientConnectionManager();
-				manager.setMaxTotal(100);
-				manager.setDefaultMaxPerRoute(serial ? 1 : 4);
-				manager.setDefaultConnectionConfig(ConnectionConfig.custom()
-					.setConnectTimeout(Timeout.ofMinutes(5))
-					.setSocketTimeout(Timeout.ofMinutes(5))
-					.build());
-				return manager;
+				var builder = PoolingHttpClientConnectionManagerBuilder.create()
+					.setMaxConnTotal(100)
+					.setMaxConnPerRoute(serial ? 1 : 4)
+					.setDefaultConnectionConfig(ConnectionConfig.custom()
+						.setConnectTimeout(Timeout.ofMinutes(5))
+						.setSocketTimeout(Timeout.ofMinutes(5))
+						.build());
+				if (!serial) builder.setDnsResolver(new SystemDefaultDnsResolver() {
+					@Override
+					public InetAddress[] resolve(String host) throws UnknownHostException {
+						return hostCheck.resolve(host);
+					}
+				});
+				return builder.build();
 			});
 
 			// Don't advertise additional codecs just because Commons Compress is on the classpath.

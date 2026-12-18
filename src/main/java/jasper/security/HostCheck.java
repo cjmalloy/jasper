@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.URI;
+import java.net.UnknownHostException;
 
 import static org.apache.commons.collections4.CollectionUtils.isNotEmpty;
 
@@ -20,24 +21,42 @@ public class HostCheck {
 	ConfigCache configs;
 
 	public boolean validHost(URI uri) {
-		var root = configs.root();
 		try {
-			var host = InetAddress.getByName(uri.getHost());
-			if (root.getHostWhitelist() != null && !root.getHostWhitelist().isEmpty()) {
-				if (!whitelisted(uri.getHost())) return false;
-			} else {
-				if (host.isLoopbackAddress()) return false;
-				if (host.isMulticastAddress()) return false;
-				if (host.isAnyLocalAddress()) return false;
-				if (host.isSiteLocalAddress()) return false;
-			}
-			if (isNotEmpty(root.getHostBlacklist())) {
-				for (var h : root.getHostBlacklist()) {
-					if (uri.getHost().equals(h)) return false;
-				}
-			}
+			return validHost(uri.getHost(), InetAddress.getAllByName(uri.getHost()));
 		} catch (IOException e) {
 			return false;
+		}
+	}
+
+	/**
+	 * Resolve a host for an outgoing connection. Connecting only to the checked
+	 * addresses prevents DNS rebinding between the check and the connection.
+	 */
+	public InetAddress[] resolve(String host) throws UnknownHostException {
+		var addresses = InetAddress.getAllByName(host);
+		if (!validHost(host, addresses)) {
+			logger.info("Invalid host {}", host);
+			throw new UnknownHostException("Invalid host: " + host);
+		}
+		return addresses;
+	}
+
+	private boolean validHost(String host, InetAddress[] addresses) {
+		var root = configs.root();
+		if (root.getHostWhitelist() != null && !root.getHostWhitelist().isEmpty()) {
+			if (!whitelisted(host)) return false;
+		} else {
+			for (var address : addresses) {
+				if (address.isLoopbackAddress()) return false;
+				if (address.isMulticastAddress()) return false;
+				if (address.isAnyLocalAddress()) return false;
+				if (address.isSiteLocalAddress()) return false;
+			}
+		}
+		if (isNotEmpty(root.getHostBlacklist())) {
+			for (var h : root.getHostBlacklist()) {
+				if (host.equals(h)) return false;
+			}
 		}
 		return true;
 	}
