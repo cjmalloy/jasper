@@ -1,0 +1,123 @@
+package jasper.component;
+
+import com.sun.net.httpserver.HttpServer;
+import jasper.security.Auth;
+import jasper.security.HostCheck;
+import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.classic.methods.HttpPost;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class HttpClientFactoryTest {
+	@Mock Auth auth;
+	@Mock HostCheck hostCheck;
+	@InjectMocks HttpClientFactory factory;
+
+	HttpServer server;
+	String base;
+	AtomicInteger busyHits = new AtomicInteger();
+	AtomicInteger targetHits = new AtomicInteger();
+
+	@BeforeEach
+	void start() throws IOException {
+		when(auth.getOrigin()).thenReturn("");
+		lenient().when(hostCheck.validHost(any(URI.class))).thenReturn(true);
+		lenient().when(hostCheck.resolve(anyString())).thenAnswer(i -> InetAddress.getAllByName(i.getArgument(0)));
+		server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		base = "http://127.0.0.1:" + server.getAddress().getPort();
+		for (var code : new int[]{ 301, 302, 303, 307, 308 }) {
+			server.createContext("/redirect/" + code, exchange -> {
+				try (exchange) {
+					exchange.getRequestBody().readAllBytes();
+					exchange.getResponseHeaders().set("Location", "/target");
+					exchange.sendResponseHeaders(code, -1);
+				}
+			});
+		}
+		server.createContext("/target", exchange -> {
+			try (exchange) {
+				targetHits.incrementAndGet();
+				exchange.sendResponseHeaders(200, -1);
+			}
+		});
+		server.createContext("/busy", exchange -> {
+			try (exchange) {
+				exchange.getRequestBody().readAllBytes();
+				busyHits.incrementAndGet();
+				exchange.getResponseHeaders().set("Retry-After", "1");
+				exchange.sendResponseHeaders(exchange.getRequestURI().getQuery().equals("429") ? 429 : 503, -1);
+			}
+		});
+		server.start();
+	}
+
+	@AfterEach
+	void stop() {
+		server.stop(0);
+		factory.cleanup();
+	}
+
+	int execute(CloseableHttpClient client, HttpUriRequestBase request) throws IOException {
+		return client.execute(request, response -> response.getCode());
+	}
+
+	HttpPost post(String path) {
+		var post = new HttpPost(base + path);
+		post.setEntity(new StringEntity("[]"));
+		return post;
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = { 301, 302, 307, 308 })
+	void serialClientDoesNotFollowPostRedirects(int code) throws IOException {
+		assertThat(execute(factory.getSerialClient(), post("/redirect/" + code))).isEqualTo(code);
+		assertThat(targetHits).hasValue(0);
+	}
+
+	@Test
+	void serialClientFollowsSeeOtherAndGetRedirects() throws IOException {
+		assertThat(execute(factory.getSerialClient(), post("/redirect/303"))).isEqualTo(200);
+		assertThat(execute(factory.getSerialClient(), new HttpGet(base + "/redirect/302"))).isEqualTo(200);
+		assertThat(targetHits).hasValue(2);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "429", "503" })
+	@Timeout(5)
+	void serialClientDoesNotRetryPostOnStatus(String code) throws IOException {
+		assertThat(execute(factory.getSerialClient(), post("/busy?" + code))).isEqualTo(Integer.parseInt(code));
+		assertThat(busyHits).hasValue(1);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "429", "503" })
+	@Timeout(5)
+	void pooledClientDoesNotRetryOnStatus(String code) throws IOException {
+		assertThat(execute(factory.getClient(), new HttpGet(base + "/busy?" + code))).isEqualTo(Integer.parseInt(code));
+		assertThat(busyHits).hasValue(1);
+	}
+}
