@@ -188,7 +188,10 @@ public class TokenProviderImplSaml extends IdpTokenProvider {
 		var nameId = child(subject, SAML_NS, "NameID");
 		if (nameId != null) claims.put("sub", nameId.getTextContent().trim());
 		var confirmations = children(subject, SAML_NS, "SubjectConfirmation");
-		if (!confirmations.isEmpty()) expires |= bearerConfirmation(confirmations, now);
+		if (!confirmations.isEmpty()) {
+			bearerConfirmation(confirmations, now);
+			expires = true;
+		}
 		var conditions = child(assertion, SAML_NS, "Conditions");
 		expires |= checkTimes(conditions, now);
 		checkConditions(conditions);
@@ -230,16 +233,17 @@ public class TokenProviderImplSaml extends IdpTokenProvider {
 	}
 
 	/**
-	 * Confirmations are alternatives: at least one must be a bearer confirmation within its time constraints.
+	 * Confirmations are alternatives: at least one must be a bearer confirmation with its own NotOnOrAfter
+	 * and within its time constraints, as required by the SAML Web Browser SSO profile.
 	 * Other methods, such as holder-of-key, require proof this resource server cannot check.
-	 * @return true if the chosen confirmation has a NotOnOrAfter
 	 */
-	private static boolean bearerConfirmation(List<Element> confirmations, Instant now) {
+	private static void bearerConfirmation(List<Element> confirmations, Instant now) {
 		SamlException error = null;
 		for (var confirmation : confirmations) {
 			if (!BEARER.equals(confirmation.getAttribute("Method"))) continue;
 			try {
-				return checkTimes(child(confirmation, SAML_NS, "SubjectConfirmationData"), now);
+				if (checkTimes(child(confirmation, SAML_NS, "SubjectConfirmationData"), now)) return;
+				error = new SamlException(Kind.MALFORMED, "Bearer subject confirmation has no NotOnOrAfter");
 			} catch (SamlException e) {
 				error = e;
 			}

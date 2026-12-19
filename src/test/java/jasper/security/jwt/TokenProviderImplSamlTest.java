@@ -321,7 +321,8 @@ class TokenProviderImplSamlTest {
 		var subject = (Element) doc.getElementsByTagNameNS(SAML_NS, "Subject").item(0);
 		var c = append(doc, subject, "SubjectConfirmation", null);
 		c.setAttribute("Method", method);
-		append(doc, c, "SubjectConfirmationData", null).setAttribute("NotOnOrAfter", notOnOrAfter.toString());
+		var data = append(doc, c, "SubjectConfirmationData", null);
+		if (notOnOrAfter != null) data.setAttribute("NotOnOrAfter", notOnOrAfter.toString());
 		return c;
 	}
 
@@ -341,6 +342,21 @@ class TokenProviderImplSamlTest {
 		assertThat(tokenProvider.validateToken(encode(hok), "")).isFalse();
 		assertThat(tokenProvider.validateToken(encode(bearer), "")).isTrue();
 		assertThat(tokenProvider.validateToken(encode(expired), "")).isFalse();
+	}
+
+	@Test
+	void testBearerConfirmationRequiresExpiry() throws Exception {
+		var missing = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		confirmation(missing, BEARER, null);
+		sign(missing.getDocumentElement(), idpKey);
+		var ordered = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		((Element) ordered.getElementsByTagNameNS(SAML_NS, "Conditions").item(0)).removeAttribute("NotOnOrAfter");
+		confirmation(ordered, BEARER, null);
+		confirmation(ordered, BEARER, Instant.now().plusSeconds(300));
+		sign(ordered.getDocumentElement(), idpKey);
+
+		assertThat(tokenProvider.validateToken(encode(missing), "")).isFalse();
+		assertThat(tokenProvider.validateToken(encode(ordered), "")).isTrue();
 	}
 
 	@Test
