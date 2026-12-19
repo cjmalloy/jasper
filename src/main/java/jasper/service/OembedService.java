@@ -54,7 +54,7 @@ public class OembedService {
 		try {
 			var uri = new URI(config.getUrl().replace("{format}", "json"));
 			if (!hostCheck.validHost(uri)) {
-				logger.info("Invalid oEmbed host {}", uri.getHost());
+				logger.info("{} Invalid oEmbed host {}", auth.getOrigin(), uri.getHost());
 				throw new NotFoundException("Invalid host.");
 			}
 			return objectMapper.readTree(oembedClient.oembed(uri, params));
