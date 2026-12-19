@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
@@ -67,7 +68,7 @@ public class HostCheck {
 			case GENERAL -> root.getHostWhitelist();
 		};
 		if (isNotEmpty(whitelist)) {
-			if (!matches(host, whitelist)) return false;
+			if (!matches(host, whitelist, false)) return false;
 		} else if (service != Service.OPERATOR_IDENTITY) {
 			for (var address : addresses) {
 				if (address.isLoopbackAddress()) return false;
@@ -81,28 +82,33 @@ public class HostCheck {
 				if (bytes.length == 16 && (bytes[0] & 0xfe) == 0xfc) return false;
 			}
 		}
-		if (matches(host, root.getHostBlacklist())) return false;
+		if (matches(host, root.getHostBlacklist(), true)) return false;
 		for (var address : addresses) {
-			if (matches(address.getHostAddress(), root.getHostBlacklist())) return false;
+			if (matches(address.getHostAddress(), root.getHostBlacklist(), true)) return false;
 		}
 		return true;
 	}
 
-	private static boolean matches(String host, List<String> patterns) {
+	private static boolean matches(String host, List<String> patterns, boolean ignoreScope) {
 		if (patterns == null) return false;
-		var name = normalize(host);
+		var name = normalize(host, ignoreScope);
 		for (var pattern : patterns) {
-			var rule = normalize(pattern);
+			var rule = normalize(pattern, ignoreScope);
 			if (name.equals(rule)) return true;
 			if (rule.startsWith("*.") && name.length() >= rule.length() && name.endsWith(rule.substring(1))) return true;
 		}
 		return false;
 	}
 
-	private static String normalize(String host) {
+	private static String normalize(String host, boolean ignoreScope) {
 		// Canonicalize IP literals so alternate forms (e.g. 93.184.215.014, 1572394766) match the same rule
 		try {
-			return InetAddress.ofLiteral(host).getHostAddress();
+			var address = InetAddress.ofLiteral(host);
+			// Drop any IPv6 scope ID so it can't be used to dodge a rule for the same address
+			if (ignoreScope && address instanceof Inet6Address) address = InetAddress.getByAddress(address.getAddress());
+			return address.getHostAddress();
+		} catch (UnknownHostException e) {
+			throw new IllegalStateException(e);
 		} catch (IllegalArgumentException e) {
 			if (host.contains(":")) logger.warn("Invalid IPv6 host rule: {}", host);
 		}

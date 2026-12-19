@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static jasper.security.HostCheck.Service.GENERAL;
+import static jasper.security.HostCheck.Service.SCIM;
 import static jasper.security.HostCheck.Service.JASPER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -68,6 +69,12 @@ class HttpClientFactoryTest {
 				}
 			});
 		}
+		server.createContext("/redirect/cross", exchange -> {
+			try (exchange) {
+				exchange.getResponseHeaders().set("Location", "http://localhost:" + server.getAddress().getPort() + "/target");
+				exchange.sendResponseHeaders(302, -1);
+			}
+		});
 		server.createContext("/target", exchange -> {
 			try (exchange) {
 				targetHits.incrementAndGet();
@@ -164,6 +171,18 @@ class HttpClientFactoryTest {
 		var local = "http://localhost:" + server.getAddress().getPort();
 		assertThat(execute(factory.getLocalClient(), new HttpGet(local + "/redirect/302"))).isEqualTo(302);
 		assertThat(targetHits).hasValue(0);
+	}
+
+	@Test
+	void scimClientFollowsOnlySameOriginReadRedirects() throws IOException {
+		when(hostCheck.validHost(eq(SCIM), any(URI.class))).thenReturn(true);
+		when(hostCheck.resolve(eq(SCIM), anyString())).thenAnswer(i -> InetAddress.getAllByName(i.getArgument(1)));
+		var scim = factory.getSerialClient(SCIM);
+		assertThat(execute(scim, new HttpGet(base + "/redirect/302"))).isEqualTo(200);
+		assertThat(execute(scim, post("/redirect/303"))).isEqualTo(303);
+		assertThatThrownBy(() -> execute(scim, new HttpGet(base + "/redirect/cross")))
+			.hasRootCauseMessage("Cross-origin SCIM redirect.");
+		assertThat(targetHits).hasValue(1);
 	}
 
 	@Test

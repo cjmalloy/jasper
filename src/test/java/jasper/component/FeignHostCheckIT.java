@@ -5,6 +5,7 @@ import jasper.IntegrationTest;
 import jasper.client.JasperClient;
 import jasper.client.OembedClient;
 import jasper.config.Props;
+import jasper.security.HostCheck;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -70,6 +71,13 @@ class FeignHostCheckIT {
 		assertThatThrownBy(() -> oembedClient.oembed(URI.create("http://127.0.0.1:" + port + "/oembed"), Map.of("url", "https://example.com")))
 			.hasRootCauseInstanceOf(UnknownHostException.class).hasRootCauseMessage("Invalid host: 127.0.0.1");
 		assertThat(hits).hasValue(0);
+	}
+
+	@Test
+	void dnsFailureIsNotReportedAsPolicyRejection() {
+		assertThatThrownBy(() -> oembedClient.oembed(URI.create("https://missing.invalid/oembed"), Map.of("url", "https://example.com")))
+			.hasRootCauseInstanceOf(UnknownHostException.class)
+			.rootCause().isNotInstanceOf(HostCheck.InvalidHostException.class);
 	}
 
 	@Test

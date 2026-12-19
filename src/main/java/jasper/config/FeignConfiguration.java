@@ -56,7 +56,9 @@ public class FeignConfiguration {
 				&& target == JasperClient.class) {
 				return new ApacheHttp5Client(factory.getLocalClient()).execute(request, options);
 			}
-			if (!hostCheck.validHost(service, uri)) throw new HostCheck.InvalidHostException(uri.getHost());
+			if (uri.getHost() == null) throw new HostCheck.InvalidHostException(request.url());
+			// Resolve directly so DNS failures aren't reported as policy rejections
+			hostCheck.resolve(service, uri.getHost());
 			return new ApacheHttp5Client(factory.getSerialClient(service)).execute(request, options);
 		};
 	}

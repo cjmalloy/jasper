@@ -162,4 +162,11 @@ class HostCheckTest {
 				.isInstanceOf(HostCheck.InvalidHostException.class);
 		}
 	}
+
+	@Test
+	void ipv6BlacklistIgnoresScopeId() {
+		when(configs.root()).thenReturn(ServerConfig.builder().hostBlacklist(List.of("2606:4700:4700::1111")).build());
+		assertThat(hostCheck.validHost(URI.create("https://[2606:4700:4700::1111%1]/"))).isFalse();
+		assertThat(hostCheck.validHost(URI.create("https://[2606:4700:4700::1111]/"))).isFalse();
+	}
 }

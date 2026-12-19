@@ -56,6 +56,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.UnknownHostException;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -204,6 +205,18 @@ public class HttpClientFactory {
 		.setResponseTimeout(Timeout.ofMinutes(5))
 		.build();
 
+	static boolean sameOrigin(URI a, URI b) {
+		if (a.getScheme() == null || a.getHost() == null || b.getHost() == null) return false;
+		return a.getScheme().equalsIgnoreCase(b.getScheme())
+			&& a.getHost().equalsIgnoreCase(b.getHost())
+			&& port(a) == port(b);
+	}
+
+	private static int port(URI uri) {
+		if (uri.getPort() != -1) return uri.getPort();
+		return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : "http".equalsIgnoreCase(uri.getScheme()) ? 80 : -1;
+	}
+
 	private CloseableHttpClient getOrCreateClientForTenant(String tenantId, Pool pool) {
 		var key = new PoolKey(tenantId, pool);
 		return clients.computeIfAbsent(key, id -> {
@@ -246,8 +259,10 @@ public class HttpClientFactory {
 					// Match HC4: only 303 redirects other methods, so POSTs aren't silently turned into GETs.
 					@Override
 					public boolean isRedirected(HttpRequest request, HttpResponse response, HttpContext context) throws ProtocolException {
-						if (pool == Pool.LOCAL || pool == Pool.SCIM || pool == Pool.OPERATOR_IDENTITY) return false;
+						if (pool == Pool.LOCAL || pool == Pool.OPERATOR_IDENTITY) return false;
 						if (!super.isRedirected(request, response, context)) return false;
+						// SCIM requests carry credentials, so only follow reads (same-origin is enforced in getLocationURI).
+						if (pool == Pool.SCIM) return Method.GET.isSame(request.getMethod()) || Method.HEAD.isSame(request.getMethod());
 						if (response.getCode() == HttpStatus.SC_SEE_OTHER) return true;
 						return Method.GET.isSame(request.getMethod()) || Method.HEAD.isSame(request.getMethod());
 					}
@@ -256,6 +271,13 @@ public class HttpClientFactory {
 					public URI getLocationURI(HttpRequest request, HttpResponse response, HttpContext context) throws HttpException {
 						var location = super.getLocationURI(request, response, context);
 						if (!hostCheck.validHost(pool.service, location)) throw new ProtocolException("Invalid redirect host.");
+						if (pool == Pool.SCIM) {
+							try {
+								if (!sameOrigin(request.getUri(), location)) throw new ProtocolException("Cross-origin SCIM redirect.");
+							} catch (URISyntaxException e) {
+								throw new ProtocolException("Invalid SCIM request URI.", e);
+							}
+						}
 						return location;
 					}
 				});
