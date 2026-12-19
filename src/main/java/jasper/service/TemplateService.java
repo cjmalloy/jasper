@@ -119,6 +119,7 @@ public class TemplateService {
 		try {
 			var patched = patch.apply(objectMapper.convertValue(template, JsonNode.class));
 			var updated = objectMapper.treeToValue(patched, Template.class);
+			if (!qualifiedTag.equals(updated.getQualifiedTag())) throw new InvalidPatchException("Template " + qualifiedTag);
 			// PATCH bodies skip the controller @Valid, so validate the patched result
 			var violations = beanValidator.validate(updated);
 			if (!violations.isEmpty()) throw new ConstraintViolationException(violations);

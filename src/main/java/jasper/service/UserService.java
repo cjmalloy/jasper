@@ -159,6 +159,7 @@ public class UserService {
 		try {
 			var patched = patch.apply(objectMapper.convertValue(user, JsonNode.class));
 			var updated = objectMapper.treeToValue(patched, User.class);
+			if (!qualifiedTag.equals(updated.getQualifiedTag())) throw new InvalidPatchException("User " + qualifiedTag);
 			// @PreAuthorize annotations are not triggered for calls within the same class
 			if (!auth.canWriteUser(updated)) throw new AccessDeniedException("Can't add new tags");
 			if (created) {
