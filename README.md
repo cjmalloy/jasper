@@ -733,12 +733,13 @@ settings. Each tenant can have their own security configuration. It is automatic
 values if it does not exist. Security settings are inherited from parent origins if not set.
 
 Additional identity providers can be installed to `_config/security/*` templates in the same origin, such as
-`_config/security/saml` and `_config/security/okta`. Each is layered on top of the `_config/security` settings,
-so it only needs the fields that differ (`mode`, credentials, `clientId`, claims, ...). Identity providers without a
-`mode` are skipped. Tokens are checked against `_config/security` first (if it has a `mode`), then each
-`_config/security/*` identity provider in tag order, and the first one that validates the token is used for its
-claims. Sub-origins use the identity providers of the nearest origin with any security templates.
-`JASPER_OVERRIDE_SECURITY_*` overrides apply to `_config/security`, fields set in a `_config/security/*` template win.
+`_config/security/saml` and `_config/security/okta`. Each one is a separate, complete security config supported
+in parallel with `_config/security`: nothing is merged or inherited between them, so each needs its own `mode`,
+credentials, `clientId`, claims, etc. Identity providers without a `mode` are skipped. A token only has to pass
+one of them: it is checked against `_config/security` first (if it has a `mode`), then each `_config/security/*`
+identity provider in tag order, and the first one that validates the token is used for its claims.
+Sub-origins use the identity providers of the nearest origin with any security templates.
+`JASPER_OVERRIDE_SECURITY_*` overrides only apply to `_config/security`.
 
 | Field                    | Description                                                                                      | Default Value                             |
 |--------------------------|--------------------------------------------------------------------------------------------------|-------------------------------------------|

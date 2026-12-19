@@ -440,11 +440,11 @@ public class ConfigCache {
 
 	/**
 	 * Additional identity providers from the _config/security/* templates of the nearest origin with security settings.
-	 * Each one is layered on top of the origin security settings. Identity providers without a mode are skipped.
+	 * Each one is a complete, independent config: nothing is inherited from _config/security.
+	 * Identity providers without a mode are skipped.
 	 */
 	@Cacheable(value = "template-idp-cache", key = "'_config/security/' + #origin")
 	public List<SecurityConfig> identityProviders(String origin) {
-		var base = objectMapper.valueToTree(self.security(origin));
 		var o = origin;
 		do {
 			var idps = templateRepository.findAllByTagPrefixAndOrigin("_config/security/", o).stream()
@@ -453,17 +453,8 @@ public class ConfigCache {
 			if (!idps.isEmpty()) {
 				var result = new ArrayList<SecurityConfig>();
 				for (var t : idps) {
-					var merged = ((ObjectNode) base).deepCopy();
-					if (t.getConfig() != null) {
-						if (t.getConfig().has("secret") || t.getConfig().has("base64Secret")) {
-							// Overriding either secret replaces both, as with env overrides
-							merged.remove("secret");
-							merged.remove("base64Secret");
-						}
-						merged.setAll(t.getConfig());
-					}
 					try {
-						var idp = objectMapper.convertValue(merged, SecurityConfig.class).withIdp(t.getTag());
+						var idp = (t.getConfig() == null ? new SecurityConfig() : objectMapper.convertValue(t.getConfig(), SecurityConfig.class)).withIdp(t.getTag());
 						if (isNotBlank(idp.getMode())) result.add(idp);
 					} catch (IllegalArgumentException e) {
 						logger.error("{} Invalid identity provider {}", origin, t.getTag(), e);

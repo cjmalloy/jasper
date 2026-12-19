@@ -1,6 +1,7 @@
 package jasper.component;
 
 import jasper.IntegrationTest;
+import jasper.config.Config.SecurityConfig;
 import jasper.domain.External;
 import jasper.domain.User;
 import jasper.domain.Template;
@@ -49,33 +50,24 @@ public class ConfigCacheIT {
 	}
 
 	@Test
-	void testIdentityProviders_LayeredOnSecurity() throws Exception {
-		template("_config/security", "@a", "{\"mode\":\"jwt\",\"clientId\":\"base\",\"authoritiesClaim\":\"roles\"}");
+	void testIdentityProviders_IndependentOfSecurity() throws Exception {
+		template("_config/security", "@a", "{\"mode\":\"jwt\",\"clientId\":\"base\",\"secret\":\"base\",\"authoritiesClaim\":\"roles\"}");
 		template("_config/security/saml", "@a", "{\"mode\":\"saml\",\"samlCertificate\":\"cert\",\"usernameClaim\":\"uid\"}");
 		template("_config/security/okta", "@a", "{\"mode\":\"jwks\",\"clientId\":\"okta\"}");
-		template("_config/security/disabled", "@a", "{\"mode\":\"\"}");
+		template("_config/security/disabled", "@a", "{\"clientId\":\"disabled\"}");
 
 		var idps = configCache.identityProviders("@a");
 
 		assertThat(idps).extracting("idp").containsExactly("_config/security/okta", "_config/security/saml");
 		assertThat(idps.get(0).getMode()).isEqualTo("jwks");
 		assertThat(idps.get(0).getClientId()).isEqualTo("okta");
-		assertThat(idps.get(0).getAuthoritiesClaim()).isEqualTo("roles");
+		assertThat(idps.get(0).getSecret()).isEmpty();
+		assertThat(idps.get(0).getAuthoritiesClaim()).isEqualTo(new SecurityConfig().getAuthoritiesClaim());
 		assertThat(idps.get(1).getMode()).isEqualTo("saml");
-		assertThat(idps.get(1).getClientId()).isEqualTo("base");
+		assertThat(idps.get(1).getClientId()).isEmpty();
 		assertThat(idps.get(1).getUsernameClaim()).isEqualTo("uid");
 		assertThat(configCache.security("@a").getIdp()).isEqualTo("_config/security");
-	}
-
-	@Test
-	void testIdentityProviders_SecretReplacesInheritedSecret() throws Exception {
-		template("_config/security", "@a", "{\"mode\":\"jwt\",\"secret\":\"base\"}");
-		template("_config/security/other", "@a", "{\"base64Secret\":\"b3RoZXI=\"}");
-
-		var idp = configCache.identityProviders("@a").getFirst();
-
-		assertThat(idp.getSecret()).isEmpty();
-		assertThat(new String(idp.getSecretBytes())).isEqualTo("other");
+		assertThat(configCache.security("@a").getClientId()).isEqualTo("base");
 	}
 
 	@Test
