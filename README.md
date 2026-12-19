@@ -852,7 +852,7 @@ The Response or Assertion must be signed by one of the `samlCertificate` certifi
 assertions are not supported. SAML reuses the same fields as JWT: `clientId` is the required Audience
 (SP entity ID, when blank the assertion must have no Audience), and SAML attributes are read as claims by
 `usernameClaim`, `verifiedEmailClaim`, `authoritiesClaim` and the `*AccessClaim` fields. The subject NameID
-is the `sub` claim, so the default `usernameClaim` uses it. Multiple attribute values are joined with commas
+is the `sub` claim, so the default `usernameClaim` uses it. Multiple attribute values, including repeated attributes, are joined with commas
 and the AuthnInstant is the login time (assertions without an AuthnStatement have none). Subject confirmations
 must include a `bearer` confirmation with its own unexpired `NotOnOrAfter`. `OneTimeUse` and unknown conditions are rejected, since
 the assertion is reused as a Bearer token until it expires. Activate both the `jwt` and `saml` profiles to use `jwt`, `jwks` and `saml`

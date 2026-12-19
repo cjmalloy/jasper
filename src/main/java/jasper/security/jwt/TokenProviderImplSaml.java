@@ -6,7 +6,6 @@ import jasper.config.Props;
 import jasper.management.SecurityMetersService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.security.core.Authentication;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.xml.sax.ErrorHandler;
@@ -34,6 +33,8 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -92,32 +93,25 @@ public class TokenProviderImplSaml extends IdpTokenProvider {
 	}
 
 	@Override
-	boolean validateToken(String token, String origin, SecurityConfig idp) {
+	Check check(String token, String origin, SecurityConfig idp) {
 		if (getKeys(origin, idp.getIdp()).isEmpty()) {
 			logger.error("{} No SAML certificate for origin {} in security settings ({})", origin, formatOrigin(origin), idp.getIdp());
-			return false;
+			return new Check(null, null);
 		}
 		try {
-			verify(token, origin, idp);
-			return true;
+			return Check.valid(verify(token, origin, idp));
 		} catch (SamlException e) {
-			switch (e.kind) {
-				case MALFORMED -> securityMetersService.trackTokenMalformed();
-				case UNSUPPORTED -> securityMetersService.trackTokenUnsupported();
-				case SIGNATURE -> securityMetersService.trackTokenInvalidSignature();
-				case EXPIRED -> securityMetersService.trackTokenExpired();
-				case AUDIENCE -> securityMetersService.trackTokenInvalidAudience();
-				case UNVERIFIED_EMAIL -> securityMetersService.trackUnverifiedEmail();
-				case INVALID -> {}
-			}
 			logger.trace(INVALID_SAML_TOKEN, e);
+			return switch (e.kind) {
+				case MALFORMED -> Check.invalid(false, securityMetersService::trackTokenMalformed);
+				case UNSUPPORTED -> Check.invalid(false, securityMetersService::trackTokenUnsupported);
+				case SIGNATURE -> Check.invalid(true, securityMetersService::trackTokenInvalidSignature);
+				case EXPIRED -> Check.invalid(true, securityMetersService::trackTokenExpired);
+				case AUDIENCE -> Check.invalid(true, securityMetersService::trackTokenInvalidAudience);
+				case UNVERIFIED_EMAIL -> Check.invalid(true, securityMetersService::trackUnverifiedEmail);
+				case INVALID -> Check.invalid(true, () -> {});
+			};
 		}
-		return false;
-	}
-
-	@Override
-	Authentication getAuthentication(String token, String origin, SecurityConfig idp) {
-		return authenticate(verify(token, origin, idp), origin, idp);
 	}
 
 	List<PublicKey> getKeys(String origin, String idp) {
@@ -215,17 +209,20 @@ public class TokenProviderImplSaml extends IdpTokenProvider {
 		if (!authn.isEmpty() && isNotBlank(authn.getFirst().getAttribute("AuthnInstant"))) {
 			claims.put("iat", instant(authn.getFirst().getAttribute("AuthnInstant")));
 		}
+		// Repeated attributes are aggregated, Name and FriendlyName are aliases of the same values
+		var attributes = new LinkedHashMap<String, List<String>>();
 		for (var statement : children(assertion, SAML_NS, "AttributeStatement")) {
 			for (var attribute : children(statement, SAML_NS, "Attribute")) {
-				var value = String.join(",", children(attribute, SAML_NS, "AttributeValue").stream()
+				var values = children(attribute, SAML_NS, "AttributeValue").stream()
 					.map(v -> v.getTextContent().trim())
 					.filter(v -> !v.isEmpty())
-					.toList());
-				for (var name : List.of(attribute.getAttribute("Name"), attribute.getAttribute("FriendlyName"))) {
-					if (isNotBlank(name) && !RESERVED_CLAIMS.contains(name)) claims.putIfAbsent(name, value);
+					.toList();
+				for (var name : new LinkedHashSet<>(List.of(attribute.getAttribute("Name"), attribute.getAttribute("FriendlyName")))) {
+					if (isNotBlank(name) && !RESERVED_CLAIMS.contains(name)) attributes.computeIfAbsent(name, k -> new ArrayList<>()).addAll(values);
 				}
 			}
 		}
+		attributes.forEach((name, values) -> claims.put(name, String.join(",", values)));
 		if (isNotBlank(security.getVerifiedEmailClaim()) && !"true".equalsIgnoreCase(String.valueOf(claims.get(security.getVerifiedEmailClaim())))) {
 			throw new SamlException(Kind.UNVERIFIED_EMAIL, "Email is not verified");
 		}

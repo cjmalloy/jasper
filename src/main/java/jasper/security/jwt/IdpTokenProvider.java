@@ -20,7 +20,31 @@ import static org.springframework.util.StringUtils.hasText;
  * settings and the _config/security/* identity providers.
  */
 public abstract class IdpTokenProvider extends AbstractTokenProvider {
-	private final Logger logger = LoggerFactory.getLogger(IdpTokenProvider.class);
+	private static final Logger logger = LoggerFactory.getLogger(IdpTokenProvider.class);
+
+	/**
+	 * A rejected token. Tracking is deferred so a token validated by another identity provider is not counted.
+	 * @param specific the token was understood by this identity provider, so the failure is more informative
+	 */
+	record Failure(boolean specific, Runnable track) {}
+
+	/**
+	 * The verified claims, or the failure. Both are null if this identity provider is not configured.
+	 */
+	record Check(Claims claims, Failure failure) {
+		static Check valid(Claims claims) {
+			return new Check(claims, null);
+		}
+		static Check invalid(boolean specific, Runnable track) {
+			return new Check(null, new Failure(specific, track));
+		}
+	}
+
+	record Match(IdpTokenProvider provider, SecurityConfig idp, Claims claims) {
+		JwtAuthentication authenticate(String origin) {
+			return provider.authenticate(claims, origin, idp);
+		}
+	}
 
 	IdpTokenProvider(Props props, ConfigCache configs) {
 		super(props, configs);
@@ -32,14 +56,9 @@ public abstract class IdpTokenProvider extends AbstractTokenProvider {
 	abstract boolean supports(SecurityConfig idp);
 
 	/**
-	 * Validate the token with this identity provider.
+	 * Verify the token with this identity provider.
 	 */
-	abstract boolean validateToken(String token, String origin, SecurityConfig idp);
-
-	/**
-	 * Authenticate a token validated by this identity provider.
-	 */
-	abstract Authentication getAuthentication(String token, String origin, SecurityConfig idp);
+	abstract Check check(String token, String origin, SecurityConfig idp);
 
 	/**
 	 * All identity providers of the origin: the _config/security settings if they have a mode,
@@ -72,29 +91,43 @@ public abstract class IdpTokenProvider extends AbstractTokenProvider {
 	}
 
 	/**
-	 * The first supported identity provider that validates the token, or null.
+	 * Verify the token with the first identity provider that validates it.
+	 * Only when all reject it is a single failure tracked, preferring the most specific one.
+	 * @return the match, or null
 	 */
-	SecurityConfig identityProvider(String token, String origin) {
+	static Match find(List<? extends IdpTokenProvider> providers, String token, String origin) {
+		if (!hasText(token)) return null;
 		var supported = false;
-		for (var idp : identityProviders(origin)) {
-			if (!supports(idp)) continue;
-			supported = true;
-			if (validateToken(token, origin, idp)) return idp;
+		Failure failure = null;
+		for (var idp : providers.getFirst().identityProviders(origin)) {
+			for (var provider : providers) {
+				if (!provider.supports(idp)) continue;
+				supported = true;
+				var check = provider.check(token, origin, idp);
+				if (check.claims() != null) return new Match(provider, idp, check.claims());
+				if (check.failure() != null && (failure == null || !failure.specific() && check.failure().specific())) failure = check.failure();
+			}
 		}
 		if (!supported) logger.error("{} No client for origin {} in security settings", origin, formatOrigin(origin));
+		if (failure != null) failure.track().run();
 		return null;
 	}
 
 	@Override
 	public boolean validateToken(String token, String origin) {
-		if (!hasText(token)) return false;
-		return identityProvider(token, origin) != null;
+		return find(List.of(this), token, origin) != null;
 	}
 
 	@Override
 	public Authentication getAuthentication(String token, String origin) {
-		var idp = identityProvider(token, origin);
-		if (idp == null) throw invalidToken("No identity provider for origin " + formatOrigin(origin) + " validated the token");
-		return getAuthentication(token, origin, idp);
+		var match = find(List.of(this), token, origin);
+		if (match == null) throw invalidToken("No identity provider for origin " + formatOrigin(origin) + " validated the token");
+		return match.authenticate(origin);
+	}
+
+	@Override
+	public Authentication authenticateToken(String token, String origin) {
+		var match = find(List.of(this), token, origin);
+		return match == null ? null : match.authenticate(origin);
 	}
 }

@@ -5,6 +5,7 @@ import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jasper.component.ConfigCache;
 import jasper.config.Config.SecurityConfig;
@@ -37,9 +38,14 @@ import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.cert.X509Certificate;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import static java.util.Collections.nCopies;
 import static jasper.security.jwt.TokenProviderImplSaml.BEARER;
@@ -51,6 +57,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -63,6 +70,8 @@ class TokenProviderImplSamlTest {
 
 	SecurityConfig security;
 	TokenProviderImplSaml tokenProvider;
+	SimpleMeterRegistry meterRegistry;
+	List<Consumer<String>> securityListeners;
 
 	@BeforeAll
 	static void keys(@TempDir Path dir) throws Exception {
@@ -101,7 +110,18 @@ class TokenProviderImplSamlTest {
 		var configs = mock(ConfigCache.class);
 		when(configs.security(anyString())).thenReturn(security);
 		when(configs.getUser(any())).thenReturn(null);
-		tokenProvider = new TokenProviderImplSaml(new Props(), configs, new SecurityMetersService(new SimpleMeterRegistry()));
+		securityListeners = new ArrayList<>();
+		doAnswer(i -> securityListeners.add(i.getArgument(0))).when(configs).securityUpdate(any());
+		meterRegistry = new SimpleMeterRegistry();
+		tokenProvider = new TokenProviderImplSaml(new Props(), configs, new SecurityMetersService(meterRegistry));
+	}
+
+	void securityUpdated(String origin) {
+		securityListeners.forEach(l -> l.accept(origin));
+	}
+
+	double invalidTokens() {
+		return meterRegistry.find("security.authentication.invalid-tokens").counters().stream().mapToDouble(Counter::count).sum();
 	}
 
 	Document assertion(String id, String nameId, String audience, Instant notOnOrAfter) throws Exception {
@@ -488,5 +508,107 @@ class TokenProviderImplSamlTest {
 		assertThat(tokenProviders.validateToken(jwt.serialize(), "@jwt")).isFalse();
 		assertThat(tokenProviders.validateToken(saml, "@jwt")).isTrue();
 		assertThat(tokenProviders.getAuthentication(saml, "@jwt").getPrincipal()).isEqualTo("+user/alice@jwt");
+	}
+
+	@Test
+	void testRepeatedAttributes() throws Exception {
+		var doc = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		var statement = (Element) doc.getElementsByTagNameNS(SAML_NS, "AttributeStatement").item(0);
+		var first = (Element) statement.getFirstChild();
+		first.setAttribute("FriendlyName", "auth");
+		first.removeChild(first.getLastChild());
+		var repeated = append(doc, statement, "Attribute", null);
+		repeated.setAttribute("Name", "auth");
+		append(doc, repeated, "AttributeValue", "ROLE_EDITOR");
+		var other = append(doc, append(doc, doc.getDocumentElement(), "AttributeStatement", null), "Attribute", null);
+		other.setAttribute("Name", "auth");
+		append(doc, other, "AttributeValue", "ROLE_MOD");
+		sign(doc.getDocumentElement(), idpKey);
+
+		var auth = (JwtAuthentication) tokenProvider.getAuthentication(encode(doc), "");
+
+		assertThat(auth.getClaims().getString("auth")).isEqualTo("ROLE_USER,ROLE_EDITOR,ROLE_MOD");
+		assertThat(auth.getAuthorities()).extracting("authority").contains("ROLE_USER", "ROLE_EDITOR", "ROLE_MOD");
+	}
+
+	@Test
+	void testSecurityUpdateRotatesCertificate() throws Exception {
+		var token = signedAssertion("alice");
+		var other = assertion("a1", "bob", null, Instant.now().plusSeconds(300));
+		sign(other.getDocumentElement(), otherKey);
+		assertThat(tokenProvider.validateToken(token, "")).isTrue();
+
+		security.setSamlCertificate(otherCert);
+		assertThat(tokenProvider.validateToken(token, "")).isTrue();
+		securityUpdated("");
+
+		assertThat(tokenProvider.validateToken(token, "")).isFalse();
+		assertThat(tokenProvider.validateToken(encode(other), "")).isTrue();
+	}
+
+	@Test
+	void testSecurityUpdateRemovesCertificate() throws Exception {
+		var token = signedAssertion("alice");
+		assertThat(tokenProvider.validateToken(token, "")).isTrue();
+
+		security.setSamlCertificate("");
+		securityUpdated("");
+
+		assertThat(tokenProvider.validateToken(token, "")).isFalse();
+		assertThat(tokenProvider.keys.get("_config/security")).isEmpty();
+	}
+
+	@Test
+	void testSecurityUpdateEvictsSubOrigins() throws Exception {
+		var token = signedAssertion("alice");
+		assertThat(tokenProvider.validateToken(token, "@a.b")).isTrue();
+		assertThat(tokenProvider.validateToken(token, "@ab")).isTrue();
+
+		security.setSamlCertificate(otherCert);
+		securityUpdated("@a");
+
+		assertThat(tokenProvider.keys).containsOnlyKeys("_config/security@ab");
+		assertThat(tokenProvider.validateToken(token, "@a.b")).isFalse();
+	}
+
+	@Test
+	void testSecurityUpdateWhileBuildingKeysDropsThem() throws Exception {
+		var building = new CountDownLatch(1);
+		var rotated = new CountDownLatch(1);
+		when(tokenProvider.configs.security("@race")).thenAnswer(i -> {
+			building.countDown();
+			rotated.await(5, TimeUnit.SECONDS);
+			return security;
+		});
+
+		var request = new FutureTask<>(() -> tokenProvider.getKeys("@race", "_config/security"));
+		new Thread(request).start();
+		assertThat(building.await(5, TimeUnit.SECONDS)).isTrue();
+		securityUpdated("@race");
+		rotated.countDown();
+		assertThat(request.get(5, TimeUnit.SECONDS)).isNotEmpty();
+
+		assertThat(tokenProvider.keys).doesNotContainKey("_config/security@race");
+	}
+
+	@Test
+	void testFallbackIdentityProviderNotCountedInvalid() throws Exception {
+		security.setMode("");
+		when(tokenProvider.configs.identityProviders(anyString())).thenReturn(List.of(
+			idp("_config/security/a", otherCert),
+			idp("_config/security/b", idpCert)));
+
+		assertThat(tokenProvider.authenticateToken(signedAssertion("alice"), "").getPrincipal()).isEqualTo("+user/alice");
+		assertThat(invalidTokens()).isZero();
+
+		var unknown = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		sign(unknown.getDocumentElement(), otherKey);
+		when(tokenProvider.configs.identityProviders(anyString())).thenReturn(List.of(
+			idp("_config/security/a", idpCert),
+			idp("_config/security/b", idpCert)));
+		securityUpdated("");
+		assertThat(tokenProvider.authenticateToken(encode(unknown), "")).isNull();
+		assertThat(meterRegistry.get("security.authentication.invalid-tokens").tag("cause", "invalid-signature").counter().count()).isEqualTo(1);
+		assertThat(invalidTokens()).isEqualTo(1);
 	}
 }

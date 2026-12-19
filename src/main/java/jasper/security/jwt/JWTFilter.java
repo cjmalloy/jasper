@@ -48,11 +48,10 @@ public class JWTFilter extends GenericFilterBean {
 				var origin = resolveOrigin(props, httpServletRequest.getHeader(LOCAL_ORIGIN_HEADER));
 				var jwt = resolveToken(httpServletRequest);
 				if (configs.root().web(origin)) {
-					if (tokenProvider.validateToken(jwt, origin)) {
-						SecurityContextHolder.getContext().setAuthentication(tokenProvider.getAuthentication(jwt, origin));
-					} else {
-						SecurityContextHolder.getContext().setAuthentication(defaultTokenProvider.getAuthentication(null, origin));
-					}
+					var authentication = tokenProvider.authenticateToken(jwt, origin);
+					SecurityContextHolder.getContext().setAuthentication(authentication != null
+						? authentication
+						: defaultTokenProvider.getAuthentication(null, origin));
 				} else {
 					logger.error("{} No web access for origin ({}): {} ", props.getOrigin(), origin, route);
 				}

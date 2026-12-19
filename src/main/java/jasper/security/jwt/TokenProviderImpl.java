@@ -10,7 +10,6 @@ import jasper.config.Props;
 import jasper.management.SecurityMetersService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.BadJwtException;
@@ -68,13 +67,6 @@ public class TokenProviderImpl extends IdpTokenProvider {
 		return new BadJwtException(message);
 	}
 
-	@Override
-	Authentication getAuthentication(String token, String origin, SecurityConfig idp) {
-		var decoder = getDecoder(origin, idp.getIdp());
-		if (decoder == null) throw new BadJwtException("No client for origin " + formatOrigin(origin) + " in security settings");
-		return authenticate(new Claims(decoder.decode(token).getClaims()), origin, idp);
-	}
-
 	JwtDecoder getDecoder(String origin) {
 		return getDecoder(origin, "_config/security");
 	}
@@ -117,52 +109,52 @@ public class TokenProviderImpl extends IdpTokenProvider {
 	}
 
 	@Override
-	boolean validateToken(String authToken, String origin, SecurityConfig security) {
+	Check check(String authToken, String origin, SecurityConfig security) {
 		try {
 			var decoder = getDecoder(origin, security.getIdp());
 			if (decoder == null) {
 				logger.error("{} No client for origin {} in security settings ({})", origin, formatOrigin(origin), security.getIdp());
-				return false;
+				return new Check(null, null);
 			}
 			var jwt = decoder.decode(authToken);
 			var audience = jwt.getAudience();
 			if (isBlank(security.getClientId()) &&
 				audience != null &&
 				(!audience.contains("") || !audience.isEmpty())) {
-				securityMetersService.trackTokenInvalidAudience();
 				logger.trace(INVALID_JWT_TOKEN + " Invalid Audience");
+				return Check.invalid(true, securityMetersService::trackTokenInvalidAudience);
 			} else if (isNotBlank(security.getClientId()) &&
 				(audience == null || !audience.contains(security.getClientId()) || audience.size() != 1)) {
 				// TODO: add method to whitelist extra audiences
-				securityMetersService.trackTokenInvalidAudience();
 				logger.trace(INVALID_JWT_TOKEN + " Invalid Audience");
+				return Check.invalid(true, securityMetersService::trackTokenInvalidAudience);
 			} else if (isNotBlank(security.getVerifiedEmailClaim()) && jwt.getClaims().getOrDefault(security.getVerifiedEmailClaim(), Boolean.FALSE).equals(false)) {
-				securityMetersService.trackUnverifiedEmail();
 				logger.trace(INVALID_JWT_TOKEN + " Email is not verified");
-			} else {
-				return true;
+				return Check.invalid(true, securityMetersService::trackUnverifiedEmail);
 			}
+			return Check.valid(new Claims(jwt.getClaims()));
 		} catch (JwtValidationException e) {
-			if (e.getErrors().stream().anyMatch(err -> err.getDescription() != null && err.getDescription().contains("expired"))) {
-				securityMetersService.trackTokenExpired();
-			}
 			logger.trace(INVALID_JWT_TOKEN, e);
+			if (e.getErrors().stream().anyMatch(err -> err.getDescription() != null && err.getDescription().contains("expired"))) {
+				return Check.invalid(true, securityMetersService::trackTokenExpired);
+			}
+			return Check.invalid(true, () -> {});
 		} catch (BadJwtException e) {
+			logger.trace(INVALID_JWT_TOKEN, e);
 			var message = getMessageChain(e);
 			if (message.contains("Invalid signature")) {
-				securityMetersService.trackTokenInvalidSignature();
+				return Check.invalid(true, securityMetersService::trackTokenInvalidSignature);
 			} else if (message.contains("Another algorithm expected") || message.contains("Unsupported") || message.contains("not a valid JSON")) {
-				securityMetersService.trackTokenUnsupported();
-			} else {
-				securityMetersService.trackTokenMalformed();
+				return Check.invalid(false, securityMetersService::trackTokenUnsupported);
 			}
-			logger.trace(INVALID_JWT_TOKEN, e);
+			return Check.invalid(false, securityMetersService::trackTokenMalformed);
 		} catch (JwtException e) {
 			logger.trace(INVALID_JWT_TOKEN, e);
+			return Check.invalid(false, () -> {});
 		} catch (IllegalArgumentException e) {
 			logger.error("{} Token validation error {}", origin, getMessage(e));
+			return new Check(null, null);
 		}
-        return false;
 	}
 
 	private static String getMessageChain(Throwable e) {
