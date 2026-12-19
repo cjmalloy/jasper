@@ -15,6 +15,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.web.context.request.ServletWebRequest;
 
 import java.net.InetSocketAddress;
@@ -35,6 +36,7 @@ import static jasper.security.Auth.USER_TAG_HEADER;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @IntegrationTest
+@TestPropertySource(properties = "jasper.override.server.jasper-whitelist=localhost")
 class JasperClientIT {
 	static final String QUERY = "+plugin/test:!_secret|public user";
 	static final Instant AFTER = Instant.parse("2024-01-02T03:04:05.123456789Z");
@@ -118,8 +120,8 @@ class JasperClientIT {
 	void assertHeaders(Recorded r, String contentType, Map<String, String> extra) {
 		var expected = new TreeMap<String, String>();
 		expected.put("accept", "*/*");
-		expected.put("accept-encoding", "gzip,deflate");
-		expected.put("connection", "Keep-Alive");
+		expected.put("accept-encoding", "gzip, deflate");
+		expected.put("connection", "keep-alive");
 		expected.put("content-length", "" + r.body().length);
 		expected.put("host", "localhost:" + server.getAddress().getPort());
 		if (contentType != null) expected.put("content-type", contentType);
@@ -127,7 +129,7 @@ class JasperClientIT {
 		assertThat(r.headers().keySet()).containsExactlyInAnyOrderElementsOf(
 			concat(expected.keySet(), List.of("user-agent")));
 		expected.forEach((k, v) -> assertThat(r.headers().get(k)).as(k).containsExactly(v));
-		assertThat(r.headers().get("user-agent")).singleElement().asString().startsWith("Apache-HttpClient/4.5.");
+		assertThat(r.headers().get("user-agent")).singleElement().asString().startsWith("Apache-HttpClient/5.");
 	}
 
 	static List<String> concat(Collection<String> a, List<String> b) {
@@ -222,9 +224,9 @@ class JasperClientIT {
 			"size", 7,
 			"origin", "@remote",
 			"modifiedAfter", AFTER));
-		// HashMap iteration order; space encoded as '+', '+' as %2B
+		// HashMap iteration order; space encoded as %20, '+' as %2B
 		assertGet(only(), "/pub/api/v1/repl/ref",
-			"modifiedAfter=2024-01-02T03%3A04%3A05.123456789Z&size=7&query=%2Bplugin%2Ftest%3A%21_secret%7Cpublic+user&origin=%40remote");
+			"modifiedAfter=2024-01-02T03%3A04%3A05.123456789Z&size=7&query=%2Bplugin%2Ftest%3A%21_secret%7Cpublic%20user&origin=%40remote");
 
 		assertThat(refs).hasSize(2);
 		var first = refs.get(0);
@@ -436,7 +438,7 @@ class JasperClientIT {
 	void testCache() throws Exception {
 		var url = "cache:a b?c=d&e+f";
 		var response = client.fetch(baseUri, url, "@remote");
-		assertGet(only(), "/pub/api/v1/repl/cache", "url=cache%3Aa+b%3Fc%3Dd%26e%2Bf&origin=%40remote");
+		assertGet(only(), "/pub/api/v1/repl/cache", "url=cache%3Aa%20b%3Fc%3Dd%26e%2Bf&origin=%40remote");
 		assertThat(response.getStatusCode().value()).isEqualTo(200);
 		assertThat(response.getHeaders().getContentType().toString()).isEqualTo("text/plain");
 		try (var is = response.getBody().getInputStream()) {
@@ -447,7 +449,7 @@ class JasperClientIT {
 		var r = only();
 		assertThat(r.method()).isEqualTo("PUT");
 		assertThat(r.path()).isEqualTo("/pub/api/v1/repl/cache");
-		assertThat(r.rawQuery()).isEqualTo("url=cache%3Aa+b%3Fc%3Dd%26e%2Bf&origin=%40remote");
+		assertThat(r.rawQuery()).isEqualTo("url=cache%3Aa%20b%3Fc%3Dd%26e%2Bf&origin=%40remote");
 		assertHeaders(r, "application/octet-stream", Map.of("local-origin", "@remote"));
 		assertThat(r.body()).containsExactly(1, 2, 3);
 	}

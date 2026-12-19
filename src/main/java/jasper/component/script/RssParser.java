@@ -26,8 +26,9 @@ import jasper.plugin.Thumbnail;
 import jasper.plugin.Video;
 import jasper.repository.RefRepository;
 import jasper.security.HostCheck;
-import org.apache.http.HttpHeaders;
-import org.apache.http.client.methods.HttpGet;
+import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.core5.http.HttpHeaders;
 import org.jdom2.input.JDOMParseException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,6 +50,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import static jasper.component.HttpClientFactory.DEFAULT_REQUEST_CONFIG;
+import static jasper.config.FeignConfiguration.withLocalJasperPort;
 import static jasper.plugin.Cron.getCron;
 import static jasper.plugin.Feed.getFeed;
 import static jasper.security.Auth.LOCAL_ORIGIN_HEADER;
@@ -124,13 +127,16 @@ public class RssParser {
 	private void scrape(Ref feed, String scriptTag) throws IOException, FeedException {
 		var config = getFeed(feed, scriptTag);
 
-		try (var progress = tagger.progress(feed.getUrl(), feed.getOrigin());
-			var client = httpClientFactory.getClient()) {
-			var request = new HttpGet(feed.getUrl());
-			if (!hostCheck.validHost(request.getURI())) {
-				logger.info("{} Invalid host {}", feed.getOrigin(), request.getURI().getHost());
+		try (var progress = tagger.progress(feed.getUrl(), feed.getOrigin())) {
+			var uri = URI.create(feed.getUrl());
+			if (!hostCheck.validHost(uri)) {
+				logger.info("{} Invalid host {}", feed.getOrigin(), uri.getHost());
 				return;
 			}
+			var request = new HttpGet(uri);
+			request.setConfig(RequestConfig.copy(DEFAULT_REQUEST_CONFIG)
+				.setRedirectsEnabled(config.isFollowRedirects())
+				.build());
 
 			var cachedEtag = config.isDisableEtag() ? null : tagger.getInternalResponse(scriptTag, feed.getOrigin(), feed.getUrl());
 			if (cachedEtag != null) {
@@ -146,8 +152,8 @@ public class RssParser {
 				}
 			}
 			request.setHeader(HttpHeaders.USER_AGENT, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.4896.75 Safari/537.36");
-			try (var response = client.execute(request)) {
-				if (response.getStatusLine().getStatusCode() == 304) {
+			try (var response = httpClientFactory.getClient().executeOpen(null, request, null)) {
+				if (response.getCode() == 304) {
 					if (lastScrape == null) {
 						logger.info("{} Feed {} not modified", feed.getOrigin(), feed.getTitle());
 					} else {
@@ -155,6 +161,15 @@ public class RssParser {
 					}
 					return;
 				}
+				if (response.getCode() >= 300 && response.getCode() < 400) {
+					var location = response.getFirstHeader(HttpHeaders.LOCATION);
+					var target = location == null ? "" : location.getValue();
+					logger.warn("{} Feed {} redirected ({}) to {}", feed.getOrigin(), feed.getUrl(), response.getCode(), target);
+					tagger.attachError(feed.getUrl(), feed.getOrigin(), "Feed redirected (%d) to %s".formatted(response.getCode(), target),
+						"Update the feed URL or enable Follow Redirects in the feed config.");
+					return;
+				}
+				if (response.getEntity() == null) throw new IOException("Empty feed response: " + response.getCode());
 				try (var stream = response.getEntity().getContent()) {
 					if (!config.isDisableEtag()) {
 						var etag = response.getFirstHeader(HttpHeaders.ETAG);
@@ -191,7 +206,9 @@ public class RssParser {
 								feed.setPublished(ref.getPublished().minus(1, ChronoUnit.DAYS));
 								ingest.update(feed.getOrigin(), feed);
 							}
-							jasperClient.refPush(URI.create(api), authorHeaders(feed), feed.getOrigin(), List.of(mapper.domainToDto(ref)));
+							var local = URI.create(api);
+							withLocalJasperPort(local.getPort(), () ->
+								jasperClient.refPush(local, authorHeaders(feed), feed.getOrigin(), List.of(mapper.domainToDto(ref))));
 						} catch (NotFoundException e) {
 							logger.debug("{} Skipping RSS entry in feed {} which failed matching conditions. {} {}",
 								feed.getOrigin(), feed.getTitle(), entry.getTitle(), entry.getLink());

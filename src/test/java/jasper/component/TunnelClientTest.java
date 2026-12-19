@@ -4,9 +4,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jasper.config.JacksonConfiguration;
 import jasper.domain.Ref;
 import jasper.domain.User;
+import jasper.errors.InvalidTunnelException;
 import jasper.errors.TunnelCooldownException;
 import jasper.plugin.Tunnel;
+import jasper.config.Config.ServerConfig;
 import jasper.repository.UserRepository;
+import jasper.security.HostCheck;
 import org.apache.sshd.client.SshClient;
 import org.apache.sshd.common.SshException;
 import org.apache.sshd.common.util.net.SshdSocketAddress;
@@ -20,23 +23,28 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.IOException;
 import java.net.ConnectException;
+import java.net.InetAddress;
 import java.net.NoRouteToHostException;
+import java.net.UnknownHostException;
 import java.nio.channels.UnresolvedAddressException;
 import java.security.KeyPairGenerator;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 
+import static jasper.security.HostCheck.Service.JASPER;
 import static jasper.util.Crypto.keyPair;
 import static jasper.util.Crypto.writeSshPrivateKey;
 import static org.apache.sshd.common.SshConstants.SSH2_DISCONNECT_BY_APPLICATION;
@@ -56,7 +64,10 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -84,6 +95,12 @@ class TunnelClientTest {
 	@Mock
 	SshClient sshClient;
 
+	@Mock
+	ConfigCache configs;
+
+	@Spy
+	HostCheck hostCheck = new HostCheck();
+
 	Ref remote;
 
 	static byte[] key;
@@ -104,6 +121,35 @@ class TunnelClientTest {
 		user.setTag("+user/test");
 		user.setKey(key);
 		lenient().when(userRepository.findOneByQualifiedTag("+user/test")).thenReturn(Optional.of(user));
+
+		ReflectionTestUtils.setField(hostCheck, "configs", configs);
+		lenient().when(configs.root()).thenReturn(ServerConfig.builder().build());
+		try {
+			lenient().doReturn(new InetAddress[]{ InetAddress.getByAddress("example.com", new byte[]{ 93, (byte) 184, (byte) 215, 14 }) })
+				.when(hostCheck).resolve(JASPER, "example.com");
+		} catch (IOException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	@Test
+	void invalidSshHostAddsErrorWithoutConnecting() throws Exception {
+		var tunnel = new Tunnel();
+		tunnel.setSshHost("127.0.0.1");
+		remote.setPlugin("+plugin/origin/tunnel", tunnel);
+
+		try (MockedStatic<SshClient> clients = mockStatic(SshClient.class)) {
+			clients.when(SshClient::setUpDefaultClient).thenReturn(sshClient);
+
+			tunnelClient.proxy(remote, uri -> fail("Proxy request should not run"));
+		}
+
+		verify(sshClient, never()).connect(anyString(), anyString(), anyInt());
+		verify(tagger).attachError(
+			eq(remote.getUrl()),
+			eq(remote.getOrigin()),
+			contains("Fatal error creating SSH tunnel"),
+			contains("Invalid host"));
 	}
 
 	@Test
@@ -270,14 +316,90 @@ class TunnelClientTest {
 		return Stream.of(key, legacyRsa.getBytes());
 	}
 
-	@ParameterizedTest
-	@MethodSource("privateKeys")
-	void requestErrorIsNotTunnelError(byte[] privateKey) throws Exception {
-		userRepository.findOneByQualifiedTag("+user/test").orElseThrow().setKey(privateKey);
+	private SshClient forwardingClient() throws Exception {
 		var client = mock(SshClient.class, RETURNS_DEEP_STUBS);
 		when(client.connect(anyString(), anyString(), anyInt()).verify(anyLong(), any(TimeUnit.class)).getSession()
 			.createLocalPortForwardingTracker(anyInt(), any(SshdSocketAddress.class)).getBoundAddress().getPort())
 			.thenReturn(12345);
+		return client;
+	}
+
+	@Test
+	void directWebsocketCannotReserveLoopback() {
+		var direct = Ref.from("http://localhost:38022", "", "+user/test");
+		assertThatThrownBy(() -> tunnelClient.reserveProxy(direct))
+			.isInstanceOf(InvalidTunnelException.class).hasMessageContaining("localhost");
+	}
+
+	@Test
+	void directProxyToDisallowedHostAddsErrorWithoutRequest() {
+		var direct = Ref.from("http://localhost:38022", "", "+user/test");
+		var request = mock(TunnelClient.ProxyRequest.class);
+		tunnelClient.proxy(direct, request);
+		verify(request, never()).go(any());
+		verify(tagger).attachError(eq("http://localhost:38022"), eq(""), startsWith("Fatal error connecting to"), contains("localhost"));
+	}
+
+	@Test
+	void cachedPrivatePeerIsRejectedEvenWhenNewDnsIsPublic() throws Exception {
+		var client = forwardingClient();
+		when(client.isOpen()).thenReturn(true);
+		when(configs.root()).thenReturn(ServerConfig.builder().jasperWhitelist(List.of("example.com")).build());
+		doReturn(new InetAddress[]{InetAddress.getByName("10.0.0.1")}).when(hostCheck).resolve(JASPER, "example.com");
+		try (MockedStatic<SshClient> clients = mockStatic(SshClient.class)) {
+			clients.when(SshClient::setUpDefaultClient).thenReturn(client);
+			try (var reservation = tunnelClient.reserveProxy(remote)) {
+				assertThat(reservation.tunneled()).isTrue();
+				when(configs.root()).thenReturn(ServerConfig.builder().build());
+				lenient().doReturn(new InetAddress[]{InetAddress.getByName("93.184.215.14")}).when(hostCheck).resolve(JASPER, "example.com");
+				assertThatThrownBy(() -> tunnelClient.reserveProxy(remote))
+					.isInstanceOf(InvalidTunnelException.class).hasCauseInstanceOf(HostCheck.InvalidHostException.class);
+			}
+		}
+	}
+
+	@Test
+	void cachedTunnelRechecksHostAndReleasesOriginalReservationAfterAuthorChange() throws Exception {
+		var client = forwardingClient();
+		lenient().when(client.isOpen()).thenReturn(true);
+		try (MockedStatic<SshClient> clients = mockStatic(SshClient.class)) {
+			clients.when(SshClient::setUpDefaultClient).thenReturn(client);
+			var reservation = tunnelClient.reserveProxy(remote);
+			var second = tunnelClient.reserveProxy(remote);
+			when(configs.root()).thenReturn(ServerConfig.builder().hostBlacklist(List.of("example.com")).build());
+			assertThatThrownBy(() -> tunnelClient.reserveProxy(remote)).isInstanceOf(InvalidTunnelException.class);
+			remote.setTags(List.of("+user/other", "+plugin/origin/tunnel"));
+			reservation.close();
+			reservation.close();
+			assertThat(tunnelClient.tunnels.values()).extracting(TunnelClient.TunnelInfo::connections).containsExactly(1);
+			second.close();
+			assertThat(tunnelClient.tunnels.values()).extracting(TunnelClient.TunnelInfo::connections).containsExactly(0);
+		}
+	}
+
+	@Test
+	void openTunnelIsReusedWhenDnsFails() throws Exception {
+		var client = forwardingClient();
+		when(client.isOpen()).thenReturn(true);
+		try (MockedStatic<SshClient> clients = mockStatic(SshClient.class)) {
+			clients.when(SshClient::setUpDefaultClient).thenReturn(client);
+			try (var first = tunnelClient.reserveProxy(remote)) {
+				lenient().doThrow(new UnknownHostException("example.com")).when(hostCheck).resolve(JASPER, "example.com");
+				try (var second = tunnelClient.reserveProxy(remote)) {
+					assertThat(second.url()).isEqualTo(first.url());
+				}
+			}
+			clients.verify(SshClient::setUpDefaultClient, times(1));
+		}
+		assertThat(tunnelClient.cooldowns).isEmpty();
+		verifyNoInteractions(tagger);
+	}
+
+	@ParameterizedTest
+	@MethodSource("privateKeys")
+	void requestErrorIsNotTunnelError(byte[] privateKey) throws Exception {
+		userRepository.findOneByQualifiedTag("+user/test").orElseThrow().setKey(privateKey);
+		var client = forwardingClient();
 		var failure = new IllegalStateException("Request failed");
 
 		try (MockedStatic<SshClient> clients = mockStatic(SshClient.class)) {
