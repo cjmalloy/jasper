@@ -42,9 +42,9 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static jasper.domain.proj.HasOrigin.formatOrigin;
 import static jasper.domain.proj.HasOrigin.isSubOrigin;
+import static jasper.domain.proj.Tag.tagOrigin;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.apache.commons.lang3.StringUtils.isNotBlank;
-import static org.springframework.util.StringUtils.hasText;
 
 /**
  * Validates a base64 encoded, signed SAML 2.0 Response or Assertion sent as the bearer token.
@@ -53,7 +53,7 @@ import static org.springframework.util.StringUtils.hasText;
  * The subject NameID becomes "sub", the Issuer "iss", the Audience "aud" and the AuthnInstant "iat".
  * The security clientId is the required Audience (SP entity ID).
  */
-public class TokenProviderImplSaml extends AbstractTokenProvider {
+public class TokenProviderImplSaml extends IdpTokenProvider {
 	private final Logger logger = LoggerFactory.getLogger(TokenProviderImplSaml.class);
 
 	private static final String INVALID_SAML_TOKEN = "Invalid SAML token.";
@@ -76,19 +76,28 @@ public class TokenProviderImplSaml extends AbstractTokenProvider {
 		this.securityMetersService = securityMetersService;
 		caches.securityUpdate(origin -> {
 			securityGeneration.incrementAndGet();
-			keys.keySet().removeIf(o -> isSubOrigin(origin, o));
+			keys.keySet().removeIf(k -> isSubOrigin(origin, tagOrigin(k)));
 		});
 	}
 
 	@Override
-	public boolean validateToken(String token, String origin) {
-		if (!hasText(token)) return false;
-		if (!"saml".equals(configs.security(origin).getMode()) || getKeys(origin).isEmpty()) {
-			logger.error("{} No SAML client for origin {} in security settings", origin, formatOrigin(origin));
+	boolean supports(SecurityConfig idp) {
+		return "saml".equals(idp.getMode());
+	}
+
+	@Override
+	RuntimeException invalidToken(String message) {
+		return new SamlException(Kind.INVALID, message);
+	}
+
+	@Override
+	boolean validateToken(String token, String origin, SecurityConfig idp) {
+		if (getKeys(origin, idp.getIdp()).isEmpty()) {
+			logger.error("{} No SAML certificate for origin {} in security settings ({})", origin, formatOrigin(origin), idp.getIdp());
 			return false;
 		}
 		try {
-			verify(token, origin);
+			verify(token, origin, idp);
 			return true;
 		} catch (SamlException e) {
 			switch (e.kind) {
@@ -106,15 +115,19 @@ public class TokenProviderImplSaml extends AbstractTokenProvider {
 	}
 
 	@Override
-	public Authentication getAuthentication(String token, String origin) {
-		return authenticate(verify(token, origin), origin);
+	Authentication getAuthentication(String token, String origin, SecurityConfig idp) {
+		return authenticate(verify(token, origin, idp), origin, idp);
 	}
 
-	List<PublicKey> getKeys(String origin) {
+	List<PublicKey> getKeys(String origin, String idp) {
 		var generation = securityGeneration.get();
-		var result = keys.computeIfAbsent(origin, o -> parseCertificates(o, configs.security(o).getSamlCertificate()));
+		var key = idp + origin;
+		var result = keys.computeIfAbsent(key, k -> {
+			var security = idpSettings(origin, idp);
+			return security == null ? List.of() : parseCertificates(origin, security.getSamlCertificate());
+		});
 		// Settings changed while building: removeIf may have missed the pending entry
-		if (generation != securityGeneration.get()) keys.remove(origin, result);
+		if (generation != securityGeneration.get()) keys.remove(key, result);
 		return result;
 	}
 
@@ -135,9 +148,8 @@ public class TokenProviderImplSaml extends AbstractTokenProvider {
 		}
 	}
 
-	Claims verify(String token, String origin) {
-		var security = configs.security(origin);
-		var keys = getKeys(origin);
+	Claims verify(String token, String origin, SecurityConfig security) {
+		var keys = getKeys(origin, security.getIdp());
 		var doc = parse(decode(token));
 		uniqueIds(doc);
 		var root = doc.getDocumentElement();

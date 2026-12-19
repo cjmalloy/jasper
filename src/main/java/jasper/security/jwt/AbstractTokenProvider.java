@@ -1,6 +1,7 @@
 package jasper.security.jwt;
 
 import jasper.component.ConfigCache;
+import jasper.config.Config.SecurityConfig;
 import jasper.config.Props;
 import jasper.domain.User;
 import jasper.domain.proj.Tag;
@@ -42,9 +43,8 @@ public abstract class AbstractTokenProvider implements TokenProvider {
 		this.configs = configs;
 	}
 
-	User getUser(String userTag, Claims claims, String origin) {
+	User getUser(String userTag, Claims claims, String origin, SecurityConfig security) {
 		var user = configs.getUser(userTag + origin);
-		var security = configs.security(origin);
 		if (security.isExternalId()) {
 			var email = claims.getString(security.getUsernameClaim());
 			if (user == null) return configs.createUser(userTag, origin, email);
@@ -76,9 +76,13 @@ public abstract class AbstractTokenProvider implements TokenProvider {
 	}
 
 	List<SimpleGrantedAuthority> getPartialAuthorities(String origin) {
+		return getPartialAuthorities(origin, configs.security(origin));
+	}
+
+	List<SimpleGrantedAuthority> getPartialAuthorities(String origin, SecurityConfig security) {
 		var auth = new ArrayList<SimpleGrantedAuthority>();
 		auth.add(new SimpleGrantedAuthority(props.getDefaultRole()));
-		auth.add(new SimpleGrantedAuthority(configs.security(origin).getDefaultRole()));
+		auth.add(new SimpleGrantedAuthority(security.getDefaultRole()));
 		var roleHeader = getHeader(USER_ROLE_HEADER);
 		if (props.isAllowUserRoleHeader() && isNotBlank(roleHeader)) {
 			logger.debug("{} Header Roles: {}", origin, roleHeader);
@@ -94,21 +98,21 @@ public abstract class AbstractTokenProvider implements TokenProvider {
 	/**
 	 * Authenticate verified token claims as a user of this origin.
 	 */
-	JwtAuthentication authenticate(Claims claims, String origin) {
-		var principal = getUsername(claims, origin);
+	JwtAuthentication authenticate(Claims claims, String origin, SecurityConfig security) {
+		var principal = getUsername(claims, origin, security);
 		User user;
 		try {
-			user = getUser(localTag(principal), claims, origin);
+			user = getUser(localTag(principal), claims, origin, security);
 		} catch (UserTagInUseException e) {
 			principal = localTag(principal) + "." + (int) Math.floor(Math.random() * 1000) + origin;
-			user = getUser(localTag(principal), claims, origin);
+			user = getUser(localTag(principal), claims, origin, security);
 		}
-		logger.debug("{} Token Auth {}", origin, principal);
-		return new JwtAuthentication(principal, user, claims, getAuthorities(claims, user, origin));
+		logger.debug("{} Token Auth {} ({})", origin, principal, security.getIdp());
+		return new JwtAuthentication(principal, user, claims, getAuthorities(claims, user, origin, security), security);
 	}
 
-	Collection<? extends GrantedAuthority> getAuthorities(Claims claims, User user, String origin) {
-		var auth = getPartialAuthorities(claims, origin);
+	Collection<? extends GrantedAuthority> getAuthorities(Claims claims, User user, String origin, SecurityConfig security) {
+		var auth = getPartialAuthorities(claims, origin, security);
 		if (user != null && user.getRole() != null) {
 			logger.debug("{} User Roles: {}", origin, user.getRole());
 			if (User.ROLES.contains(user.getRole().trim())) {
@@ -120,9 +124,9 @@ public abstract class AbstractTokenProvider implements TokenProvider {
 		return auth;
 	}
 
-	List<SimpleGrantedAuthority> getPartialAuthorities(Claims claims, String origin) {
-		var auth = getPartialAuthorities(origin);
-		var authClaim = claims.getString(configs.security(origin).getAuthoritiesClaim());
+	List<SimpleGrantedAuthority> getPartialAuthorities(Claims claims, String origin, SecurityConfig security) {
+		var auth = getPartialAuthorities(origin, security);
+		var authClaim = claims.getString(security.getAuthoritiesClaim());
 		if (isNotBlank(authClaim)) {
 			Arrays.stream(authClaim.split(","))
 				.filter(r -> !r.isBlank())
@@ -134,13 +138,16 @@ public abstract class AbstractTokenProvider implements TokenProvider {
 	}
 
 	String getUsername(Claims claims, String origin) {
+		return getUsername(claims, origin, configs.security(origin));
+	}
+
+	String getUsername(Claims claims, String origin, SecurityConfig security) {
 		var userTagHeader = getHeader(USER_TAG_HEADER);
 		if (isBlank(userTagHeader) || !userTagHeader.matches(User.REGEX)) {
 			userTagHeader = "";
 		} else {
 			userTagHeader = userTagHeader.toLowerCase();
 		}
-		var security = configs.security(origin);
 		var principal = claims.getString(security.getUsernameClaim());
 		logger.debug("{} User tag set by claim {}: ({})", origin, security.getUsernameClaim(), principal);
 		if (props.isAllowUserTagHeader() && isNotBlank(userTagHeader)) {
@@ -166,7 +173,7 @@ public abstract class AbstractTokenProvider implements TokenProvider {
 				principal = emailDomain + "/" + principal;
 			}
 		}
-		var authorities = getPartialAuthorities(claims, origin);
+		var authorities = getPartialAuthorities(claims, origin, security);
 		if (isBlank(principal) ||
 			!principal.matches(Tag.QTAG_REGEX) ||
 			principal.equals("+user") ||

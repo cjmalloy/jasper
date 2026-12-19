@@ -92,4 +92,12 @@ public interface TemplateRepository extends JpaRepository<Template, TagId>, Qual
 			AND COALESCE(jsonb_object_field_text(t.config, 'disabled'), '') != 'true'
 			AND t.tag = :template""")
 	Optional<Template> findByTemplateAndOrigin(String template, String origin);
+
+	@Query("""
+		FROM Template AS t
+		WHERE t.origin = :origin
+			AND COALESCE(jsonb_object_field_text(t.config, 'disabled'), '') != 'true'
+			AND locate(:prefix, t.tag) = 1
+		ORDER BY t.tag ASC""")
+	List<Template> findAllByTagPrefixAndOrigin(String prefix, String origin);
 }

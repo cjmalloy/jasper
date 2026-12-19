@@ -732,6 +732,14 @@ The `_config/security` template is installed per-origin to configure authenticat
 settings. Each tenant can have their own security configuration. It is automatically used with default
 values if it does not exist. Security settings are inherited from parent origins if not set.
 
+Additional identity providers can be installed to `_config/security/*` templates in the same origin, such as
+`_config/security/saml` and `_config/security/okta`. Each is layered on top of the `_config/security` settings,
+so it only needs the fields that differ (`mode`, credentials, `clientId`, claims, ...). Identity providers without a
+`mode` are skipped. Tokens are checked against `_config/security` first (if it has a `mode`), then each
+`_config/security/*` identity provider in tag order, and the first one that validates the token is used for its
+claims. Sub-origins use the identity providers of the nearest origin with any security templates.
+`JASPER_OVERRIDE_SECURITY_*` overrides apply to `_config/security`, fields set in a `_config/security/*` template win.
+
 | Field                    | Description                                                                                      | Default Value                             |
 |--------------------------|--------------------------------------------------------------------------------------------------|-------------------------------------------|
 | `mode`                   | Authentication mode (`jwt`, `jwks` or `saml`).                                                   | `""` (none)                               |
@@ -843,7 +851,8 @@ assertions are not supported. SAML reuses the same fields as JWT: `clientId` is 
 (SP entity ID, when blank the assertion must have no Audience), and SAML attributes are read as claims by
 `usernameClaim`, `verifiedEmailClaim`, `authoritiesClaim` and the `*AccessClaim` fields. The subject NameID
 is the `sub` claim, so the default `usernameClaim` uses it. Multiple attribute values are joined with commas
-and the AuthnInstant is the login time. Activate both the `jwt` and `saml` profiles to pick per origin by `mode`.
+and the AuthnInstant is the login time. Activate both the `jwt` and `saml` profiles to use `jwt`, `jwks` and `saml`
+identity providers in the same origin, for example `_config/security` with `jwks` and `_config/security/saml` with `saml`.
 
 If your user management server supports SCIM, you can enable the `scim` profile to manage users.
 Requires the `_config/security` clientId, secret, and scimEndpoint set. Or

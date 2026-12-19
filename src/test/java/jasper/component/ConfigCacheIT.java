@@ -3,7 +3,11 @@ package jasper.component;
 import jasper.IntegrationTest;
 import jasper.domain.External;
 import jasper.domain.User;
+import jasper.domain.Template;
+import jasper.repository.TemplateRepository;
 import jasper.repository.UserRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,10 +26,63 @@ public class ConfigCacheIT {
 	@Autowired
 	UserRepository userRepository;
 
+	@Autowired
+	TemplateRepository templateRepository;
+
+	@Autowired
+	ObjectMapper objectMapper;
+
 	@BeforeEach
 	void init() {
 		userRepository.deleteAll();
+		templateRepository.deleteAll();
 		configCache.clearUserCache();
+		configCache.clearTemplateCache();
+	}
+
+	void template(String tag, String origin, String config) throws Exception {
+		var t = new Template();
+		t.setTag(tag);
+		t.setOrigin(origin);
+		t.setConfig((ObjectNode) objectMapper.readTree(config));
+		templateRepository.save(t);
+	}
+
+	@Test
+	void testIdentityProviders_LayeredOnSecurity() throws Exception {
+		template("_config/security", "@a", "{\"mode\":\"jwt\",\"clientId\":\"base\",\"authoritiesClaim\":\"roles\"}");
+		template("_config/security/saml", "@a", "{\"mode\":\"saml\",\"samlCertificate\":\"cert\",\"usernameClaim\":\"uid\"}");
+		template("_config/security/okta", "@a", "{\"mode\":\"jwks\",\"clientId\":\"okta\"}");
+		template("_config/security/disabled", "@a", "{\"mode\":\"\"}");
+
+		var idps = configCache.identityProviders("@a");
+
+		assertThat(idps).extracting("idp").containsExactly("_config/security/okta", "_config/security/saml");
+		assertThat(idps.get(0).getMode()).isEqualTo("jwks");
+		assertThat(idps.get(0).getClientId()).isEqualTo("okta");
+		assertThat(idps.get(0).getAuthoritiesClaim()).isEqualTo("roles");
+		assertThat(idps.get(1).getMode()).isEqualTo("saml");
+		assertThat(idps.get(1).getClientId()).isEqualTo("base");
+		assertThat(idps.get(1).getUsernameClaim()).isEqualTo("uid");
+		assertThat(configCache.security("@a").getIdp()).isEqualTo("_config/security");
+	}
+
+	@Test
+	void testIdentityProviders_InheritedFromParentOrigin() throws Exception {
+		template("_config/security/saml", "@a", "{\"mode\":\"saml\"}");
+
+		assertThat(configCache.identityProviders("@a.b")).extracting("idp").containsExactly("_config/security/saml");
+
+		template("_config/security/deleted", "@a.b", "{}");
+		template("_config/security/saml/deleted", "@a.b", "{}");
+		configCache.clearTemplateCache();
+
+		assertThat(configCache.identityProviders("@a.b")).extracting("idp").containsExactly("_config/security/saml");
+
+		template("_config/security", "@a.b", "{\"mode\":\"jwt\"}");
+		configCache.clearTemplateCache();
+
+		assertThat(configCache.identityProviders("@a.b")).isEmpty();
 	}
 
 	@Test

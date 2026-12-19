@@ -71,7 +71,7 @@ public class AuthConfig {
 	@Bean
 	@Profile("jwt & saml")
 	TokenProvider jwtSamlTokenProvider(Props props, ConfigCache configs, SecurityMetersService securityMetersService, RestTemplate restTemplate) {
-		return new TokenProviderImplSwitch(configs,
+		return new TokenProviderImplSwitch(
 			new TokenProviderImpl(props, configs, securityMetersService, restTemplate),
 			new TokenProviderImplSaml(props, configs, securityMetersService));
 	}

@@ -310,6 +310,7 @@ public interface Config {
 
 	/**
 	 * Tenant Config installed to _config/security template in each tenant.
+	 * Additional identity providers can be installed to _config/security/* templates.
 	 */
 	@Getter
 	@Setter
@@ -318,6 +319,11 @@ public interface Config {
 	@NoArgsConstructor
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	class SecurityConfig implements Serializable {
+		/**
+		 * Template tag of this identity provider: _config/security or _config/security/*.
+		 */
+		@JsonIgnore
+		private String idp = "_config/security";
 		/**
 		 * Authentication mode (jwt, jwks or saml).
 		 */

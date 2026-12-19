@@ -32,12 +32,12 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static jasper.domain.proj.HasOrigin.formatOrigin;
 import static jasper.domain.proj.HasOrigin.isSubOrigin;
+import static jasper.domain.proj.Tag.tagOrigin;
 import static jasper.util.Logging.getMessage;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.apache.commons.lang3.StringUtils.isNotBlank;
-import static org.springframework.util.StringUtils.hasText;
 
-public class TokenProviderImpl extends AbstractTokenProvider implements TokenProvider {
+public class TokenProviderImpl extends IdpTokenProvider {
 	private final Logger logger = LoggerFactory.getLogger(TokenProviderImpl.class);
 
 	private static final String INVALID_JWT_TOKEN = "Invalid JWT token.";
@@ -54,25 +54,42 @@ public class TokenProviderImpl extends AbstractTokenProvider implements TokenPro
 		this.restTemplate = restTemplate;
 		caches.securityUpdate(origin -> {
 			securityGeneration.incrementAndGet();
-			jwtDecoders.keySet().removeIf(o -> isSubOrigin(origin, o));
+			jwtDecoders.keySet().removeIf(k -> isSubOrigin(origin, tagOrigin(k)));
 		});
 	}
 
-	public Authentication getAuthentication(String token, String origin) {
-		var decoder = getDecoder(origin);
+	@Override
+	boolean supports(SecurityConfig idp) {
+		return "jwt".equals(idp.getMode()) || "jwks".equals(idp.getMode());
+	}
+
+	@Override
+	RuntimeException invalidToken(String message) {
+		return new BadJwtException(message);
+	}
+
+	@Override
+	Authentication getAuthentication(String token, String origin, SecurityConfig idp) {
+		var decoder = getDecoder(origin, idp.getIdp());
 		if (decoder == null) throw new BadJwtException("No client for origin " + formatOrigin(origin) + " in security settings");
-		return authenticate(new Claims(decoder.decode(token).getClaims()), origin);
+		return authenticate(new Claims(decoder.decode(token).getClaims()), origin, idp);
 	}
 
 	JwtDecoder getDecoder(String origin) {
+		return getDecoder(origin, "_config/security");
+	}
+
+	JwtDecoder getDecoder(String origin, String idp) {
 		var generation = securityGeneration.get();
-		var decoder = jwtDecoders.computeIfAbsent(origin, o -> buildDecoder(configs.security(o)));
+		var key = idp + origin;
+		var decoder = jwtDecoders.computeIfAbsent(key, k -> buildDecoder(idpSettings(origin, idp)));
 		// Settings changed while building: removeIf may have missed the pending entry
-		if (generation != securityGeneration.get()) jwtDecoders.remove(origin, decoder);
+		if (generation != securityGeneration.get()) jwtDecoders.remove(key, decoder);
 		return decoder;
 	}
 
 	private JwtDecoder buildDecoder(SecurityConfig security) {
+		if (security == null) return null;
 		switch (security.getMode()) {
 			case "jwt":
 				var secret = security.getSecretBytes();
@@ -100,17 +117,11 @@ public class TokenProviderImpl extends AbstractTokenProvider implements TokenPro
 	}
 
 	@Override
-	public boolean validateToken(String authToken, String origin) {
-		if (!hasText(authToken)) return false;
-		var security = configs.security(origin);
-		if (isBlank(security.getMode())) {
-			logger.error("{} No client for origin {} in security settings", origin, formatOrigin(origin));
-			return false;
-		}
+	boolean validateToken(String authToken, String origin, SecurityConfig security) {
 		try {
-			var decoder = getDecoder(origin);
+			var decoder = getDecoder(origin, security.getIdp());
 			if (decoder == null) {
-				logger.error("{} No client for origin {} in security settings", origin, formatOrigin(origin));
+				logger.error("{} No client for origin {} in security settings ({})", origin, formatOrigin(origin), security.getIdp());
 				return false;
 			}
 			var jwt = decoder.decode(authToken);

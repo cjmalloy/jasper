@@ -32,6 +32,7 @@ import org.springframework.integration.annotation.ServiceActivator;
 import org.springframework.messaging.Message;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -163,6 +164,7 @@ public class ConfigCache {
 		"template-cache",
 		"template-config-cache",
 		"template-cache-wrapped",
+		"template-idp-cache",
 		"template-schemas-cache",
 		"template-defaults-cache",
 		"template-dto-cache",
@@ -200,15 +202,19 @@ public class ConfigCache {
 	}
 
 	/**
-	 * Only notifies security listeners when the changed template may be _config/security (tag is null, matches, or deletes it).
+	 * Only notifies security listeners when the changed template may be _config/security or _config/security/* (tag is null, matches, or deletes it).
 	 */
 	public void clearTemplateCache(String origin, String tag) {
 		evict(origin, false, "template-cache", "template-config-cache", "template-schemas-cache", "template-defaults-cache", "template-dto-cache", "fn-cache", "webhook-cache");
 		// Security config is inherited by sub-origins
-		evict(origin, true, "template-cache-wrapped");
-		if (tag == null || "_config/security".equals(isDeletorTag(tag) ? deletedTag(tag) : tag)) securityListeners.forEach(listener -> listener.accept(origin(origin)));
+		evict(origin, true, "template-cache-wrapped", "template-idp-cache");
+		if (tag == null || isSecurityTag(isDeletorTag(tag) ? deletedTag(tag) : tag)) securityListeners.forEach(listener -> listener.accept(origin(origin)));
 		clear("template-dto-page-cache");
 		logger.debug("{} Cleared template cache.", origin);
+	}
+
+	private static boolean isSecurityTag(String tag) {
+		return "_config/security".equals(tag) || tag.startsWith("_config/security/");
 	}
 
 	private void clear(String name) {
@@ -430,6 +436,38 @@ public class ConfigCache {
 			origin = parentOrigin(origin);
 		} while (isNotBlank(origin));
 		return new SecurityConfig().wrap(props);
+	}
+
+	/**
+	 * Additional identity providers from the _config/security/* templates of the nearest origin with security settings.
+	 * Each one is layered on top of the origin security settings. Identity providers without a mode are skipped.
+	 */
+	@Cacheable(value = "template-idp-cache", key = "'_config/security/' + #origin")
+	public List<SecurityConfig> identityProviders(String origin) {
+		var base = objectMapper.valueToTree(self.security(origin));
+		var o = origin;
+		do {
+			var idps = templateRepository.findAllByTagPrefixAndOrigin("_config/security/", o).stream()
+				.filter(t -> !isDeletorTag(t.getTag()))
+				.toList();
+			if (!idps.isEmpty()) {
+				var result = new ArrayList<SecurityConfig>();
+				for (var t : idps) {
+					var merged = ((ObjectNode) base).deepCopy();
+					if (t.getConfig() != null) merged.setAll(t.getConfig());
+					try {
+						var idp = objectMapper.convertValue(merged, SecurityConfig.class).withIdp(t.getTag());
+						if (isNotBlank(idp.getMode())) result.add(idp);
+					} catch (IllegalArgumentException e) {
+						logger.error("{} Invalid identity provider {}", origin, t.getTag(), e);
+					}
+				}
+				return List.copyOf(result);
+			}
+			if (templateRepository.findByTemplateAndOrigin("_config/security", o).isPresent()) break;
+			o = parentOrigin(o);
+		} while (isNotBlank(o));
+		return List.of();
 	}
 
 	@Cacheable(value = "template-schemas-cache", key = "#tag + #origin")

@@ -1,5 +1,10 @@
 package jasper.security.jwt;
 
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jasper.component.ConfigCache;
 import jasper.config.Config.SecurityConfig;
@@ -32,6 +37,7 @@ import java.security.PrivateKey;
 import java.security.cert.X509Certificate;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Date;
 import java.util.List;
 
 import static jasper.security.jwt.TokenProviderImplSaml.SAMLP_NS;
@@ -310,5 +316,52 @@ class TokenProviderImplSamlTest {
 		var xml = "<?xml version=\"1.0\"?><!DOCTYPE a [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><a>&x;</a>";
 
 		assertThat(tokenProvider.validateToken(Base64.getEncoder().encodeToString(xml.getBytes()), "")).isFalse();
+	}
+
+	SecurityConfig idp(String tag, String cert) {
+		return new SecurityConfig().withIdp(tag).withMode("saml").withSamlCertificate(cert).withVerifiedEmailClaim("");
+	}
+
+	@Test
+	void testMultipleIdentityProviders() throws Exception {
+		security.setMode("");
+		var configs = tokenProvider.configs;
+		when(configs.identityProviders(anyString())).thenReturn(List.of(
+			idp("_config/security/a", idpCert),
+			idp("_config/security/b", otherCert).withAuthoritiesClaim("none")));
+		var other = assertion("a1", "bob", null, Instant.now().plusSeconds(300));
+		sign(other.getDocumentElement(), otherKey);
+
+		var a = (JwtAuthentication) tokenProvider.getAuthentication(signedAssertion("alice"), "");
+		var b = (JwtAuthentication) tokenProvider.getAuthentication(encode(other), "");
+
+		assertThat(a.getPrincipal()).isEqualTo("+user/alice");
+		assertThat(a.getSecurity().getIdp()).isEqualTo("_config/security/a");
+		assertThat(a.getAuthorities()).extracting("authority").contains("ROLE_EDITOR");
+		assertThat(b.getPrincipal()).isEqualTo("+user/bob");
+		assertThat(b.getSecurity().getIdp()).isEqualTo("_config/security/b");
+		assertThat(b.getAuthorities()).extracting("authority").doesNotContain("ROLE_EDITOR");
+	}
+
+	@Test
+	void testJwtAndSamlIdentityProviders() throws Exception {
+		var secret = "jwt-secret-jwt-secret-jwt-secret-jwt-secret-jwt-secret-jwt-secret!";
+		security.setMode("jwt");
+		security.setSecret(secret);
+		var configs = tokenProvider.configs;
+		when(configs.identityProviders(anyString())).thenReturn(List.of(idp("_config/security/saml", idpCert)));
+		var jwtProvider = new TokenProviderImpl(new Props(), configs, new SecurityMetersService(new SimpleMeterRegistry()), null);
+		var tokenProviders = new TokenProviderImplSwitch(jwtProvider, tokenProvider);
+		var claims = new JWTClaimsSet.Builder().subject("carol").expirationTime(new Date(System.currentTimeMillis() + 60_000)).build();
+		var jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS512), claims);
+		jwt.sign(new MACSigner(secret.getBytes()));
+
+		assertThat(tokenProviders.validateToken(jwt.serialize(), "")).isTrue();
+		assertThat(tokenProviders.getAuthentication(jwt.serialize(), "").getPrincipal()).isEqualTo("+user/carol");
+		assertThat(tokenProviders.validateToken(signedAssertion("alice"), "")).isTrue();
+		var saml = (JwtAuthentication) tokenProviders.getAuthentication(signedAssertion("alice"), "");
+		assertThat(saml.getPrincipal()).isEqualTo("+user/alice");
+		assertThat(saml.getSecurity().getIdp()).isEqualTo("_config/security/saml");
+		assertThat(tokenProviders.validateToken(encode(assertion("a1", "alice", null, Instant.now().plusSeconds(300))), "")).isFalse();
 	}
 }
