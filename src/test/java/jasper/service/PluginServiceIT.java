@@ -223,4 +223,29 @@ public class PluginServiceIT {
 		assertThatThrownBy(() -> pluginService.patch("plugin/testnull", modified, patch))
 			.isInstanceOf(InvalidPatchException.class);
 	}
+
+	@Test
+	void testPatchCannotRetargetOrigin() throws Exception {
+		var mine = new Plugin();
+		mine.setTag("plugin/test");
+		mine.setName("Mine");
+		pluginRepository.save(mine);
+		var other = new Plugin();
+		other.setTag("plugin/test");
+		other.setOrigin("@other");
+		other.setName("Other");
+		pluginRepository.save(other);
+		var modified = pluginRepository.findOneByQualifiedTag("plugin/test").get().getModified();
+
+		var patch = new ObjectMapper().readValue("""
+			[{"op": "replace", "path": "/origin", "value": "@other"},
+			 {"op": "replace", "path": "/name", "value": "Pwned"}]""", JsonPatch.class);
+		assertThatThrownBy(() -> pluginService.patch("plugin/test", modified, patch))
+			.isInstanceOf(InvalidPatchException.class);
+
+		assertThat(pluginRepository.findOneByQualifiedTag("plugin/test").get().getName())
+			.isEqualTo("Mine");
+		assertThat(pluginRepository.findOneByQualifiedTag("plugin/test@other").get().getName())
+			.isEqualTo("Other");
+	}
 }
