@@ -380,6 +380,10 @@ public class Props {
 		 */
 		private String jwksUri = "";
 		/**
+		 * Override the security samlCertificate for all origins.
+		 */
+		private String samlCertificate = "";
+		/**
 		 * Override the security usernameClaim for all origins.
 		 */
 		private String usernameClaim = "";

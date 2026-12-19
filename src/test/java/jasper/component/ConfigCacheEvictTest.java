@@ -155,6 +155,17 @@ public class ConfigCacheEvictTest {
 	}
 
 	@Test
+	void testClearTemplateCacheIdentityProvidersInheritedBySubOrigins() {
+		put("template-idp-cache", "_config/security/@a.b");
+
+		configCache.clearTemplateCache("@b");
+		assertThat(cached("template-idp-cache", "_config/security/@a.b")).isTrue();
+
+		configCache.clearTemplateCache("@a");
+		assertThat(cached("template-idp-cache", "_config/security/@a.b")).isFalse();
+	}
+
+	@Test
 	void testClearTemplateCacheSecurityRootOrigin() {
 		put("template-cache-wrapped", "_config/security@a");
 
@@ -184,8 +195,11 @@ public class ConfigCacheEvictTest {
 		configCache.clearTemplateCache("@a", "_config/server/deleted");
 		configCache.clearTemplateCache("@b", "_config/security");
 		configCache.clearTemplateCache("@c", "_config/security/deleted");
+		configCache.clearTemplateCache("@d", "_config/security/saml");
+		configCache.clearTemplateCache("@e", "_config/security/saml/deleted");
+		configCache.clearTemplateCache("@a", "_config/securityx");
 
-		assertThat(updated).containsExactly("@b", "@c");
+		assertThat(updated).containsExactly("@b", "@c", "@d", "@e");
 	}
 
 	@Test

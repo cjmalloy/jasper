@@ -58,6 +58,7 @@ class WebSocketConfigTest {
 		when(config.configs.root()).thenReturn(new Config.ServerConfig());
 		when(config.tokenProvider.validateToken(anyString(), anyString())).thenReturn(true);
 		when(config.tokenProvider.getAuthentication(anyString(), anyString())).thenAnswer(invocation -> authentication(invocation.getArgument(0)));
+		when(config.tokenProvider.authenticateToken(anyString(), anyString())).thenCallRealMethod();
 	}
 
 	@Test

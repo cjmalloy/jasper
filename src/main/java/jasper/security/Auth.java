@@ -234,6 +234,14 @@ public class Auth {
 	}
 
 	/**
+	 * The identity provider settings that authenticated this user, or the origin security settings.
+	 */
+	public SecurityConfig idp() {
+		if (getAuthentication() instanceof JwtAuthentication j && j.getSecurity() != null) return j.getSecurity();
+		return security();
+	}
+
+	/**
 	 * Is this origin "".
 	 */
 	public boolean root() {
@@ -1129,7 +1137,7 @@ public class Auth {
 			if (props.isAllowAuthHeaders()) {
 				readAccess.addAll(getHeaderQualifiedTags(READ_ACCESS_HEADER));
 			}
-			readAccess.addAll(getClaimQualifiedTags(security().getReadAccessClaim()));
+			readAccess.addAll(getClaimQualifiedTags(idp().getReadAccessClaim()));
 			if (isLoggedIn()) {
 				readAccess.add(getUserTag());
 				readAccess.addAll(selectors(getSubOrigins(), getUser()
@@ -1152,7 +1160,7 @@ public class Auth {
 			if (props.isAllowAuthHeaders()) {
 				writeAccess.addAll(getHeaderQualifiedTags(WRITE_ACCESS_HEADER));
 			}
-			writeAccess.addAll(getClaimQualifiedTags(security().getWriteAccessClaim()));
+			writeAccess.addAll(getClaimQualifiedTags(idp().getWriteAccessClaim()));
 			if (isLoggedIn()) {
 				writeAccess.addAll(selectors(getSubOrigins(), getUser()
 						.map(User::getWriteAccess)
@@ -1174,7 +1182,7 @@ public class Auth {
 			if (props.isAllowAuthHeaders()) {
 				tagReadAccess.addAll(getHeaderQualifiedTags(TAG_READ_ACCESS_HEADER));
 			}
-			tagReadAccess.addAll(getClaimQualifiedTags(security().getTagReadAccessClaim()));
+			tagReadAccess.addAll(getClaimQualifiedTags(idp().getTagReadAccessClaim()));
 			if (isLoggedIn()) {
 				tagReadAccess.addAll(selectors(getSubOrigins(), getUser()
 						.map(User::getTagReadAccess)
@@ -1196,7 +1204,7 @@ public class Auth {
 			if (props.isAllowAuthHeaders()) {
 				tagWriteAccess.addAll(getHeaderQualifiedTags(TAG_WRITE_ACCESS_HEADER));
 			}
-			tagWriteAccess.addAll(getClaimQualifiedTags(security().getTagWriteAccessClaim()));
+			tagWriteAccess.addAll(getClaimQualifiedTags(idp().getTagWriteAccessClaim()));
 			if (isLoggedIn()) {
 				tagWriteAccess.addAll(selectors(getSubOrigins(), getUser()
 						.map(User::getTagWriteAccess)

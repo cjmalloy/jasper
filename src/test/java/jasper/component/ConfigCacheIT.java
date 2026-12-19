@@ -1,9 +1,14 @@
 package jasper.component;
 
 import jasper.IntegrationTest;
+import jasper.config.Config.SecurityConfig;
 import jasper.domain.External;
 import jasper.domain.User;
+import jasper.domain.Template;
+import jasper.repository.TemplateRepository;
 import jasper.repository.UserRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,10 +27,79 @@ public class ConfigCacheIT {
 	@Autowired
 	UserRepository userRepository;
 
+	@Autowired
+	TemplateRepository templateRepository;
+
+	@Autowired
+	ObjectMapper objectMapper;
+
 	@BeforeEach
 	void init() {
 		userRepository.deleteAll();
+		templateRepository.deleteAll();
 		configCache.clearUserCache();
+		configCache.clearTemplateCache();
+	}
+
+	void template(String tag, String origin, String config) throws Exception {
+		var t = new Template();
+		t.setTag(tag);
+		t.setOrigin(origin);
+		t.setConfig((ObjectNode) objectMapper.readTree(config));
+		templateRepository.save(t);
+	}
+
+	@Test
+	void testIdentityProviders_IndependentOfSecurity() throws Exception {
+		template("_config/security", "@a", "{\"mode\":\"jwt\",\"clientId\":\"base\",\"secret\":\"base\",\"authoritiesClaim\":\"roles\"}");
+		template("_config/security/saml", "@a", "{\"mode\":\"saml\",\"samlCertificate\":\"cert\",\"usernameClaim\":\"uid\"}");
+		template("_config/security/okta", "@a", "{\"mode\":\"jwks\",\"clientId\":\"okta\"}");
+		template("_config/security/disabled", "@a", "{\"clientId\":\"disabled\"}");
+
+		var idps = configCache.identityProviders("@a");
+
+		assertThat(idps).extracting("idp").containsExactly("_config/security/okta", "_config/security/saml");
+		assertThat(idps.get(0).getMode()).isEqualTo("jwks");
+		assertThat(idps.get(0).getClientId()).isEqualTo("okta");
+		assertThat(idps.get(0).getSecret()).isEmpty();
+		assertThat(idps.get(0).getAuthoritiesClaim()).isEqualTo(new SecurityConfig().getAuthoritiesClaim());
+		assertThat(idps.get(1).getMode()).isEqualTo("saml");
+		assertThat(idps.get(1).getClientId()).isEmpty();
+		assertThat(idps.get(1).getUsernameClaim()).isEqualTo("uid");
+		assertThat(configCache.security("@a").getIdp()).isEqualTo("_config/security");
+		assertThat(configCache.security("@a").getClientId()).isEqualTo("base");
+	}
+
+	@Test
+	void testIdentityProviders_ParentOriginFallback() throws Exception {
+		template("_config/security", "@a", "{\"mode\":\"jwt\",\"clientId\":\"a\"}");
+		template("_config/security/saml", "@a", "{\"mode\":\"saml\"}");
+		template("_config/security/okta", "@a", "{\"mode\":\"jwks\"}");
+
+		assertThat(configCache.security("@a.b").getClientId()).isEqualTo("a");
+		assertThat(configCache.identityProviders("@a.b")).extracting("idp").containsExactly("_config/security/okta", "_config/security/saml");
+
+		template("_config/security/deleted", "@a.b", "{}");
+		template("_config/security/okta/deleted", "@a.b", "{}");
+		configCache.clearTemplateCache();
+
+		assertThat(configCache.security("@a.b").getClientId()).isEqualTo("a");
+		assertThat(configCache.identityProviders("@a.b")).extracting("idp").containsExactly("_config/security/okta", "_config/security/saml");
+
+		template("_config/security/saml", "@a.b", "{\"mode\":\"saml\",\"clientId\":\"b\"}");
+		configCache.clearTemplateCache();
+
+		assertThat(configCache.security("@a.b").getClientId()).isEmpty();
+		var idps = configCache.identityProviders("@a.b");
+		assertThat(idps).extracting("idp").containsExactly("_config/security/saml");
+		assertThat(idps.getFirst().getClientId()).isEqualTo("b");
+
+		templateRepository.deleteAll(templateRepository.findAll().stream().filter(t -> t.getOrigin().equals("@a.b")).toList());
+		template("_config/security", "@a.b", "{\"mode\":\"jwt\",\"clientId\":\"b\"}");
+		configCache.clearTemplateCache();
+
+		assertThat(configCache.security("@a.b").getClientId()).isEqualTo("b");
+		assertThat(configCache.identityProviders("@a.b")).isEmpty();
 	}
 
 	@Test

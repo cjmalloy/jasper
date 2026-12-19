@@ -12,6 +12,8 @@ import jasper.errors.NotFoundException;
 import jasper.repository.RefRepository;
 import jasper.repository.filter.RefFilter;
 import jasper.repository.filter.TagFilter;
+import jasper.security.jwt.Claims;
+import jasper.security.jwt.JwtAuthentication;
 import jasper.service.dto.ProfileDto;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageRequest;
@@ -24,6 +26,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -103,6 +106,17 @@ public class AuthUnitTest {
 		auth.authentication = authentication;
 
 		assertThat(auth.getUser()).containsSame(expected);
+	}
+
+	@Test
+	void testReadAccessClaimFromIdentityProvider() {
+		var user = getUser("+user/test");
+		var auth = getAuth(user, USER);
+		var claims = new Claims(Map.of("readAccess", "wrong", "groups", "+custom"));
+		auth.authentication = new JwtAuthentication("+user/test", user, claims, List.of(),
+			new SecurityConfig().withIdp("_config/security/saml").withReadAccessClaim("groups"));
+
+		assertThat(auth.getReadAccess()).extracting(Object::toString).contains("+custom").doesNotContain("wrong");
 	}
 
 	Ref getRef(String ...tags) {

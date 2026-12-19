@@ -146,6 +146,9 @@ public class Validate {
 	@Timed("jasper.validate")
 	public void template(String rootOrigin, Template template) {
 		try {
+			if (template.getTag().startsWith("_config/security/")) {
+				objectMapper.convertValue(template.getConfig(), SecurityConfig.class);
+			}
 			switch (template.getTag()) {
 				case "_config/server":
 					objectMapper.convertValue(template.getConfig(), ServerConfig.class);
