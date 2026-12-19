@@ -71,20 +71,34 @@ public class ConfigCacheIT {
 	}
 
 	@Test
-	void testIdentityProviders_InheritedFromParentOrigin() throws Exception {
+	void testIdentityProviders_ParentOriginFallback() throws Exception {
+		template("_config/security", "@a", "{\"mode\":\"jwt\",\"clientId\":\"a\"}");
 		template("_config/security/saml", "@a", "{\"mode\":\"saml\"}");
+		template("_config/security/okta", "@a", "{\"mode\":\"jwks\"}");
 
-		assertThat(configCache.identityProviders("@a.b")).extracting("idp").containsExactly("_config/security/saml");
+		assertThat(configCache.security("@a.b").getClientId()).isEqualTo("a");
+		assertThat(configCache.identityProviders("@a.b")).extracting("idp").containsExactly("_config/security/okta", "_config/security/saml");
 
 		template("_config/security/deleted", "@a.b", "{}");
-		template("_config/security/saml/deleted", "@a.b", "{}");
+		template("_config/security/okta/deleted", "@a.b", "{}");
 		configCache.clearTemplateCache();
 
-		assertThat(configCache.identityProviders("@a.b")).extracting("idp").containsExactly("_config/security/saml");
+		assertThat(configCache.security("@a.b").getClientId()).isEqualTo("a");
+		assertThat(configCache.identityProviders("@a.b")).extracting("idp").containsExactly("_config/security/okta", "_config/security/saml");
 
-		template("_config/security", "@a.b", "{\"mode\":\"jwt\"}");
+		template("_config/security/saml", "@a.b", "{\"mode\":\"saml\",\"clientId\":\"b\"}");
 		configCache.clearTemplateCache();
 
+		assertThat(configCache.security("@a.b").getClientId()).isEmpty();
+		var idps = configCache.identityProviders("@a.b");
+		assertThat(idps).extracting("idp").containsExactly("_config/security/saml");
+		assertThat(idps.getFirst().getClientId()).isEqualTo("b");
+
+		templateRepository.deleteAll(templateRepository.findAllByTagPrefixAndOrigin("_config/security/", "@a.b"));
+		template("_config/security", "@a.b", "{\"mode\":\"jwt\",\"clientId\":\"b\"}");
+		configCache.clearTemplateCache();
+
+		assertThat(configCache.security("@a.b").getClientId()).isEqualTo("b");
 		assertThat(configCache.identityProviders("@a.b")).isEmpty();
 	}
 

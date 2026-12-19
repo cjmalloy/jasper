@@ -430,42 +430,48 @@ public class ConfigCache {
 
 	@Cacheable(value = "template-cache-wrapped", key = "'_config/security' + #origin")
 	public SecurityConfig security(String origin) {
-		do {
-			var security = getTemplateConfig("_config/security", origin, SecurityConfig.class);
-			if (security.isPresent()) return security.get().wrap(props);
-			origin = parentOrigin(origin);
-		} while (isNotBlank(origin));
-		return new SecurityConfig().wrap(props);
+		return securityOrigin(origin)
+			.flatMap(o -> getTemplateConfig("_config/security", o, SecurityConfig.class))
+			.orElseGet(SecurityConfig::new)
+			.wrap(props);
 	}
 
 	/**
-	 * Additional identity providers from the _config/security/* templates of the nearest origin with security settings.
+	 * The nearest origin with any _config/security or _config/security/* configs.
+	 * Parent origins are only a fallback when an origin has no security configs at all.
+	 */
+	private Optional<String> securityOrigin(String origin) {
+		do {
+			if (templateRepository.findByTemplateAndOrigin("_config/security", origin).isPresent()
+				|| !securityTemplates(origin).isEmpty()) return Optional.of(origin);
+			origin = parentOrigin(origin);
+		} while (isNotBlank(origin));
+		return Optional.empty();
+	}
+
+	private List<Template> securityTemplates(String origin) {
+		return templateRepository.findAllByTagPrefixAndOrigin("_config/security/", origin).stream()
+			.filter(t -> !isDeletorTag(t.getTag()))
+			.toList();
+	}
+
+	/**
+	 * Additional identity providers from the _config/security/* templates of the nearest origin with security configs.
 	 * Each one is a complete, independent config: nothing is inherited from _config/security.
 	 * Identity providers without a mode are skipped.
 	 */
 	@Cacheable(value = "template-idp-cache", key = "'_config/security/' + #origin")
 	public List<SecurityConfig> identityProviders(String origin) {
-		var o = origin;
-		do {
-			var idps = templateRepository.findAllByTagPrefixAndOrigin("_config/security/", o).stream()
-				.filter(t -> !isDeletorTag(t.getTag()))
-				.toList();
-			if (!idps.isEmpty()) {
-				var result = new ArrayList<SecurityConfig>();
-				for (var t : idps) {
-					try {
-						var idp = (t.getConfig() == null ? new SecurityConfig() : objectMapper.convertValue(t.getConfig(), SecurityConfig.class)).withIdp(t.getTag());
-						if (isNotBlank(idp.getMode())) result.add(idp);
-					} catch (IllegalArgumentException e) {
-						logger.error("{} Invalid identity provider {}", origin, t.getTag(), e);
-					}
-				}
-				return List.copyOf(result);
+		var result = new ArrayList<SecurityConfig>();
+		for (var t : securityOrigin(origin).map(this::securityTemplates).orElse(List.of())) {
+			try {
+				var idp = (t.getConfig() == null ? new SecurityConfig() : objectMapper.convertValue(t.getConfig(), SecurityConfig.class)).withIdp(t.getTag());
+				if (isNotBlank(idp.getMode())) result.add(idp);
+			} catch (IllegalArgumentException e) {
+				logger.error("{} Invalid identity provider {}", origin, t.getTag(), e);
 			}
-			if (templateRepository.findByTemplateAndOrigin("_config/security", o).isPresent()) break;
-			o = parentOrigin(o);
-		} while (isNotBlank(o));
-		return List.of();
+		}
+		return List.copyOf(result);
 	}
 
 	@Cacheable(value = "template-schemas-cache", key = "#tag + #origin")

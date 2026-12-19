@@ -738,7 +738,8 @@ in parallel with `_config/security`: nothing is merged or inherited between them
 credentials, `clientId`, claims, etc. Identity providers without a `mode` are skipped. A token only has to pass
 one of them: it is checked against `_config/security` first (if it has a `mode`), then each `_config/security/*`
 identity provider in tag order, and the first one that validates the token is used for its claims.
-Sub-origins use the identity providers of the nearest origin with any security templates.
+Security configs are only inherited from the parent origin when an origin has no `_config/security` or
+`_config/security/*` configs at all. Otherwise only the configs in the origin are used.
 `JASPER_OVERRIDE_SECURITY_*` overrides only apply to `_config/security`.
 
 | Field                    | Description                                                                                      | Default Value                             |
