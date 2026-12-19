@@ -196,6 +196,14 @@ public class HttpClientFactory {
 		}
 	}
 
+	/**
+	 * A per-request config replaces the client default, so start from this to keep the timeouts.
+	 */
+	public static final RequestConfig DEFAULT_REQUEST_CONFIG = RequestConfig.custom()
+		.setConnectionRequestTimeout(Timeout.ofSeconds(30))
+		.setResponseTimeout(Timeout.ofMinutes(5))
+		.build();
+
 	private CloseableHttpClient getOrCreateClientForTenant(String tenantId, Pool pool) {
 		var key = new PoolKey(tenantId, pool);
 		return clients.computeIfAbsent(key, id -> {
@@ -224,10 +232,7 @@ public class HttpClientFactory {
 				.setContentDecoderRegistry(decoders)
 				.setConnectionManager(cm)
 				.setConnectionManagerShared(true)
-				.setDefaultRequestConfig(RequestConfig.custom()
-					.setConnectionRequestTimeout(Timeout.ofSeconds(30))
-					.setResponseTimeout(Timeout.ofMinutes(5))
-					.build())
+				.setDefaultRequestConfig(DEFAULT_REQUEST_CONFIG)
 				.disableCookieManagement()
 				.disableConnectionState()
 				// Match HC4: don't retry on 429/503, which could replay non-idempotent writes.

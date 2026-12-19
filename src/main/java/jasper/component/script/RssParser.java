@@ -27,6 +27,7 @@ import jasper.plugin.Video;
 import jasper.repository.RefRepository;
 import jasper.security.HostCheck;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.core5.http.HttpHeaders;
 import org.jdom2.input.JDOMParseException;
 import org.slf4j.Logger;
@@ -49,6 +50,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import static jasper.component.HttpClientFactory.DEFAULT_REQUEST_CONFIG;
 import static jasper.config.FeignConfiguration.withLocalJasperPort;
 import static jasper.plugin.Cron.getCron;
 import static jasper.plugin.Feed.getFeed;
@@ -132,6 +134,9 @@ public class RssParser {
 				return;
 			}
 			var request = new HttpGet(uri);
+			request.setConfig(RequestConfig.copy(DEFAULT_REQUEST_CONFIG)
+				.setRedirectsEnabled(config.isFollowRedirects())
+				.build());
 
 			var cachedEtag = config.isDisableEtag() ? null : tagger.getInternalResponse(scriptTag, feed.getOrigin(), feed.getUrl());
 			if (cachedEtag != null) {
@@ -154,6 +159,14 @@ public class RssParser {
 					} else {
 						logger.info("{} Feed {} not modified since {}", feed.getOrigin(), feed.getTitle(), lastScrape);
 					}
+					return;
+				}
+				if (response.getCode() >= 300 && response.getCode() < 400) {
+					var location = response.getFirstHeader(HttpHeaders.LOCATION);
+					var target = location == null ? "" : location.getValue();
+					logger.warn("{} Feed {} redirected ({}) to {}", feed.getOrigin(), feed.getUrl(), response.getCode(), target);
+					tagger.attachError(feed.getUrl(), feed.getOrigin(), "Feed redirected (%d) to %s".formatted(response.getCode(), target),
+						"Update the feed URL or enable Follow Redirects in the feed config.");
 					return;
 				}
 				if (response.getEntity() == null) throw new IOException("Empty feed response: " + response.getCode());

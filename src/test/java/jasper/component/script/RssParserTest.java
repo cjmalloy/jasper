@@ -336,6 +336,50 @@ public class RssParserTest {
 		verify(tagger, never()).internalResponse(any(), any(), any(), any());
 	}
 
+	@Test
+	void testRedirects_DisabledByDefault() throws Exception {
+		setUpValidHttpResponse();
+
+		rssParser.runScript(feedWithAddTag("science", "+user/alice"), "plugin/script/feed");
+
+		var captor = ArgumentCaptor.forClass(HttpGet.class);
+		verify(httpClient).executeOpen(isNull(), captor.capture(), isNull());
+		assertThat(captor.getValue().getConfig().isRedirectsEnabled()).isFalse();
+		assertThat(captor.getValue().getConfig().getResponseTimeout()).isNotNull();
+	}
+
+	@Test
+	void testRedirects_FollowedWhenEnabled() throws Exception {
+		setUpValidHttpResponse();
+		var feed = feedRef("+user/alice");
+		var config = new Feed();
+		config.setFollowRedirects(true);
+		ObjectNode plugins = om.createObjectNode();
+		plugins.set("plugin/script/feed", om.convertValue(config, ObjectNode.class));
+		feed.setPlugins(plugins);
+
+		rssParser.runScript(feed, "plugin/script/feed");
+
+		var captor = ArgumentCaptor.forClass(HttpGet.class);
+		verify(httpClient).executeOpen(isNull(), captor.capture(), isNull());
+		assertThat(captor.getValue().getConfig().isRedirectsEnabled()).isTrue();
+	}
+
+	@Test
+	void testRedirect_NotFollowedAttachesError() throws Exception {
+		setUpValidHttpResponse();
+		when(httpResponse.getCode()).thenReturn(301);
+		var location = mock(Header.class);
+		when(location.getValue()).thenReturn("https://example.com/new-feed");
+		when(httpResponse.getFirstHeader(HttpHeaders.LOCATION)).thenReturn(location);
+
+		rssParser.runScript(feedWithAddTag("science", "+user/alice"), "plugin/script/feed");
+
+		verify(tagger).attachError(eq(FEED_URL), eq(ORIGIN), contains("https://example.com/new-feed"), contains("Follow Redirects"));
+		verify(httpEntity, never()).getContent();
+		verifyNoInteractions(jasperClient);
+	}
+
 	static final String YOUTUBE_FEED = """
 		<?xml version="1.0" encoding="UTF-8"?>
 		<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
