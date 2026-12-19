@@ -9,4 +9,8 @@ public class InvalidPatchException extends RuntimeException {
 	public InvalidPatchException(String type, Throwable cause) {
 		super("Invalid patch for " + type, cause);
 	}
+
+	public InvalidPatchException(String type) {
+		super("Invalid patch for " + type);
+	}
 }

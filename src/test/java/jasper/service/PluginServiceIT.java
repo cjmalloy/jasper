@@ -2,8 +2,10 @@ package jasper.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.github.fge.jsonpatch.JsonPatch;
 import jasper.IntegrationTest;
 import jasper.domain.Plugin;
+import jasper.errors.InvalidPatchException;
 import jasper.errors.InvalidQueryException;
 import jasper.repository.PluginRepository;
 import jasper.repository.filter.TagFilter;
@@ -208,5 +210,42 @@ public class PluginServiceIT {
 			.isInstanceOf(InvalidQueryException.class);
 		assertThatThrownBy(() -> pluginService.page(TagFilter.builder().filter(List.of("config->version:num/after/abc")).build(), PageRequest.of(0, 10)))
 			.isInstanceOf(InvalidQueryException.class);
+	}
+
+	@Test
+	void testPatchCannotRetargetOriginNullConcatenation() throws Exception {
+		plugin("plugin/testnull");
+		var modified = pluginRepository.findOneByQualifiedTag("plugin/testnull").get().getModified();
+
+		var patch = new ObjectMapper().readValue("""
+			[{"op": "replace", "path": "/tag", "value": "plugin/test"},
+			 {"op": "replace", "path": "/origin", "value": null}]""", JsonPatch.class);
+		assertThatThrownBy(() -> pluginService.patch("plugin/testnull", modified, patch))
+			.isInstanceOf(InvalidPatchException.class);
+	}
+
+	@Test
+	void testPatchCannotRetargetOrigin() throws Exception {
+		var mine = new Plugin();
+		mine.setTag("plugin/test");
+		mine.setName("Mine");
+		pluginRepository.save(mine);
+		var other = new Plugin();
+		other.setTag("plugin/test");
+		other.setOrigin("@other");
+		other.setName("Other");
+		pluginRepository.save(other);
+		var modified = pluginRepository.findOneByQualifiedTag("plugin/test").get().getModified();
+
+		var patch = new ObjectMapper().readValue("""
+			[{"op": "replace", "path": "/origin", "value": "@other"},
+			 {"op": "replace", "path": "/name", "value": "Pwned"}]""", JsonPatch.class);
+		assertThatThrownBy(() -> pluginService.patch("plugin/test", modified, patch))
+			.isInstanceOf(InvalidPatchException.class);
+
+		assertThat(pluginRepository.findOneByQualifiedTag("plugin/test").get().getName())
+			.isEqualTo("Mine");
+		assertThat(pluginRepository.findOneByQualifiedTag("plugin/test@other").get().getName())
+			.isEqualTo("Other");
 	}
 }

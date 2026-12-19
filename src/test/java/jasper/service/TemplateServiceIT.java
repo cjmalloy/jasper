@@ -2,13 +2,17 @@ package jasper.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.github.fge.jsonpatch.JsonPatch;
 import jasper.IntegrationTest;
 import jasper.domain.Template;
+import jasper.errors.InvalidPatchException;
 import jasper.errors.InvalidQueryException;
 import jasper.repository.TemplateRepository;
 import jasper.repository.filter.TagFilter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -199,5 +203,41 @@ public class TemplateServiceIT {
 			.isInstanceOf(InvalidQueryException.class);
 		assertThatThrownBy(() -> templateService.page(TagFilter.builder().filter(List.of("config->version:num/after/abc")).build(), PageRequest.of(0, 10)))
 			.isInstanceOf(InvalidQueryException.class);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+		"{\"op\": \"replace\", \"path\": \"/tag\", \"value\": \"other\"}",
+		"{\"op\": \"replace\", \"path\": \"/origin\", \"value\": \"@other\"}",
+		"{\"op\": \"replace\", \"path\": \"/origin\", \"value\": null}",
+	})
+	void testPatchCannotRetargetTagOrOrigin(String retarget) throws Exception {
+		var mine = new Template();
+		mine.setTag("test");
+		mine.setName("Mine");
+		templateRepository.save(mine);
+		var other = new Template();
+		other.setTag("other");
+		other.setName("Other");
+		templateRepository.save(other);
+		var otherOrigin = new Template();
+		otherOrigin.setTag("test");
+		otherOrigin.setOrigin("@other");
+		otherOrigin.setName("Other Origin");
+		templateRepository.save(otherOrigin);
+		var modified = templateRepository.findOneByQualifiedTag("test").get().getModified();
+
+		var patch = new ObjectMapper().readValue("""
+			[%s,
+			 {"op": "replace", "path": "/name", "value": "Pwned"}]""".formatted(retarget), JsonPatch.class);
+		assertThatThrownBy(() -> templateService.patch("test", modified, patch))
+			.isInstanceOf(InvalidPatchException.class);
+
+		assertThat(templateRepository.findOneByQualifiedTag("test").get().getName())
+			.isEqualTo("Mine");
+		assertThat(templateRepository.findOneByQualifiedTag("other").get().getName())
+			.isEqualTo("Other");
+		assertThat(templateRepository.findOneByQualifiedTag("test@other").get().getName())
+			.isEqualTo("Other Origin");
 	}
 }
