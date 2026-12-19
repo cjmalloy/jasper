@@ -670,9 +670,6 @@ It supports the following configuration options:
 | `JASPER_OVERRIDE_SECURITY_SECRET`                   | Override the security secret for all origins.                                                                                                                                          |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SECURITY_JWKS_URI`                 | Override the security jwksUri for all origins.                                                                                                                                         |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SECURITY_SAML_CERTIFICATE`         | Override the security samlCertificate for all origins.                                                                                                                                 |                                                                                                                                                                                                                                                                                                                                  |
-| `JASPER_OVERRIDE_SECURITY_SAML_AUDIENCE`            | Override the security samlAudience for all origins.                                                                                                                                    |                                                                                                                                                                                                                                                                                                                                  |
-| `JASPER_OVERRIDE_SECURITY_SAML_USERNAME`            | Override the security samlUsername for all origins.                                                                                                                                    |                                                                                                                                                                                                                                                                                                                                  |
-| `JASPER_OVERRIDE_SECURITY_SAML_VERIFIED_EMAIL`      | Override the security samlVerifiedEmail for all origins.                                                                                                                               |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SECURITY_USERNAME_CLAIM`           | Override the security usernameClaim for all origins.                                                                                                                                   |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SECURITY_VERIFIED_EMAIL_CLAIM`     | Override the security verifiedEmailClaim for all origins.                                                                                                                              | `unset`                                                                                                                                                                                                                                                                                                                          |
 | `JASPER_OVERRIDE_SECURITY_DEFAULT_USER`             | Override the security defaultUser for all origins.                                                                                                                                     |                                                                                                                                                                                                                                                                                                                                  |
@@ -738,19 +735,11 @@ values if it does not exist. Security settings are inherited from parent origins
 | Field                    | Description                                                                                      | Default Value                             |
 |--------------------------|--------------------------------------------------------------------------------------------------|-------------------------------------------|
 | `mode`                   | Authentication mode (`jwt`, `jwks` or `saml`).                                                   | `""` (none)                               |
-| `clientId`               | Client ID for OAuth2/JWT authentication.                                                         | `""`                                      |
+| `clientId`               | Client ID for OAuth2/JWT authentication, or the SAML Audience (SP entity ID).                    | `""`                                      |
 | `base64Secret`           | Base64 encoded secret for JWT validation.                                                        | `""`                                      |
 | `secret`                 | Plain text secret for JWT validation (alternative to base64Secret).                              | `""`                                      |
 | `jwksUri`                | URI to JWKS endpoint for token validation.                                                       | `""`                                      |
 | `samlCertificate`        | PEM encoded X.509 certificates of the SAML identity provider.                                    | `""`                                      |
-| `samlAudience`           | SAML Audience (SP entity ID). When blank, the assertion must have no Audience.                   | `""`                                      |
-| `samlUsername`           | SAML attribute to use as the username, or `NameID` for the subject NameID.                       | `NameID`                                  |
-| `samlVerifiedEmail`      | SAML attribute for verified email status (must be `true` when set).                              | `""`                                      |
-| `samlAuthorities`        | SAML attribute for user authorities/roles.                                                       | `auth`                                    |
-| `samlReadAccess`         | SAML attribute for read access tags.                                                             | `readAccess`                              |
-| `samlWriteAccess`        | SAML attribute for write access tags.                                                            | `writeAccess`                             |
-| `samlTagReadAccess`      | SAML attribute for tag read access.                                                              | `tagReadAccess`                           |
-| `samlTagWriteAccess`     | SAML attribute for tag write access.                                                             | `tagWriteAccess`                          |
 | `tokenEndpoint`          | OAuth2 token endpoint.                                                                           | `""`                                      |
 | `scimEndpoint`           | SCIM endpoint for user management.                                                               | `""`                                      |
 | `usernameClaim`          | JWT claim to use as the username.                                                                | `sub`                                     |
@@ -843,16 +832,18 @@ To enable SAML Authentication activate the `saml` profile and set the `_config/s
 {
   "mode": "saml",
   "samlCertificate": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----",
-  "samlAudience": "",
-  "samlUsername": "NameID"
+  "clientId": "",
+  "verifiedEmailClaim": ""
 }
 ```
 or set `JASPER_OVERRIDE_SECURITY_MODE` to `saml` and `JASPER_OVERRIDE_SECURITY_SAML_CERTIFICATE`.
 Send the base64 encoded SAML 2.0 Response or Assertion from the identity provider as the `Bearer` token.
 The Response or Assertion must be signed by one of the `samlCertificate` certificates, and encrypted
-assertions are not supported. SAML only uses the `saml*` fields, the JWT fields (`clientId`, `*Claim`, ...)
-are ignored. Multiple attribute values are joined with commas and the AuthnInstant is the login time.
-Activate both the `jwt` and `saml` profiles to pick per origin by `mode`.
+assertions are not supported. SAML reuses the same fields as JWT: `clientId` is the required Audience
+(SP entity ID, when blank the assertion must have no Audience), and SAML attributes are read as claims by
+`usernameClaim`, `verifiedEmailClaim`, `authoritiesClaim` and the `*AccessClaim` fields. The subject NameID
+is the `sub` claim, so the default `usernameClaim` uses it. Multiple attribute values are joined with commas
+and the AuthnInstant is the login time. Activate both the `jwt` and `saml` profiles to pick per origin by `mode`.
 
 If your user management server supports SCIM, you can enable the `scim` profile to manage users.
 Requires the `_config/security` clientId, secret, and scimEndpoint set. Or

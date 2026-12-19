@@ -323,7 +323,7 @@ public interface Config {
 		 */
 		private String mode = "";
 		/**
-		 * Client ID for OAuth2/JWT authentication.
+		 * Client ID for OAuth2/JWT authentication, or the SAML Audience (SP entity ID).
 		 */
 		private String clientId = "";
 		/**
@@ -342,38 +342,6 @@ public interface Config {
 		 * PEM encoded X.509 certificates of the SAML identity provider for signature validation.
 		 */
 		private String samlCertificate = "";
-		/**
-		 * SAML Audience (SP entity ID) required in the assertion. When blank, the assertion must not have an Audience.
-		 */
-		private String samlAudience = "";
-		/**
-		 * SAML attribute to use as the username, or NameID for the subject NameID.
-		 */
-		private String samlUsername = "NameID";
-		/**
-		 * SAML attribute for verified email status. Must be "true" when set.
-		 */
-		private String samlVerifiedEmail = "";
-		/**
-		 * SAML attribute for user authorities/roles.
-		 */
-		private String samlAuthorities = "auth";
-		/**
-		 * SAML attribute for read access tags.
-		 */
-		private String samlReadAccess = "readAccess";
-		/**
-		 * SAML attribute for write access tags.
-		 */
-		private String samlWriteAccess = "writeAccess";
-		/**
-		 * SAML attribute for tag read access.
-		 */
-		private String samlTagReadAccess = "tagReadAccess";
-		/**
-		 * SAML attribute for tag write access.
-		 */
-		private String samlTagWriteAccess = "tagWriteAccess";
 		/**
 		 * OAuth2 token endpoint.
 		 */
@@ -519,44 +487,6 @@ public interface Config {
 		}
 
 		@JsonIgnore
-		public boolean saml() {
-			return "saml".equals(mode);
-		}
-
-		/**
-		 * Claim names of the current mode: SAML attributes or JWT claims.
-		 */
-		@JsonIgnore
-		public String usernameClaim() {
-			return saml() ? samlUsername : usernameClaim;
-		}
-
-		@JsonIgnore
-		public String authoritiesClaim() {
-			return saml() ? samlAuthorities : authoritiesClaim;
-		}
-
-		@JsonIgnore
-		public String readAccessClaim() {
-			return saml() ? samlReadAccess : readAccessClaim;
-		}
-
-		@JsonIgnore
-		public String writeAccessClaim() {
-			return saml() ? samlWriteAccess : writeAccessClaim;
-		}
-
-		@JsonIgnore
-		public String tagReadAccessClaim() {
-			return saml() ? samlTagReadAccess : tagReadAccessClaim;
-		}
-
-		@JsonIgnore
-		public String tagWriteAccessClaim() {
-			return saml() ? samlTagWriteAccess : tagWriteAccessClaim;
-		}
-
-		@JsonIgnore
 		public byte[] getSecretBytes() {
 			if (isNotBlank(secret)) return secret.getBytes();
 			return Base64.getDecoder().decode(base64Secret);
@@ -573,9 +503,6 @@ public interface Config {
 			}
 			if (isNotBlank(security.getJwksUri())) wrapped = wrapped.withJwksUri(security.getJwksUri());
 			if (isNotBlank(security.getSamlCertificate())) wrapped = wrapped.withSamlCertificate(security.getSamlCertificate());
-			if (isNotBlank(security.getSamlAudience())) wrapped = wrapped.withSamlAudience(security.getSamlAudience());
-			if (isNotBlank(security.getSamlUsername())) wrapped = wrapped.withSamlUsername(security.getSamlUsername());
-			if (isNotBlank(security.getSamlVerifiedEmail())) wrapped = wrapped.withSamlVerifiedEmail(security.getSamlVerifiedEmail());
 			if (isNotBlank(security.getUsernameClaim())) wrapped = wrapped.withUsernameClaim(security.getUsernameClaim());
 			if (!"unset".equals(security.getVerifiedEmailClaim())) wrapped = wrapped.withVerifiedEmailClaim(security.getVerifiedEmailClaim());
 			if (isNotBlank(security.getDefaultUser())) wrapped = wrapped.withDefaultUser(security.getDefaultUser());

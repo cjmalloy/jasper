@@ -1129,7 +1129,7 @@ public class Auth {
 			if (props.isAllowAuthHeaders()) {
 				readAccess.addAll(getHeaderQualifiedTags(READ_ACCESS_HEADER));
 			}
-			readAccess.addAll(getClaimQualifiedTags(security().readAccessClaim()));
+			readAccess.addAll(getClaimQualifiedTags(security().getReadAccessClaim()));
 			if (isLoggedIn()) {
 				readAccess.add(getUserTag());
 				readAccess.addAll(selectors(getSubOrigins(), getUser()
@@ -1152,7 +1152,7 @@ public class Auth {
 			if (props.isAllowAuthHeaders()) {
 				writeAccess.addAll(getHeaderQualifiedTags(WRITE_ACCESS_HEADER));
 			}
-			writeAccess.addAll(getClaimQualifiedTags(security().writeAccessClaim()));
+			writeAccess.addAll(getClaimQualifiedTags(security().getWriteAccessClaim()));
 			if (isLoggedIn()) {
 				writeAccess.addAll(selectors(getSubOrigins(), getUser()
 						.map(User::getWriteAccess)
@@ -1174,7 +1174,7 @@ public class Auth {
 			if (props.isAllowAuthHeaders()) {
 				tagReadAccess.addAll(getHeaderQualifiedTags(TAG_READ_ACCESS_HEADER));
 			}
-			tagReadAccess.addAll(getClaimQualifiedTags(security().tagReadAccessClaim()));
+			tagReadAccess.addAll(getClaimQualifiedTags(security().getTagReadAccessClaim()));
 			if (isLoggedIn()) {
 				tagReadAccess.addAll(selectors(getSubOrigins(), getUser()
 						.map(User::getTagReadAccess)
@@ -1196,7 +1196,7 @@ public class Auth {
 			if (props.isAllowAuthHeaders()) {
 				tagWriteAccess.addAll(getHeaderQualifiedTags(TAG_WRITE_ACCESS_HEADER));
 			}
-			tagWriteAccess.addAll(getClaimQualifiedTags(security().tagWriteAccessClaim()));
+			tagWriteAccess.addAll(getClaimQualifiedTags(security().getTagWriteAccessClaim()));
 			if (isLoggedIn()) {
 				tagWriteAccess.addAll(selectors(getSubOrigins(), getUser()
 						.map(User::getTagWriteAccess)

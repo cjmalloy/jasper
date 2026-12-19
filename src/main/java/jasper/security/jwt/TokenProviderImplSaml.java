@@ -49,8 +49,9 @@ import static org.springframework.util.StringUtils.hasText;
 /**
  * Validates a base64 encoded, signed SAML 2.0 Response or Assertion sent as the bearer token.
  * The signature must verify against the IdP certificates in the security samlCertificate.
- * Attributes become claims (multiple values joined with commas) named by the saml* settings,
- * the subject NameID becomes the "NameID" claim and the AuthnInstant becomes "iat".
+ * Attributes become claims (multiple values joined with commas) read by the same *Claim settings as JWT.
+ * The subject NameID becomes "sub", the Issuer "iss", the Audience "aud" and the AuthnInstant "iat".
+ * The security clientId is the required Audience (SP entity ID).
  */
 public class TokenProviderImplSaml extends AbstractTokenProvider {
 	private final Logger logger = LoggerFactory.getLogger(TokenProviderImplSaml.class);
@@ -63,7 +64,7 @@ public class TokenProviderImplSaml extends AbstractTokenProvider {
 		CanonicalizationMethod.EXCLUSIVE,
 		CanonicalizationMethod.INCLUSIVE,
 		"http://www.w3.org/2006/12/xml-c14n11");
-	private static final Set<String> RESERVED_CLAIMS = Set.of("NameID", "Issuer", "Audience", "iat");
+	private static final Set<String> RESERVED_CLAIMS = Set.of("sub", "iss", "aud", "iat");
 
 	Map<String, List<PublicKey>> keys = new ConcurrentHashMap<>();
 	AtomicLong securityGeneration = new AtomicLong();
@@ -172,7 +173,7 @@ public class TokenProviderImplSaml extends AbstractTokenProvider {
 		if (subject == null) throw new SamlException(Kind.MALFORMED, "Missing subject");
 		if (child(subject, SAML_NS, "EncryptedID") != null) throw new SamlException(Kind.UNSUPPORTED, "Encrypted NameID is not supported");
 		var nameId = child(subject, SAML_NS, "NameID");
-		if (nameId != null) claims.put("NameID", nameId.getTextContent().trim());
+		if (nameId != null) claims.put("sub", nameId.getTextContent().trim());
 		for (var confirmation : children(subject, SAML_NS, "SubjectConfirmation")) {
 			expires |= checkTimes(child(confirmation, SAML_NS, "SubjectConfirmationData"), now);
 		}
@@ -180,19 +181,19 @@ public class TokenProviderImplSaml extends AbstractTokenProvider {
 		expires |= checkTimes(conditions, now);
 		if (!expires) throw new SamlException(Kind.MALFORMED, "Assertion has no NotOnOrAfter");
 		var restrictions = conditions == null ? List.<Element>of() : children(conditions, SAML_NS, "AudienceRestriction");
-		if (isBlank(security.getSamlAudience())) {
+		if (isBlank(security.getClientId())) {
 			if (!restrictions.isEmpty()) throw new SamlException(Kind.AUDIENCE, "Invalid Audience");
 		} else {
 			if (restrictions.isEmpty()) throw new SamlException(Kind.AUDIENCE, "Invalid Audience");
 			for (var restriction : restrictions) {
-				if (children(restriction, SAML_NS, "Audience").stream().noneMatch(a -> security.getSamlAudience().equals(a.getTextContent().trim()))) {
+				if (children(restriction, SAML_NS, "Audience").stream().noneMatch(a -> security.getClientId().equals(a.getTextContent().trim()))) {
 					throw new SamlException(Kind.AUDIENCE, "Invalid Audience");
 				}
 			}
-			claims.put("Audience", security.getSamlAudience());
+			claims.put("aud", List.of(security.getClientId()));
 		}
 		var issuer = child(assertion, SAML_NS, "Issuer");
-		if (issuer != null) claims.put("Issuer", issuer.getTextContent().trim());
+		if (issuer != null) claims.put("iss", issuer.getTextContent().trim());
 		var authn = children(assertion, SAML_NS, "AuthnStatement");
 		var issuedAt = authn.isEmpty() ? assertion.getAttribute("IssueInstant") : authn.getFirst().getAttribute("AuthnInstant");
 		if (isNotBlank(issuedAt)) claims.put("iat", instant(issuedAt));
@@ -207,7 +208,7 @@ public class TokenProviderImplSaml extends AbstractTokenProvider {
 				}
 			}
 		}
-		if (isNotBlank(security.getSamlVerifiedEmail()) && !"true".equalsIgnoreCase(String.valueOf(claims.get(security.getSamlVerifiedEmail())))) {
+		if (isNotBlank(security.getVerifiedEmailClaim()) && !"true".equalsIgnoreCase(String.valueOf(claims.get(security.getVerifiedEmailClaim())))) {
 			throw new SamlException(Kind.UNVERIFIED_EMAIL, "Email is not verified");
 		}
 		return new Claims(claims);

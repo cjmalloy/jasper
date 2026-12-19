@@ -87,6 +87,7 @@ class TokenProviderImplSamlTest {
 		security = new SecurityConfig();
 		security.setMode("saml");
 		security.setSamlCertificate(idpCert);
+		security.setVerifiedEmailClaim("");
 		var configs = mock(ConfigCache.class);
 		when(configs.security(anyString())).thenReturn(security);
 		when(configs.getUser(any())).thenReturn(null);
@@ -166,22 +167,28 @@ class TokenProviderImplSamlTest {
 	}
 
 	@Test
-	void testIgnoresJwtFields() throws Exception {
-		security.setClientId("jwt-client");
+	void testClaimSettings() throws Exception {
 		security.setUsernameClaim("email");
 		security.setAuthoritiesClaim("roles");
 		security.setVerifiedEmailClaim("verified_email");
-		var token = signedAssertion("alice");
+		var doc = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		var statement = (Element) doc.getElementsByTagNameNS(SAML_NS, "AttributeStatement").item(0);
+		for (var a : List.of(List.of("email", "bob@example.com"), List.of("roles", "ROLE_MOD"), List.of("verified_email", "true"))) {
+			var attr = append(doc, statement, "Attribute", null);
+			attr.setAttribute("Name", a.get(0));
+			append(doc, attr, "AttributeValue", a.get(1));
+		}
+		sign(doc.getDocumentElement(), idpKey);
 
-		assertThat(tokenProvider.validateToken(token, "")).isTrue();
-		var auth = tokenProvider.getAuthentication(token, "");
-		assertThat(auth.getPrincipal()).isEqualTo("+user/alice");
-		assertThat(auth.getAuthorities()).extracting("authority").contains("ROLE_EDITOR");
+		assertThat(tokenProvider.validateToken(encode(doc), "")).isTrue();
+		var auth = tokenProvider.getAuthentication(encode(doc), "");
+		assertThat(auth.getPrincipal()).isEqualTo("+user/bob");
+		assertThat(auth.getAuthorities()).extracting("authority").contains("ROLE_MOD").doesNotContain("ROLE_EDITOR");
 	}
 
 	@Test
 	void testUsernameAttribute() throws Exception {
-		security.setSamlUsername("uid");
+		security.setUsernameClaim("uid");
 		var doc = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
 		var statement = (Element) doc.getElementsByTagNameNS(SAML_NS, "AttributeStatement").item(0);
 		var uid = append(doc, statement, "Attribute", null);
@@ -280,7 +287,7 @@ class TokenProviderImplSamlTest {
 
 	@Test
 	void testAudience() throws Exception {
-		security.setSamlAudience("jasper");
+		security.setClientId("jasper");
 		var doc = assertion("a1", "alice", "jasper", Instant.now().plusSeconds(300));
 		sign(doc.getDocumentElement(), idpKey);
 		var wrong = assertion("a1", "alice", "other", Instant.now().plusSeconds(300));
@@ -293,7 +300,7 @@ class TokenProviderImplSamlTest {
 
 	@Test
 	void testUnverifiedEmail() throws Exception {
-		security.setSamlVerifiedEmail("verified_email");
+		security.setVerifiedEmailClaim("verified_email");
 
 		assertThat(tokenProvider.validateToken(signedAssertion("alice"), "")).isFalse();
 	}
