@@ -152,4 +152,14 @@ class HostCheckTest {
 			assertThat(hostCheck.validHost(URI.create("https://" + host))).isFalse();
 		}
 	}
+
+	@Test
+	void ipBlacklistAppliesToResolvedAddresses() throws UnknownHostException {
+		when(configs.root()).thenReturn(ServerConfig.builder().hostBlacklist(List.of("93.184.215.14")).build());
+		var addresses = new InetAddress[]{InetAddress.getByName("93.184.215.14")};
+		for (var service : HostCheck.Service.values()) {
+			assertThatThrownBy(() -> hostCheck.checkAddresses(service, "alias.example", addresses))
+				.isInstanceOf(HostCheck.InvalidHostException.class);
+		}
+	}
 }

@@ -63,6 +63,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -335,7 +336,7 @@ class TunnelClientTest {
 		var request = mock(TunnelClient.ProxyRequest.class);
 		tunnelClient.proxy(direct, request);
 		verify(request, never()).go(any());
-		verify(tagger).attachError(eq("http://localhost:38022"), eq(""), anyString(), contains("localhost"));
+		verify(tagger).attachError(eq("http://localhost:38022"), eq(""), startsWith("Fatal error connecting to"), contains("localhost"));
 	}
 
 	@Test

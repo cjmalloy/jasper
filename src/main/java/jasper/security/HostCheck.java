@@ -81,7 +81,11 @@ public class HostCheck {
 				if (bytes.length == 16 && (bytes[0] & 0xfe) == 0xfc) return false;
 			}
 		}
-		return !matches(host, root.getHostBlacklist());
+		if (matches(host, root.getHostBlacklist())) return false;
+		for (var address : addresses) {
+			if (matches(address.getHostAddress(), root.getHostBlacklist())) return false;
+		}
+		return true;
 	}
 
 	private static boolean matches(String host, List<String> patterns) {

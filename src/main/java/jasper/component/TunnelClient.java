@@ -120,6 +120,7 @@ public class TunnelClient {
 	}
 
 	public void proxy(HasTags remote, ProxyRequest request) {
+		var action = hasMatchingTag(remote, "+plugin/origin/tunnel") ? "creating SSH tunnel for" : "connecting to";
 		try {
 			var config = getOrigin(remote);
 			URI url;
@@ -171,17 +172,17 @@ public class TunnelClient {
 			logger.debug("{} Skipping SSH tunnel for {} during cooldown: {}",
 				remote.getOrigin(), remote.getTitle(), remote.getUrl());
 		} catch (RetryableTunnelException e) {
-			logger.info("{} Error creating SSH tunnel for {}: {}",
-				remote.getOrigin(), remote.getTitle(), remote.getUrl());
+			logger.info("{} Error {} {}: {}",
+				remote.getOrigin(), action, remote.getTitle(), remote.getUrl());
 			tagger.attachLogs(remote.getUrl(), remote.getOrigin(),
-				"Error creating SSH tunnel for %s: %s".formatted(
-					remote.getTitle(), remote.getUrl()), getMessage(e));
+				"Error %s %s: %s".formatted(
+					action, remote.getTitle(), remote.getUrl()), getMessage(e));
 		} catch (InvalidTunnelException e) {
-			logger.error("{} Fatal error creating SSH tunnel for {}: {}",
-				remote.getOrigin(), remote.getTitle(), remote.getUrl());
+			logger.error("{} Fatal error {} {}: {}",
+				remote.getOrigin(), action, remote.getTitle(), remote.getUrl());
 			tagger.attachError(remote.getUrl(), remote.getOrigin(),
-				"Fatal error creating SSH tunnel for %s: %s".formatted(
-					remote.getTitle(), remote.getUrl()), getMessage(e));
+				"Fatal error %s %s: %s".formatted(
+					action, remote.getTitle(), remote.getUrl()), getMessage(e));
 		}
 	}
 
@@ -193,6 +194,7 @@ public class TunnelClient {
 	}
 
 	public Reservation reserveProxy(HasTags remote) throws RetryableTunnelException {
+		var action = hasMatchingTag(remote, "+plugin/origin/tunnel") ? "creating SSH tunnel for" : "connecting to";
 		try {
 			var config = getOrigin(remote);
 			URI url;
@@ -240,18 +242,18 @@ public class TunnelClient {
 				remote.getOrigin(), remote.getTitle(), remote.getUrl());
 			throw e;
 		} catch (RetryableTunnelException e) {
-			logger.info("{} Error creating SSH tunnel for {}: {}",
-				remote.getOrigin(), remote.getTitle(), remote.getUrl());
+			logger.info("{} Error {} {}: {}",
+				remote.getOrigin(), action, remote.getTitle(), remote.getUrl());
 			tagger.attachLogs(remote.getUrl(), remote.getOrigin(),
-				"Error creating SSH tunnel for %s: %s".formatted(
-					remote.getTitle(), remote.getUrl()), getMessage(e));
+				"Error %s %s: %s".formatted(
+					action, remote.getTitle(), remote.getUrl()), getMessage(e));
 			throw e;
 		} catch (InvalidTunnelException e) {
-			logger.error("{} Fatal error creating SSH tunnel for {}: {}",
-				remote.getOrigin(), remote.getTitle(), remote.getUrl());
+			logger.error("{} Fatal error {} {}: {}",
+				remote.getOrigin(), action, remote.getTitle(), remote.getUrl());
 			tagger.attachError(remote.getUrl(), remote.getOrigin(),
-				"Fatal error creating SSH tunnel for %s: %s".formatted(
-					remote.getTitle(), remote.getUrl()), getMessage(e));
+				"Fatal error %s %s: %s".formatted(
+					action, remote.getTitle(), remote.getUrl()), getMessage(e));
 			throw e;
 		}
 	}
