@@ -6,6 +6,7 @@ import jasper.IntegrationTest;
 import jasper.component.ProfileManagerScim;
 import jasper.component.dto.ScimEmail;
 import jasper.component.dto.ScimUserResource;
+import jasper.config.Props;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @IntegrationTest
 @TestPropertySource(properties = "spring.profiles.include=scim")
@@ -26,10 +28,66 @@ class ScimClientIT {
 	private ScimClient scimClient;
 
 	@Autowired
+	private TokenClient tokenClient;
+
+	@Autowired
 	private ProfileManagerScim profileManager;
 
 	@Autowired
 	private ObjectMapper objectMapper;
+
+	@Autowired
+	private Props props;
+
+	@Test
+	void onlyMatchingOperatorEndpointsCanUseLoopbackWithoutAWhitelist() throws Exception {
+		var server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+		server.createContext("/token", exchange -> {
+			try (exchange) {
+				var bytes = "{\"access_token\":\"test-token\"}".getBytes(StandardCharsets.UTF_8);
+				exchange.getResponseHeaders().set("Content-Type", "application/json");
+				exchange.sendResponseHeaders(200, bytes.length);
+				exchange.getResponseBody().write(bytes);
+			}
+		});
+		server.createContext("/Users", exchange -> {
+			try (exchange) {
+				var bytes = "{\"Resources\":[]}".getBytes(StandardCharsets.UTF_8);
+				exchange.getResponseHeaders().set("Content-Type", "application/scim+json");
+				exchange.sendResponseHeaders(200, bytes.length);
+				exchange.getResponseBody().write(bytes);
+			}
+		});
+		server.start();
+		var overrides = props.getOverride().getSecurity();
+		var serverOverrides = props.getOverride().getServer();
+		var previousScim = overrides.getScimEndpoint();
+		var previousToken = overrides.getTokenEndpoint();
+		var previousBlacklist = serverOverrides.getHostBlacklist();
+		try {
+			var baseUri = URI.create("http://localhost:" + server.getAddress().getPort());
+			var tokenUri = baseUri.resolve("/token");
+			assertThatThrownBy(() -> tokenClient.tokenService(tokenUri, "client", "fixture", "admin"))
+				.hasRootCauseMessage("Invalid host: localhost");
+			overrides.setTokenEndpoint(tokenUri.toString());
+			assertThatThrownBy(() -> tokenClient.tokenService(baseUri.resolve("/token-other"), "client", "fixture", "admin"))
+				.hasRootCauseMessage("Invalid host: localhost");
+			assertThatThrownBy(() -> scimClient.getUser(baseUri, "test-token", "x"))
+				.hasRootCauseMessage("Invalid host: localhost");
+			var token = tokenClient.tokenService(tokenUri, "client", "fixture", "admin");
+			assertThat(token.getAccess_token()).isEqualTo("test-token");
+			overrides.setScimEndpoint(baseUri.toString());
+			assertThat(scimClient.getUser(baseUri, token.getAccess_token(), "x")).isNotNull();
+			serverOverrides.setHostBlacklist(List.of("localhost"));
+			assertThatThrownBy(() -> scimClient.getUser(baseUri, "test-token", "x"))
+				.hasRootCauseMessage("Invalid host: localhost");
+		} finally {
+			overrides.setScimEndpoint(previousScim);
+			overrides.setTokenEndpoint(previousToken);
+			serverOverrides.setHostBlacklist(previousBlacklist);
+			server.stop(0);
+		}
+	}
 
 	@Test
 	void decodeLookupsAndEncodeCreationThroughFeign() throws Exception {
@@ -60,9 +118,12 @@ class ScimClientIT {
 			}
 		});
 		server.start();
+		var serverOverrides = props.getOverride().getServer();
+		var previousWhitelist = serverOverrides.getScimWhitelist();
 		try {
 			assertThat(profileManager).isNotNull();
 			var baseUri = URI.create("http://localhost:" + server.getAddress().getPort());
+			serverOverrides.setScimWhitelist(List.of("localhost"));
 			var lookup = scimClient.getUser(baseUri, "test-token", "x");
 			assertThat(requestQuery.get()).isEqualTo("filter=userName eq \"x\"");
 			assertThat(lookup.getSchemas()).containsExactly("urn:ietf:params:scim:api:messages:2.0:ListResponse");
@@ -90,6 +151,7 @@ class ScimClientIT {
 				"[\"urn:ietf:params:scim:schemas:core:2.0:User\"]"));
 			assertThat(created.getUserName()).isEqualTo("x");
 		} finally {
+			serverOverrides.setScimWhitelist(previousWhitelist);
 			server.stop(0);
 		}
 	}

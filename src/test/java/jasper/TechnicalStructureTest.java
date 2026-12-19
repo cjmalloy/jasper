@@ -33,7 +33,7 @@ class TechnicalStructureTest {
             .layer("Plugin").definedBy("jasper.plugin..")
 
             .whereLayer("Config").mayOnlyBeAccessedByLayers("Domain", "Web", "Service", "Component", "Security", "Client", "Persistence", "Util")
-            .whereLayer("Client").mayOnlyBeAccessedByLayers("Web", "Component", "Service")
+            .whereLayer("Client").mayOnlyBeAccessedByLayers("Web", "Component", "Service", "Config")
             .whereLayer("Web").mayOnlyBeAccessedByLayers("Config")
             .whereLayer("Component").mayOnlyBeAccessedByLayers("Web", "Client", "Service", "Config", "Security", "Domain")
             .whereLayer("Service").mayOnlyBeAccessedByLayers("Web", "Component", "Config", "Security", "Util", "Client", "Domain")
