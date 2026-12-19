@@ -60,6 +60,7 @@ public class TokenProviderImplSaml extends IdpTokenProvider {
 	static final String SAML_NS = "urn:oasis:names:tc:SAML:2.0:assertion";
 	static final String SAMLP_NS = "urn:oasis:names:tc:SAML:2.0:protocol";
 	static final String SUCCESS = "urn:oasis:names:tc:SAML:2.0:status:Success";
+	static final String BEARER = "urn:oasis:names:tc:SAML:2.0:cm:bearer";
 	private static final Set<String> CANONICALIZATIONS = Set.of(
 		CanonicalizationMethod.EXCLUSIVE,
 		CanonicalizationMethod.INCLUSIVE,
@@ -186,11 +187,11 @@ public class TokenProviderImplSaml extends IdpTokenProvider {
 		if (child(subject, SAML_NS, "EncryptedID") != null) throw new SamlException(Kind.UNSUPPORTED, "Encrypted NameID is not supported");
 		var nameId = child(subject, SAML_NS, "NameID");
 		if (nameId != null) claims.put("sub", nameId.getTextContent().trim());
-		for (var confirmation : children(subject, SAML_NS, "SubjectConfirmation")) {
-			expires |= checkTimes(child(confirmation, SAML_NS, "SubjectConfirmationData"), now);
-		}
+		var confirmations = children(subject, SAML_NS, "SubjectConfirmation");
+		if (!confirmations.isEmpty()) expires |= bearerConfirmation(confirmations, now);
 		var conditions = child(assertion, SAML_NS, "Conditions");
 		expires |= checkTimes(conditions, now);
+		checkConditions(conditions);
 		if (!expires) throw new SamlException(Kind.MALFORMED, "Assertion has no NotOnOrAfter");
 		var restrictions = conditions == null ? List.<Element>of() : children(conditions, SAML_NS, "AudienceRestriction");
 		if (isBlank(security.getClientId())) {
@@ -207,8 +208,10 @@ public class TokenProviderImplSaml extends IdpTokenProvider {
 		var issuer = child(assertion, SAML_NS, "Issuer");
 		if (issuer != null) claims.put("iss", issuer.getTextContent().trim());
 		var authn = children(assertion, SAML_NS, "AuthnStatement");
-		var issuedAt = authn.isEmpty() ? assertion.getAttribute("IssueInstant") : authn.getFirst().getAttribute("AuthnInstant");
-		if (isNotBlank(issuedAt)) claims.put("iat", instant(issuedAt));
+		// IssueInstant is not evidence of a recent login, so only AuthnInstant is used
+		if (!authn.isEmpty() && isNotBlank(authn.getFirst().getAttribute("AuthnInstant"))) {
+			claims.put("iat", instant(authn.getFirst().getAttribute("AuthnInstant")));
+		}
 		for (var statement : children(assertion, SAML_NS, "AttributeStatement")) {
 			for (var attribute : children(statement, SAML_NS, "Attribute")) {
 				var value = String.join(",", children(attribute, SAML_NS, "AttributeValue").stream()
@@ -224,6 +227,40 @@ public class TokenProviderImplSaml extends IdpTokenProvider {
 			throw new SamlException(Kind.UNVERIFIED_EMAIL, "Email is not verified");
 		}
 		return new Claims(claims);
+	}
+
+	/**
+	 * Confirmations are alternatives: at least one must be a bearer confirmation within its time constraints.
+	 * Other methods, such as holder-of-key, require proof this resource server cannot check.
+	 * @return true if the chosen confirmation has a NotOnOrAfter
+	 */
+	private static boolean bearerConfirmation(List<Element> confirmations, Instant now) {
+		SamlException error = null;
+		for (var confirmation : confirmations) {
+			if (!BEARER.equals(confirmation.getAttribute("Method"))) continue;
+			try {
+				return checkTimes(child(confirmation, SAML_NS, "SubjectConfirmationData"), now);
+			} catch (SamlException e) {
+				error = e;
+			}
+		}
+		throw error != null ? error : new SamlException(Kind.UNSUPPORTED, "No bearer subject confirmation");
+	}
+
+	/**
+	 * Conditions that are not enforced must not be accepted.
+	 * OneTimeUse cannot be honoured since the assertion is reused as a bearer token.
+	 * ProxyRestriction only limits issuing new assertions, which this server does not do.
+	 */
+	private static void checkConditions(Element conditions) {
+		if (conditions == null) return;
+		for (var n = conditions.getFirstChild(); n != null; n = n.getNextSibling()) {
+			if (!(n instanceof Element el)) continue;
+			if (!SAML_NS.equals(el.getNamespaceURI())
+				|| !Set.of("AudienceRestriction", "ProxyRestriction").contains(el.getLocalName())) {
+				throw new SamlException(Kind.UNSUPPORTED, "Unsupported condition " + el.getLocalName());
+			}
+		}
 	}
 
 	/**

@@ -21,6 +21,7 @@ import javax.xml.crypto.dsig.CanonicalizationMethod;
 import javax.xml.crypto.dsig.DigestMethod;
 import javax.xml.crypto.dsig.SignatureMethod;
 import javax.xml.crypto.dsig.Transform;
+import javax.xml.crypto.dsig.XMLSignature;
 import javax.xml.crypto.dsig.XMLSignatureFactory;
 import javax.xml.crypto.dsig.dom.DOMSignContext;
 import javax.xml.crypto.dsig.spec.C14NMethodParameterSpec;
@@ -40,11 +41,14 @@ import java.util.Base64;
 import java.util.Date;
 import java.util.List;
 
+import static java.util.Collections.nCopies;
+import static jasper.security.jwt.TokenProviderImplSaml.BEARER;
 import static jasper.security.jwt.TokenProviderImplSaml.SAMLP_NS;
 import static jasper.security.jwt.TokenProviderImplSaml.SAML_NS;
 import static jasper.security.jwt.TokenProviderImplSaml.SUCCESS;
 import static javax.xml.XMLConstants.XMLNS_ATTRIBUTE_NS_URI;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -137,12 +141,16 @@ class TokenProviderImplSamlTest {
 	}
 
 	void sign(Element el, PrivateKey key) throws Exception {
+		sign(el, key, 1);
+	}
+
+	void sign(Element el, PrivateKey key, int references) throws Exception {
 		var f = XMLSignatureFactory.getInstance("DOM");
 		var ref = f.newReference("#" + el.getAttribute("ID"), f.newDigestMethod(DigestMethod.SHA256, null),
 			List.of(f.newTransform(Transform.ENVELOPED, (TransformParameterSpec) null),
 				f.newTransform(CanonicalizationMethod.EXCLUSIVE, (TransformParameterSpec) null)), null, null);
 		var si = f.newSignedInfo(f.newCanonicalizationMethod(CanonicalizationMethod.EXCLUSIVE, (C14NMethodParameterSpec) null),
-			f.newSignatureMethod(SignatureMethod.RSA_SHA256, null), List.of(ref));
+			f.newSignatureMethod(SignatureMethod.RSA_SHA256, null), nCopies(references, ref));
 		var ctx = new DOMSignContext(key, el, el.getFirstChild().getNextSibling());
 		ctx.setIdAttributeNS(el, null, "ID");
 		f.newXMLSignature(si, null).sign(ctx);
@@ -284,6 +292,80 @@ class TokenProviderImplSamlTest {
 	}
 
 	@Test
+	void testDuplicateId() throws Exception {
+		var doc = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		sign(doc.getDocumentElement(), idpKey);
+		append(doc, doc.getDocumentElement(), "Advice", null).setAttribute("ID", "a1");
+
+		assertThatThrownBy(() -> tokenProvider.verify(encode(doc), "", security)).hasMessage("Duplicate ID");
+	}
+
+	@Test
+	void testUnsupportedTransform() throws Exception {
+		var doc = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		sign(doc.getDocumentElement(), idpKey);
+		((Element) doc.getElementsByTagNameNS(XMLSignature.XMLNS, "Transform").item(1)).setAttribute("Algorithm", Transform.BASE64);
+
+		assertThatThrownBy(() -> tokenProvider.verify(encode(doc), "", security)).hasMessage("Unsupported transform " + Transform.BASE64);
+	}
+
+	@Test
+	void testMultipleReferences() throws Exception {
+		var doc = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		sign(doc.getDocumentElement(), idpKey, 2);
+
+		assertThatThrownBy(() -> tokenProvider.verify(encode(doc), "", security)).hasMessage("Signature must have exactly one reference");
+	}
+
+	Element confirmation(Document doc, String method, Instant notOnOrAfter) {
+		var subject = (Element) doc.getElementsByTagNameNS(SAML_NS, "Subject").item(0);
+		var c = append(doc, subject, "SubjectConfirmation", null);
+		c.setAttribute("Method", method);
+		append(doc, c, "SubjectConfirmationData", null).setAttribute("NotOnOrAfter", notOnOrAfter.toString());
+		return c;
+	}
+
+	@Test
+	void testSubjectConfirmation() throws Exception {
+		var hok = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		confirmation(hok, "urn:oasis:names:tc:SAML:2.0:cm:holder-of-key", Instant.now().plusSeconds(300));
+		sign(hok.getDocumentElement(), idpKey);
+		var bearer = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		confirmation(bearer, BEARER, Instant.now().minusSeconds(1));
+		confirmation(bearer, BEARER, Instant.now().plusSeconds(300));
+		sign(bearer.getDocumentElement(), idpKey);
+		var expired = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		confirmation(expired, BEARER, Instant.now().minusSeconds(1));
+		sign(expired.getDocumentElement(), idpKey);
+
+		assertThat(tokenProvider.validateToken(encode(hok), "")).isFalse();
+		assertThat(tokenProvider.validateToken(encode(bearer), "")).isTrue();
+		assertThat(tokenProvider.validateToken(encode(expired), "")).isFalse();
+	}
+
+	@Test
+	void testUnsupportedConditions() throws Exception {
+		for (var name : List.of("OneTimeUse", "Condition")) {
+			var doc = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+			append(doc, (Element) doc.getElementsByTagNameNS(SAML_NS, "Conditions").item(0), name, null);
+			sign(doc.getDocumentElement(), idpKey);
+
+			assertThat(tokenProvider.validateToken(encode(doc), "")).isFalse();
+		}
+	}
+
+	@Test
+	void testNoAuthnStatement() throws Exception {
+		var doc = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		var authn = doc.getElementsByTagNameNS(SAML_NS, "AuthnStatement").item(0);
+		authn.getParentNode().removeChild(authn);
+		sign(doc.getDocumentElement(), idpKey);
+
+		var auth = (JwtAuthentication) tokenProvider.getAuthentication(encode(doc), "");
+		assertThat(auth.getClaims().getIssuedAt()).isNull();
+	}
+
+	@Test
 	void testExpired() throws Exception {
 		var doc = assertion("a1", "alice", null, Instant.now().minusSeconds(1));
 		sign(doc.getDocumentElement(), idpKey);
@@ -363,5 +445,32 @@ class TokenProviderImplSamlTest {
 		assertThat(saml.getPrincipal()).isEqualTo("+user/alice");
 		assertThat(saml.getSecurity().getIdp()).isEqualTo("_config/security/saml");
 		assertThat(tokenProviders.validateToken(encode(assertion("a1", "alice", null, Instant.now().plusSeconds(300))), "")).isFalse();
+	}
+
+	@Test
+	void testSwitchRoutesByOrigin() throws Exception {
+		var secret = "jwt-secret-jwt-secret-jwt-secret-jwt-secret-jwt-secret-jwt-secret!";
+		var jwtSecurity = new SecurityConfig().withMode("jwt").withSecret(secret).withVerifiedEmailClaim("");
+		var configs = tokenProvider.configs;
+		when(configs.security("@jwt")).thenReturn(jwtSecurity);
+		var jwtProvider = new TokenProviderImpl(new Props(), configs, new SecurityMetersService(new SimpleMeterRegistry()), null);
+		var tokenProviders = new TokenProviderImplSwitch(jwtProvider, tokenProvider);
+		var claims = new JWTClaimsSet.Builder().subject("carol").expirationTime(new Date(System.currentTimeMillis() + 60_000)).build();
+		var jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS512), claims);
+		jwt.sign(new MACSigner(secret.getBytes()));
+		var saml = signedAssertion("alice");
+
+		assertThat(tokenProviders.validateToken(jwt.serialize(), "@jwt")).isTrue();
+		assertThat(tokenProviders.getAuthentication(jwt.serialize(), "@jwt").getPrincipal()).isEqualTo("+user/carol@jwt");
+		assertThat(tokenProviders.validateToken(saml, "@jwt")).isFalse();
+		assertThat(tokenProviders.validateToken(saml, "@saml")).isTrue();
+		assertThat(tokenProviders.getAuthentication(saml, "@saml").getPrincipal()).isEqualTo("+user/alice@saml");
+		assertThat(tokenProviders.validateToken(jwt.serialize(), "@saml")).isFalse();
+
+		when(configs.security("@jwt")).thenReturn(jwtSecurity.withMode("saml").withSamlCertificate(idpCert));
+
+		assertThat(tokenProviders.validateToken(jwt.serialize(), "@jwt")).isFalse();
+		assertThat(tokenProviders.validateToken(saml, "@jwt")).isTrue();
+		assertThat(tokenProviders.getAuthentication(saml, "@jwt").getPrincipal()).isEqualTo("+user/alice@jwt");
 	}
 }

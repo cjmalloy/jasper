@@ -454,7 +454,14 @@ public class ConfigCache {
 				var result = new ArrayList<SecurityConfig>();
 				for (var t : idps) {
 					var merged = ((ObjectNode) base).deepCopy();
-					if (t.getConfig() != null) merged.setAll(t.getConfig());
+					if (t.getConfig() != null) {
+						if (t.getConfig().has("secret") || t.getConfig().has("base64Secret")) {
+							// Overriding either secret replaces both, as with env overrides
+							merged.remove("secret");
+							merged.remove("base64Secret");
+						}
+						merged.setAll(t.getConfig());
+					}
 					try {
 						var idp = objectMapper.convertValue(merged, SecurityConfig.class).withIdp(t.getTag());
 						if (isNotBlank(idp.getMode())) result.add(idp);

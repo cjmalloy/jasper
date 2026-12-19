@@ -68,6 +68,17 @@ public class ConfigCacheIT {
 	}
 
 	@Test
+	void testIdentityProviders_SecretReplacesInheritedSecret() throws Exception {
+		template("_config/security", "@a", "{\"mode\":\"jwt\",\"secret\":\"base\"}");
+		template("_config/security/other", "@a", "{\"base64Secret\":\"b3RoZXI=\"}");
+
+		var idp = configCache.identityProviders("@a").getFirst();
+
+		assertThat(idp.getSecret()).isEmpty();
+		assertThat(new String(idp.getSecretBytes())).isEqualTo("other");
+	}
+
+	@Test
 	void testIdentityProviders_InheritedFromParentOrigin() throws Exception {
 		template("_config/security/saml", "@a", "{\"mode\":\"saml\"}");
 
