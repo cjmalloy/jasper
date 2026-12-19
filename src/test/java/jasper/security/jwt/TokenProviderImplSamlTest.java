@@ -11,6 +11,8 @@ import jasper.component.ConfigCache;
 import jasper.config.Config.SecurityConfig;
 import jasper.config.Props;
 import jasper.management.SecurityMetersService;
+import jasper.security.jwt.TokenProviderImplSaml.Kind;
+import jasper.security.jwt.TokenProviderImplSaml.SamlException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -345,6 +347,94 @@ class TokenProviderImplSamlTest {
 		var data = append(doc, c, "SubjectConfirmationData", null);
 		if (notOnOrAfter != null) data.setAttribute("NotOnOrAfter", notOnOrAfter.toString());
 		return c;
+	}
+
+	Element confirmation(Document doc, String method, Instant notBefore, Instant notOnOrAfter) {
+		var c = confirmation(doc, method, notOnOrAfter);
+		((Element) c.getFirstChild()).setAttribute("NotBefore", notBefore.toString());
+		return c;
+	}
+
+	Kind rejection(Document doc) throws Exception {
+		sign(doc.getDocumentElement(), idpKey);
+		var token = encode(doc);
+		assertThat(tokenProvider.validateToken(token, "")).isFalse();
+		try {
+			tokenProvider.verify(token, "", security);
+		} catch (SamlException e) {
+			return e.kind;
+		}
+		throw new AssertionError("Assertion was accepted");
+	}
+
+	boolean accepted(Document doc) throws Exception {
+		sign(doc.getDocumentElement(), idpKey);
+		return tokenProvider.validateToken(encode(doc), "");
+	}
+
+	@Test
+	void testConditionsNotBefore() throws Exception {
+		var future = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		((Element) future.getElementsByTagNameNS(SAML_NS, "Conditions").item(0)).setAttribute("NotBefore", Instant.now().plusSeconds(60).toString());
+		var past = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		((Element) past.getElementsByTagNameNS(SAML_NS, "Conditions").item(0)).setAttribute("NotBefore", Instant.now().minusSeconds(60).toString());
+		var invalid = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		((Element) invalid.getElementsByTagNameNS(SAML_NS, "Conditions").item(0)).setAttribute("NotBefore", "tomorrow");
+
+		assertThat(rejection(future)).isEqualTo(Kind.INVALID);
+		assertThat(accepted(past)).isTrue();
+		assertThat(rejection(invalid)).isEqualTo(Kind.MALFORMED);
+	}
+
+	@Test
+	void testConditionsNotBeforeEnforcedWithBearerConfirmation() throws Exception {
+		var doc = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		((Element) doc.getElementsByTagNameNS(SAML_NS, "Conditions").item(0)).setAttribute("NotBefore", Instant.now().plusSeconds(60).toString());
+		confirmation(doc, BEARER, Instant.now().plusSeconds(300));
+
+		assertThat(rejection(doc)).isEqualTo(Kind.INVALID);
+	}
+
+	@Test
+	void testBearerConfirmationNotBefore() throws Exception {
+		var future = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		confirmation(future, BEARER, Instant.now().plusSeconds(60), Instant.now().plusSeconds(300));
+		var past = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		confirmation(past, BEARER, Instant.now().minusSeconds(60), Instant.now().plusSeconds(300));
+		var alternative = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		confirmation(alternative, BEARER, Instant.now().plusSeconds(60), Instant.now().plusSeconds(300));
+		confirmation(alternative, BEARER, Instant.now().plusSeconds(300));
+
+		assertThat(rejection(future)).isEqualTo(Kind.INVALID);
+		assertThat(accepted(past)).isTrue();
+		assertThat(accepted(alternative)).isTrue();
+	}
+
+	@Test
+	void testAlternativeBearerConfirmations() throws Exception {
+		var validFirst = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		confirmation(validFirst, BEARER, Instant.now().plusSeconds(300));
+		confirmation(validFirst, BEARER, Instant.now().minusSeconds(1));
+		var mixed = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		confirmation(mixed, "urn:oasis:names:tc:SAML:2.0:cm:holder-of-key", Instant.now().minusSeconds(1));
+		confirmation(mixed, BEARER, Instant.now().plusSeconds(300));
+		confirmation(mixed, "urn:oasis:names:tc:SAML:2.0:cm:sender-vouches", null);
+		var hokOnlyValid = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		confirmation(hokOnlyValid, "urn:oasis:names:tc:SAML:2.0:cm:holder-of-key", Instant.now().plusSeconds(300));
+		confirmation(hokOnlyValid, BEARER, Instant.now().minusSeconds(1));
+		var noBearer = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		confirmation(noBearer, "urn:oasis:names:tc:SAML:2.0:cm:holder-of-key", Instant.now().plusSeconds(300));
+		confirmation(noBearer, "urn:oasis:names:tc:SAML:2.0:cm:sender-vouches", Instant.now().plusSeconds(300));
+		var allInvalid = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		confirmation(allInvalid, BEARER, Instant.now().plusSeconds(60), Instant.now().plusSeconds(300));
+		confirmation(allInvalid, BEARER, null);
+		confirmation(allInvalid, BEARER, Instant.now().minusSeconds(1));
+
+		assertThat(accepted(validFirst)).isTrue();
+		assertThat(accepted(mixed)).isTrue();
+		assertThat(rejection(hokOnlyValid)).isEqualTo(Kind.EXPIRED);
+		assertThat(rejection(noBearer)).isEqualTo(Kind.UNSUPPORTED);
+		assertThat(rejection(allInvalid)).isEqualTo(Kind.EXPIRED);
 	}
 
 	@Test
