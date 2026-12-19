@@ -656,4 +656,17 @@ class TokenProviderImplSamlTest {
 		assertThat(tokenProvider.validateToken(encode(doc), "")).isFalse();
 		assertThatThrownBy(() -> tokenProvider.verify(encode(doc), "", security)).hasMessageContaining("Unsupported SAML version");
 	}
+
+	@Test
+	void testAudienceClaim() throws Exception {
+		security.setClientId("jasper");
+		var doc = assertion("a1", "alice", "jasper", Instant.now().plusSeconds(300));
+		var restriction = (Element) doc.getElementsByTagNameNS(SAML_NS, "AudienceRestriction").item(0);
+		append(doc, restriction, "Audience", "other");
+		sign(doc.getDocumentElement(), idpKey);
+
+		var auth = (JwtAuthentication) tokenProvider.getAuthentication(encode(doc), "");
+
+		assertThat(auth.getClaims().get("aud")).isEqualTo(List.of("jasper", "other"));
+	}
 }

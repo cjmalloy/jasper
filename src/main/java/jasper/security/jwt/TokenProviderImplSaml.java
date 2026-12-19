@@ -200,12 +200,13 @@ public class TokenProviderImplSaml extends IdpTokenProvider {
 			if (!restrictions.isEmpty()) throw new SamlException(Kind.AUDIENCE, "Invalid Audience");
 		} else {
 			if (restrictions.isEmpty()) throw new SamlException(Kind.AUDIENCE, "Invalid Audience");
+			var audience = new LinkedHashSet<String>();
 			for (var restriction : restrictions) {
-				if (children(restriction, SAML_NS, "Audience").stream().noneMatch(a -> security.getClientId().equals(a.getTextContent().trim()))) {
-					throw new SamlException(Kind.AUDIENCE, "Invalid Audience");
-				}
+				var values = children(restriction, SAML_NS, "Audience").stream().map(a -> a.getTextContent().trim()).toList();
+				if (!values.contains(security.getClientId())) throw new SamlException(Kind.AUDIENCE, "Invalid Audience");
+				audience.addAll(values);
 			}
-			claims.put("aud", List.of(security.getClientId()));
+			claims.put("aud", List.copyOf(audience));
 		}
 		var issuer = child(assertion, SAML_NS, "Issuer");
 		if (issuer != null) claims.put("iss", issuer.getTextContent().trim());
