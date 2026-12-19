@@ -247,6 +247,7 @@ class TokenProviderImplSamlTest {
 		response.setAttributeNS(XMLNS_ATTRIBUTE_NS_URI, "xmlns:samlp", SAMLP_NS);
 		response.setAttributeNS(XMLNS_ATTRIBUTE_NS_URI, "xmlns:saml", SAML_NS);
 		response.setAttribute("ID", "r1");
+		response.setAttribute("Version", "2.0");
 		var issuer = doc.createElementNS(SAML_NS, "saml:Issuer");
 		issuer.setTextContent("https://idp.example.com");
 		response.appendChild(issuer);
@@ -625,5 +626,34 @@ class TokenProviderImplSamlTest {
 		authn.setAttribute("AuthnInstant", Instant.now().plusSeconds(1800).toString());
 		sign(doc.getDocumentElement(), idpKey);
 		assertThat(tokenProvider.validateToken(encode(doc), "")).isFalse();
+	}
+
+	@Test
+	void testUnsupportedVersion() throws Exception {
+		var doc = assertion("a1", "alice", null, Instant.now().plusSeconds(300));
+		doc.getDocumentElement().setAttribute("Version", "1.0");
+		sign(doc.getDocumentElement(), idpKey);
+
+		assertThat(tokenProvider.validateToken(encode(doc), "")).isFalse();
+		assertThatThrownBy(() -> tokenProvider.verify(encode(doc), "", security)).hasMessageContaining("Unsupported SAML version");
+	}
+
+	@Test
+	void testUnsupportedResponseVersion() throws Exception {
+		var doc = assertion("a1", "bob", null, Instant.now().plusSeconds(300));
+		var response = doc.createElementNS(SAMLP_NS, "samlp:Response");
+		response.setAttributeNS(XMLNS_ATTRIBUTE_NS_URI, "xmlns:samlp", SAMLP_NS);
+		response.setAttributeNS(XMLNS_ATTRIBUTE_NS_URI, "xmlns:saml", SAML_NS);
+		response.setAttribute("ID", "r1");
+		var status = doc.createElementNS(SAMLP_NS, "samlp:Status");
+		var code = doc.createElementNS(SAMLP_NS, "samlp:StatusCode");
+		code.setAttribute("Value", SUCCESS);
+		status.appendChild(code);
+		response.appendChild(status);
+		response.appendChild(doc.replaceChild(response, doc.getDocumentElement()));
+		sign(response, idpKey);
+
+		assertThat(tokenProvider.validateToken(encode(doc), "")).isFalse();
+		assertThatThrownBy(() -> tokenProvider.verify(encode(doc), "", security)).hasMessageContaining("Unsupported SAML version");
 	}
 }

@@ -102,7 +102,7 @@ public class TokenProviderImplSaml extends IdpTokenProvider {
 		try {
 			return Check.valid(verify(token, origin, idp));
 		} catch (SamlException e) {
-			logger.trace(INVALID_SAML_TOKEN, e);
+			logger.trace("{} " + INVALID_SAML_TOKEN, origin, e);
 			return switch (e.kind) {
 				case MALFORMED -> Check.invalid(false, securityMetersService::trackTokenMalformed);
 				case UNSUPPORTED -> Check.invalid(false, securityMetersService::trackTokenUnsupported);
@@ -170,6 +170,8 @@ public class TokenProviderImplSaml extends IdpTokenProvider {
 		} else {
 			throw new SamlException(Kind.MALFORMED, "Not a SAML Response or Assertion");
 		}
+		version(root);
+		version(assertion);
 		return claims(assertion, security);
 	}
 
@@ -281,6 +283,10 @@ public class TokenProviderImplSaml extends IdpTokenProvider {
 		if (isBlank(notOnOrAfter)) return false;
 		if (!now.isBefore(instant(notOnOrAfter))) throw new SamlException(Kind.EXPIRED, "Assertion expired");
 		return true;
+	}
+
+	private static void version(Element el) {
+		if (!"2.0".equals(el.getAttribute("Version"))) throw new SamlException(Kind.UNSUPPORTED, "Unsupported SAML version " + el.getAttribute("Version"));
 	}
 
 	private static Instant instant(String value) {
