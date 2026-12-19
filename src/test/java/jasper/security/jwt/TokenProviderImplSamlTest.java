@@ -611,4 +611,19 @@ class TokenProviderImplSamlTest {
 		assertThat(meterRegistry.get("security.authentication.invalid-tokens").tag("cause", "invalid-signature").counter().count()).isEqualTo(1);
 		assertThat(invalidTokens()).isEqualTo(1);
 	}
+
+	@Test
+	void testFutureAuthnInstant() throws Exception {
+		var doc = assertion("a1", "alice", null, Instant.now().plusSeconds(3600));
+		var authn = (Element) doc.getElementsByTagNameNS(SAML_NS, "AuthnStatement").item(0);
+		authn.setAttribute("AuthnInstant", Instant.now().plusSeconds(30).toString());
+		sign(doc.getDocumentElement(), idpKey);
+		assertThat(tokenProvider.validateToken(encode(doc), "")).isTrue();
+
+		doc = assertion("a1", "alice", null, Instant.now().plusSeconds(3600));
+		authn = (Element) doc.getElementsByTagNameNS(SAML_NS, "AuthnStatement").item(0);
+		authn.setAttribute("AuthnInstant", Instant.now().plusSeconds(1800).toString());
+		sign(doc.getDocumentElement(), idpKey);
+		assertThat(tokenProvider.validateToken(encode(doc), "")).isFalse();
+	}
 }

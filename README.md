@@ -853,7 +853,7 @@ assertions are not supported. SAML reuses the same fields as JWT: `clientId` is 
 (SP entity ID, when blank the assertion must have no Audience), and SAML attributes are read as claims by
 `usernameClaim`, `verifiedEmailClaim`, `authoritiesClaim` and the `*AccessClaim` fields. The subject NameID
 is the `sub` claim, so the default `usernameClaim` uses it. Multiple attribute values, including repeated attributes, are joined with commas
-and the AuthnInstant is the login time (assertions without an AuthnStatement have none). Subject confirmations
+and the AuthnInstant is the login time (assertions without an AuthnStatement have none, and an AuthnInstant more than 60 seconds in the future is rejected). Subject confirmations
 must include a `bearer` confirmation with its own unexpired `NotOnOrAfter`. `OneTimeUse` and unknown conditions are rejected, since
 the assertion is reused as a Bearer token until it expires. Activate both the `jwt` and `saml` profiles to use `jwt`, `jwks` and `saml`
 identity providers in the same origin, for example `_config/security` with `jwks` and `_config/security/saml` with `saml`.

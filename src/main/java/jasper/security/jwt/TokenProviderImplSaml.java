@@ -27,6 +27,7 @@ import java.security.PublicKey;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -172,6 +173,8 @@ public class TokenProviderImplSaml extends IdpTokenProvider {
 		return claims(assertion, security);
 	}
 
+	static final Duration AUTHN_CLOCK_SKEW = Duration.ofSeconds(60);
+
 	private Claims claims(Element assertion, SecurityConfig security) {
 		var now = Instant.now();
 		var claims = new HashMap<String, Object>();
@@ -207,7 +210,10 @@ public class TokenProviderImplSaml extends IdpTokenProvider {
 		var authn = children(assertion, SAML_NS, "AuthnStatement");
 		// IssueInstant is not evidence of a recent login, so only AuthnInstant is used
 		if (!authn.isEmpty() && isNotBlank(authn.getFirst().getAttribute("AuthnInstant"))) {
-			claims.put("iat", instant(authn.getFirst().getAttribute("AuthnInstant")));
+			var authnInstant = instant(authn.getFirst().getAttribute("AuthnInstant"));
+			// A future login time would stay fresh until it passes, only allow for clock skew
+			if (authnInstant.isAfter(now.plus(AUTHN_CLOCK_SKEW))) throw new SamlException(Kind.INVALID, "AuthnInstant is in the future");
+			claims.put("iat", authnInstant);
 		}
 		// Repeated attributes are aggregated, Name and FriendlyName are aliases of the same values
 		var attributes = new LinkedHashMap<String, List<String>>();
