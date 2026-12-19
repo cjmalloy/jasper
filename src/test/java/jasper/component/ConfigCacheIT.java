@@ -94,7 +94,7 @@ public class ConfigCacheIT {
 		assertThat(idps).extracting("idp").containsExactly("_config/security/saml");
 		assertThat(idps.getFirst().getClientId()).isEqualTo("b");
 
-		templateRepository.deleteAll(templateRepository.findAllByTagPrefixAndOrigin("_config/security/", "@a.b"));
+		templateRepository.deleteAll(templateRepository.findAll().stream().filter(t -> t.getOrigin().equals("@a.b")).toList());
 		template("_config/security", "@a.b", "{\"mode\":\"jwt\",\"clientId\":\"b\"}");
 		configCache.clearTemplateCache();
 
