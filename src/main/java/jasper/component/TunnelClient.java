@@ -296,6 +296,15 @@ public class TunnelClient {
 		var port = remote.port();
 		try {
 			return tunnels.compute(remote, (k, v) -> {
+				if (v != null && v.client.isOpen()) {
+					// Re-check the connected peer against current policy without DNS, so a lookup failure can't break a live tunnel
+					try {
+						hostCheck.checkAddresses(JASPER, host, v.peer);
+					} catch (InvalidHostException e) {
+						throw new InvalidTunnelException(e.getMessage(), e);
+					}
+					return new TunnelInfo(v.tunnelPort, v.connections + 1, v.client, v.peer);
+				}
 				var cooldown = cooldowns.get(remote);
 				if (cooldown != null && cooldown.isAfter(Instant.now())) {
 					throw new RuntimeException(new TunnelCooldownException("SSH tunnel to " + remote + " is cooling down until " + cooldown));
@@ -303,10 +312,6 @@ public class TunnelClient {
 				InetAddress address;
 				try {
 					address = hostCheck.resolve(JASPER, host)[0];
-					if (v != null && v.client.isOpen()) {
-						hostCheck.checkAddresses(JASPER, host, v.peer);
-						return new TunnelInfo(v.tunnelPort, v.connections + 1, v.client, v.peer);
-					}
 				} catch (InvalidHostException e) {
 					throw new InvalidTunnelException(e.getMessage(), e);
 				} catch (UnknownHostException e) {

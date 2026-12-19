@@ -32,6 +32,7 @@ import java.io.IOException;
 import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.NoRouteToHostException;
+import java.net.UnknownHostException;
 import java.nio.channels.UnresolvedAddressException;
 import java.security.KeyPairGenerator;
 import java.time.Instant;
@@ -350,7 +351,7 @@ class TunnelClientTest {
 			try (var reservation = tunnelClient.reserveProxy(remote)) {
 				assertThat(reservation.tunneled()).isTrue();
 				when(configs.root()).thenReturn(ServerConfig.builder().build());
-				doReturn(new InetAddress[]{InetAddress.getByName("93.184.215.14")}).when(hostCheck).resolve(JASPER, "example.com");
+				lenient().doReturn(new InetAddress[]{InetAddress.getByName("93.184.215.14")}).when(hostCheck).resolve(JASPER, "example.com");
 				assertThatThrownBy(() -> tunnelClient.reserveProxy(remote))
 					.isInstanceOf(InvalidTunnelException.class).hasCauseInstanceOf(HostCheck.InvalidHostException.class);
 			}
@@ -365,7 +366,7 @@ class TunnelClientTest {
 			clients.when(SshClient::setUpDefaultClient).thenReturn(client);
 			var reservation = tunnelClient.reserveProxy(remote);
 			var second = tunnelClient.reserveProxy(remote);
-			doThrow(new HostCheck.InvalidHostException("example.com")).when(hostCheck).resolve(JASPER, "example.com");
+			when(configs.root()).thenReturn(ServerConfig.builder().hostBlacklist(List.of("example.com")).build());
 			assertThatThrownBy(() -> tunnelClient.reserveProxy(remote)).isInstanceOf(InvalidTunnelException.class);
 			remote.setTags(List.of("+user/other", "+plugin/origin/tunnel"));
 			reservation.close();
@@ -374,6 +375,24 @@ class TunnelClientTest {
 			second.close();
 			assertThat(tunnelClient.tunnels.values()).extracting(TunnelClient.TunnelInfo::connections).containsExactly(0);
 		}
+	}
+
+	@Test
+	void openTunnelIsReusedWhenDnsFails() throws Exception {
+		var client = forwardingClient();
+		when(client.isOpen()).thenReturn(true);
+		try (MockedStatic<SshClient> clients = mockStatic(SshClient.class)) {
+			clients.when(SshClient::setUpDefaultClient).thenReturn(client);
+			try (var first = tunnelClient.reserveProxy(remote)) {
+				lenient().doThrow(new UnknownHostException("example.com")).when(hostCheck).resolve(JASPER, "example.com");
+				try (var second = tunnelClient.reserveProxy(remote)) {
+					assertThat(second.url()).isEqualTo(first.url());
+				}
+			}
+			clients.verify(SshClient::setUpDefaultClient, times(1));
+		}
+		assertThat(tunnelClient.cooldowns).isEmpty();
+		verifyNoInteractions(tagger);
 	}
 
 	@ParameterizedTest
