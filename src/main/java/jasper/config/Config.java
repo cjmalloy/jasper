@@ -314,6 +314,7 @@ public interface Config {
 
 	/**
 	 * Tenant Config installed to _config/security template in each tenant.
+	 * Additional identity providers can be installed to _config/security/* templates.
 	 */
 	@Getter
 	@Setter
@@ -323,11 +324,16 @@ public interface Config {
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	class SecurityConfig implements Serializable {
 		/**
-		 * Authentication mode (jwt or jwks).
+		 * Template tag of this identity provider: _config/security or _config/security/*.
+		 */
+		@JsonIgnore
+		private String idp = "_config/security";
+		/**
+		 * Authentication mode (jwt, jwks or saml).
 		 */
 		private String mode = "";
 		/**
-		 * Client ID for OAuth2/JWT authentication.
+		 * Client ID for OAuth2/JWT authentication, or the SAML Audience (SP entity ID).
 		 */
 		private String clientId = "";
 		/**
@@ -342,6 +348,10 @@ public interface Config {
 		 * URI to JWKS endpoint for token validation.
 		 */
 		private String jwksUri = "";
+		/**
+		 * PEM encoded X.509 certificates of the SAML identity provider for signature validation.
+		 */
+		private String samlCertificate = "";
 		/**
 		 * OAuth2 token endpoint.
 		 */
@@ -502,6 +512,7 @@ public interface Config {
 				wrapped = wrapped.withSecret(security.getSecret());
 			}
 			if (isNotBlank(security.getJwksUri())) wrapped = wrapped.withJwksUri(security.getJwksUri());
+			if (isNotBlank(security.getSamlCertificate())) wrapped = wrapped.withSamlCertificate(security.getSamlCertificate());
 			if (isNotBlank(security.getUsernameClaim())) wrapped = wrapped.withUsernameClaim(security.getUsernameClaim());
 			if (!"unset".equals(security.getVerifiedEmailClaim())) wrapped = wrapped.withVerifiedEmailClaim(security.getVerifiedEmailClaim());
 			if (isNotBlank(security.getDefaultUser())) wrapped = wrapped.withDefaultUser(security.getDefaultUser());

@@ -671,6 +671,7 @@ It supports the following configuration options:
 | `JASPER_OVERRIDE_SECURITY_BASE64_SECRET`            | Override the security base64Secret for all origins.                                                                                                                                    |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SECURITY_SECRET`                   | Override the security secret for all origins.                                                                                                                                          |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SECURITY_JWKS_URI`                 | Override the security jwksUri for all origins.                                                                                                                                         |                                                                                                                                                                                                                                                                                                                                  |
+| `JASPER_OVERRIDE_SECURITY_SAML_CERTIFICATE`         | Override the security samlCertificate for all origins.                                                                                                                                 |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SECURITY_USERNAME_CLAIM`           | Override the security usernameClaim for all origins.                                                                                                                                   |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SECURITY_VERIFIED_EMAIL_CLAIM`     | Override the security verifiedEmailClaim for all origins.                                                                                                                              | `unset`                                                                                                                                                                                                                                                                                                                          |
 | `JASPER_OVERRIDE_SECURITY_DEFAULT_USER`             | Override the security defaultUser for all origins.                                                                                                                                     |                                                                                                                                                                                                                                                                                                                                  |
@@ -745,13 +746,24 @@ The `_config/security` template is installed per-origin to configure authenticat
 settings. Each tenant can have their own security configuration. It is automatically used with default
 values if it does not exist. Security settings are inherited from parent origins if not set.
 
+Additional identity providers can be installed to `_config/security/*` templates in the same origin, such as
+`_config/security/saml` and `_config/security/okta`. Each one is a separate, complete security config supported
+in parallel with `_config/security`: nothing is merged or inherited between them, so each needs its own `mode`,
+credentials, `clientId`, claims, etc. Identity providers without a `mode` are skipped. A token only has to pass
+one of them: it is checked against `_config/security` first (if it has a `mode`), then each `_config/security/*`
+identity provider in tag order, and the first one that validates the token is used for its claims.
+Security configs are only inherited from the parent origin when an origin has no `_config/security` or
+`_config/security/*` configs at all. Otherwise only the configs in the origin are used.
+`JASPER_OVERRIDE_SECURITY_*` overrides only apply to `_config/security`.
+
 | Field                    | Description                                                                                      | Default Value                             |
 |--------------------------|--------------------------------------------------------------------------------------------------|-------------------------------------------|
-| `mode`                   | Authentication mode (`jwt` or `jwks`).                                                           | `""` (none)                               |
-| `clientId`               | Client ID for OAuth2/JWT authentication.                                                         | `""`                                      |
+| `mode`                   | Authentication mode (`jwt`, `jwks` or `saml`).                                                   | `""` (none)                               |
+| `clientId`               | Client ID for OAuth2/JWT authentication, or the SAML Audience (SP entity ID).                    | `""`                                      |
 | `base64Secret`           | Base64 encoded secret for JWT validation.                                                        | `""`                                      |
 | `secret`                 | Plain text secret for JWT validation (alternative to base64Secret).                              | `""`                                      |
 | `jwksUri`                | URI to JWKS endpoint for token validation.                                                       | `""`                                      |
+| `samlCertificate`        | PEM encoded X.509 certificates of the SAML identity provider.                                    | `""`                                      |
 | `tokenEndpoint`          | OAuth2 token endpoint.                                                                           | `""`                                      |
 | `scimEndpoint`           | SCIM endpoint for user management.                                                               | `""`                                      |
 | `usernameClaim`          | JWT claim to use as the username.                                                                | `sub`                                     |
@@ -838,6 +850,27 @@ or set the environment variable overrides:
 - Set `JASPER_OVERRIDE_SECURITY_CLIENT_ID`
 - For `jwt` set `JASPER_OVERRIDE_SECURITY_BASE64_SECRET`
 - For `jwks` set `JASPER_OVERRIDE_SECURITY_JWKS_URI`
+
+To enable SAML Authentication activate the `saml` profile and set the `_config/security` template:
+```json
+{
+  "mode": "saml",
+  "samlCertificate": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----",
+  "clientId": "",
+  "verifiedEmailClaim": ""
+}
+```
+or set `JASPER_OVERRIDE_SECURITY_MODE` to `saml` and `JASPER_OVERRIDE_SECURITY_SAML_CERTIFICATE`.
+Send the base64 encoded SAML 2.0 Response or Assertion from the identity provider as the `Bearer` token.
+The Response or Assertion must be signed by one of the `samlCertificate` certificates, and encrypted
+assertions are not supported. SAML reuses the same fields as JWT: `clientId` is the required Audience
+(SP entity ID, when blank the assertion must have no Audience), and SAML attributes are read as claims by
+`usernameClaim`, `verifiedEmailClaim`, `authoritiesClaim` and the `*AccessClaim` fields. The subject NameID
+is the `sub` claim, so the default `usernameClaim` uses it. Multiple attribute values, including repeated attributes, are joined with commas
+and the AuthnInstant is the login time (assertions without an AuthnStatement have none, and an AuthnInstant more than 60 seconds in the future is rejected). Subject confirmations
+must include a `bearer` confirmation with its own unexpired `NotOnOrAfter`. `OneTimeUse` and unknown conditions are rejected, since
+the assertion is reused as a Bearer token until it expires. Activate both the `jwt` and `saml` profiles to use `jwt`, `jwks` and `saml`
+identity providers in the same origin, for example `_config/security` with `jwks` and `_config/security/saml` with `saml`.
 
 If your user management server supports SCIM, you can enable the `scim` profile to manage users.
 Requires the `_config/security` clientId, secret, and scimEndpoint set. Or
