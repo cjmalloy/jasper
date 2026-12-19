@@ -1,5 +1,6 @@
 package jasper.web.rest;
 
+import feign.FeignException;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -7,6 +8,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Pattern;
 import jasper.aop.ClearIdle;
+import jasper.client.JasperClient;
 import jasper.config.Props;
 import jasper.domain.Ref;
 import jasper.domain.proj.HasOrigin;
@@ -15,6 +17,7 @@ import jasper.service.ProxyService;
 import jasper.service.dto.RefDto;
 import org.hibernate.validator.constraints.Length;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -30,6 +33,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import java.io.IOException;
@@ -41,6 +45,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 
+import static jasper.client.JasperClient.jasperHeaders;
 import static jasper.domain.Ref.URL_LEN;
 import static jasper.domain.proj.HasOrigin.ORIGIN_LEN;
 import static java.lang.Long.parseLong;
@@ -66,6 +71,9 @@ public class ProxyController {
 
 	@Autowired
 	ProxyService proxyService;
+
+	@Autowired
+	JasperClient jasperClient;
 
 	private static final String CONTENT_SECURITY_POLICY = "Content-Security-Policy";
 
@@ -97,9 +105,12 @@ public class ProxyController {
 		@RequestParam @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String url,
 		@RequestParam(defaultValue = "") @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin,
 		@RequestParam(defaultValue = "false") boolean thumbnail,
-		@PathVariable(required = false) String filename
-	) {
-		var is = proxyService.fetch(url, origin, thumbnail);
+		@PathVariable(required = false) String filename,
+		WebRequest request
+	) throws IOException, URISyntaxException {
+		var res = isNotBlank(props.getCacheApi()) ? forward(request, url, origin, thumbnail) : null;
+		var forwarded = res != null ? res.getHeaders() : null;
+		var is = res != null ? res.getBody().getInputStream() : proxyService.fetch(url, origin, thumbnail);
 		if (is == null) throw new NotFoundException(url);
 		var ref = proxyService.stat(url, origin, thumbnail);
 		var cache = proxyService.cache(url, origin, thumbnail);
@@ -110,9 +121,11 @@ public class ProxyController {
 				: isNotBlank(getName(new URI(url).getPath())) ? getName(new URI(url).getPath())
 				: filename;
 		} catch (URISyntaxException ignored) { }
-		var contentLength = cache != null ? cache.getContentLength() : null;
-		var contentType = cache != null && isNotBlank(cache.getMimeType())
-			? parseMediaType(cache.getMimeType())
+		var contentLength = cache != null ? cache.getContentLength()
+			: forwarded != null && forwarded.getContentLength() >= 0 ? Long.valueOf(forwarded.getContentLength())
+			: null;
+		var contentType = cache != null && isNotBlank(cache.getMimeType()) ? parseMediaType(cache.getMimeType())
+			: forwarded != null && forwarded.getContentType() != null ? forwarded.getContentType()
 			: APPLICATION_OCTET_STREAM;
 		var contentDisposition = "inline; filename*=UTF-8''" +
 			URLEncoder.encode(filename, StandardCharsets.UTF_8).replace("+", "%20");
@@ -137,6 +150,20 @@ public class ProxyController {
 			.contentType(contentType)
 			.cacheControl(CacheControl.maxAge(100, TimeUnit.DAYS).cachePrivate())
 			.body(outputStream -> streamContent(is, outputStream, 0, null));
+	}
+
+	/**
+	 * Fetch from the instance where storage is enabled, like the repl cache endpoint.
+	 */
+	private ResponseEntity<Resource> forward(WebRequest request, String url, String origin, boolean thumbnail) throws URISyntaxException {
+		var thumbnailRef = thumbnail ? proxyService.stat(url, origin, true) : null;
+		try {
+			var res = jasperClient.fetch(new URI(props.getCacheApi()), jasperHeaders(request), thumbnailRef != null ? thumbnailRef.getUrl() : url, origin);
+			if (res.getBody() == null) throw new NotFoundException(url);
+			return res;
+		} catch (FeignException.NotFound e) {
+			throw new NotFoundException(url);
+		}
 	}
 
 	private ResponseEntity<StreamingResponseBody> handleRangeRequest(InputStream is, String rangeHeader, long contentLength, MediaType contentType, String contentDisposition) throws NumberFormatException {
