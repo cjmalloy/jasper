@@ -33,7 +33,7 @@ import jasper.security.Auth;
 import jasper.security.AuthFactory;
 import jasper.service.dto.RefReplDto;
 import jasper.service.dto.UserDto;
-import org.apache.http.conn.HttpHostConnectException;
+import org.apache.hc.client5.http.HttpHostConnectException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;

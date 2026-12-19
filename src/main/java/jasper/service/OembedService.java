@@ -8,6 +8,7 @@ import jasper.component.ConfigCache;
 import jasper.errors.NotFoundException;
 import jasper.plugin.Oembed;
 import jasper.security.Auth;
+import jasper.security.HostCheck;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,6 +34,9 @@ public class OembedService {
 	ConfigCache configs;
 
 	@Autowired
+	HostCheck hostCheck;
+
+	@Autowired
 	Auth auth;
 
 	@Autowired
@@ -48,7 +52,12 @@ public class OembedService {
 		if (config == null) return null;
 		params.put("format", "json");
 		try {
-			return objectMapper.readTree(oembedClient.oembed(new URI(config.getUrl().replace("{format}", "json")), params));
+			var uri = new URI(config.getUrl().replace("{format}", "json"));
+			if (!hostCheck.validHost(uri)) {
+				logger.info("{} Invalid oEmbed host {}", auth.getOrigin(), uri.getHost());
+				throw new NotFoundException("Invalid host.");
+			}
+			return objectMapper.readTree(oembedClient.oembed(uri, params));
 		} catch (Exception e) {
 			throw new NotFoundException(e.getMessage());
 		}

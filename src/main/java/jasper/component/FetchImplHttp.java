@@ -4,10 +4,9 @@ import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import jasper.errors.NotFoundException;
 import jasper.errors.ScrapeProtocolException;
 import jasper.security.HostCheck;
-import org.apache.http.HttpHeaders;
-import org.apache.http.client.methods.CloseableHttpResponse;
-import org.apache.http.client.methods.HttpGet;
-import org.apache.http.client.methods.HttpUriRequest;
+import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.core5.http.ClassicHttpResponse;
+import org.apache.hc.core5.http.HttpHeaders;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,10 +16,11 @@ import org.springframework.stereotype.Component;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 
 import static jasper.domain.proj.HasTags.hasMatchingTag;
 import static jasper.plugin.Pull.getPull;
-import static org.apache.http.util.EntityUtils.consumeQuietly;
+import static org.apache.hc.core5.http.io.entity.EntityUtils.consumeQuietly;
 
 @Profile("proxy")
 @Component
@@ -57,34 +57,25 @@ public class FetchImplHttp implements Fetch {
 		throw new ScrapeProtocolException(url.contains(":") ? url.substring(0, url.indexOf(":")) : "unknown");
 	}
 
-	private CloseableHttpResponse doWebScrape(String url) throws IOException {
+	private ClassicHttpResponse doWebScrape(String url) throws IOException {
 		logger.debug("Starting request to {}", url);
-		HttpUriRequest request = new HttpGet(url);
-		if (!hostCheck.validHost(request.getURI())) {
-			logger.info("Invalid host {}", request.getURI().getHost());
+		var uri = URI.create(url);
+		if (!hostCheck.validHost(uri)) {
+			logger.info("Invalid host {}", uri.getHost());
 			throw new NotFoundException("Invalid host.");
 		}
+		var request = new HttpGet(uri);
 		request.setHeader(HttpHeaders.USER_AGENT, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.4896.75 Safari/537.36");
-		var http = httpClientFactory.getClient();
-		var res = http.execute(request);
-		if (res == null) return null;
-		if (res.getStatusLine().getStatusCode() == 301 || res.getStatusLine().getStatusCode() == 304) {
-			try {
-				var location = res.getFirstHeader("Location").getElements()[0].getValue();
-				logger.debug("Forwarding request to {} -> {}", url, location);
-				return doWebScrape(location);
-			} catch (Exception e) {
-				logger.error("Error forwarding request from {}", url, e);
-				return null;
-			} finally {
-				res.close();
-			}
+		var res = httpClientFactory.getClient().executeOpen(null, request, null);
+		if (res.getEntity() == null) {
+			res.close();
+			return null;
 		}
 		logger.debug("Request completed {}", url);
 		return res;
 	}
 
-	private FileRequest wrap(CloseableHttpResponse res) {
+	private FileRequest wrap(ClassicHttpResponse res) {
 		if (res == null) return null;
 		return new FileRequest() {
 			@Override
