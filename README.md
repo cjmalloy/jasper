@@ -145,6 +145,7 @@ Refs missing the sorted value (or with a value of the wrong type for `:num`, `:l
 and last descending. Response counts (`metadata->responses`, `metadata->plugins->…`, etc.) are never missing:
 a Ref without responses counts as `0`. Sort by `metadata->newResponse` (latest new response, ignoring user URLs)
 or `metadata->newReaction` (latest response created or updated, including user URLs) to find recent activity.
+Both are missing until the first response, so Refs without responses sort last descending.
 
 Refs can also be sorted by the value of a tag using `tags->{tag}`. The value is the first
 sub-tag after the prefix of the first tag that has one. For example, `tags->plugin/title`

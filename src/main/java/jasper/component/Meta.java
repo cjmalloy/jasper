@@ -82,8 +82,8 @@ public class Meta {
 			.remotePlugins(refRepository.countPluginTagsInResponses(ref.getUrl(), rootOrigin)
 				.stream()
 				.collect(toMap(r -> (String) r[0], r -> ((Number) r[1]).longValue())))
-			.newResponse(orCreated(null, ref))
-			.newReaction(orCreated(null, ref))
+			.newResponse(newResponse(rootOrigin, ref, null))
+			.newReaction(newReaction(rootOrigin, ref, null))
 			.build()
 		);
 	}
@@ -111,8 +111,6 @@ public class Meta {
 		ref.setMetadata(Metadata
 			.builder()
 			.expandedTags(expandTags(ref.getTags()))
-			.newResponse(orCreated(null, ref))
-			.newReaction(orCreated(null, ref))
 			.build()
 		);
 	}
@@ -178,8 +176,7 @@ public class Meta {
 		var original = ref.getMetadata();
 		ref(rootOrigin, ref);
 		ref.getMetadata().setModified(original == null ? now().toString() : original.getModified());
-		ref.getMetadata().setNewResponse(newResponse(rootOrigin, ref, original == null ? null : original.getNewResponse()));
-		ref.getMetadata().setNewReaction(newReaction(rootOrigin, ref, original == null ? null : original.getNewReaction()));
+		if (original != null) keepTimestamps(original, ref.getMetadata());
 		keepOtherOriginUserUrls(rootOrigin, original, ref.getMetadata());
 		ref.getMetadata().setIgnored(original != null && original.isIgnored());
 		ref.getMetadata().setObsolete(obsolete(rootOrigin, ref));
@@ -202,9 +199,8 @@ public class Meta {
 		var original = source.getMetadata();
 		ref(rootOrigin, source);
 		source.getMetadata().setModified(original == null ? now().toString() : original.getModified());
-		source.getMetadata().setNewResponse(newResponse(rootOrigin, source, original == null ? null : original.getNewResponse()));
-		source.getMetadata().setNewReaction(newReaction(rootOrigin, source, original == null ? null : original.getNewReaction()));
 		if (original != null) {
+			keepTimestamps(original, source.getMetadata());
 			source.getMetadata().setRegen(original.isRegen());
 			source.getMetadata().setCascade(original.isCascade());
 			source.getMetadata().setIgnored(original.isIgnored());
@@ -231,27 +227,27 @@ public class Meta {
 	}
 
 	/**
-	 * Use the Ref created date when a metadata timestamp is blank.
-	 */
-	private static String orCreated(String value, Ref ref) {
-		if (value != null && !value.isBlank()) return value;
-		return timestamp(ref.getCreated() == null ? now() : ref.getCreated());
-	}
-
-	/**
-	 * Backfill a blank newResponse from the latest response, or the Ref created date.
+	 * Backfill a blank newResponse from the latest response, missing if there are no responses.
 	 */
 	private String newResponse(String rootOrigin, Ref ref, String value) {
 		if (value != null && !value.isBlank()) return value;
-		return latest(orCreated(null, ref), refRepository.latestResponseCreated(ref.getUrl(), rootOrigin));
+		return latest(null, refRepository.latestResponseCreated(ref.getUrl(), rootOrigin));
 	}
 
 	/**
-	 * Backfill a blank newReaction from the latest response, or the Ref created date.
+	 * Backfill a blank newReaction from the latest response, missing if there are no responses.
 	 */
 	private String newReaction(String rootOrigin, Ref ref, String value) {
 		if (value != null && !value.isBlank()) return value;
-		return latest(orCreated(null, ref), refRepository.latestResponseModified(ref.getUrl(), rootOrigin));
+		return latest(null, refRepository.latestResponseModified(ref.getUrl(), rootOrigin));
+	}
+
+	/**
+	 * Keep the existing newResponse and newReaction timestamps when regenerating.
+	 */
+	private static void keepTimestamps(Metadata original, Metadata metadata) {
+		if (original.getNewResponse() != null && !original.getNewResponse().isBlank()) metadata.setNewResponse(original.getNewResponse());
+		if (original.getNewReaction() != null && !original.getNewReaction().isBlank()) metadata.setNewReaction(original.getNewReaction());
 	}
 
 	/**
