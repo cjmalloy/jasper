@@ -102,7 +102,7 @@ public class BackfillRepositoryIT {
 
 	@Test
 	@DisabledOnSqlite
-	void testBackfillMetadata_BlankNewResponseAndNewReactionUseCreated() {
+	void testBackfillMetadata_BlankNewResponseAndNewReactionStayMissingWithoutResponses() {
 		var created = Instant.parse("2025-03-04T05:06:07.123456Z");
 		var parent = new Ref();
 		parent.setUrl("http://example.com/parent");
@@ -123,8 +123,8 @@ public class BackfillRepositoryIT {
 		backfillRepository.backfillMetadata("", "", 10);
 
 		var metadata = refRepository.findOneByUrlAndOrigin(parent.getUrl(), "").orElseThrow().getMetadata();
-		assertThat(metadata.getNewResponse()).isEqualTo(Metadata.timestamp(created));
-		assertThat(metadata.getNewReaction()).isEqualTo(Metadata.timestamp(created));
+		assertThat(metadata.getNewResponse()).isNull();
+		assertThat(metadata.getNewReaction()).isNull();
 		var keptMetadata = refRepository.findOneByUrlAndOrigin(kept.getUrl(), "").orElseThrow().getMetadata();
 		assertThat(keptMetadata.getNewResponse()).isEqualTo("2026-01-02T00:00:00Z");
 		assertThat(keptMetadata.getNewReaction()).isEqualTo("2026-01-03T00:00:00Z");
