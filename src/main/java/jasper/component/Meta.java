@@ -59,6 +59,13 @@ public class Meta {
 
 	@Timed(value = "jasper.meta", histogram = true)
 	public void ref(String rootOrigin, Ref ref) {
+		ref(rootOrigin, ref, null);
+	}
+
+	/**
+	 * Rebuild metadata, keeping nonblank newResponse and newReaction timestamps from the original.
+	 */
+	private void ref(String rootOrigin, Ref ref, Metadata original) {
 		if (ref == null) return;
 		ref.setMetadata(Metadata
 			.builder()
@@ -82,8 +89,8 @@ public class Meta {
 			.remotePlugins(refRepository.countPluginTagsInResponses(ref.getUrl(), rootOrigin)
 				.stream()
 				.collect(toMap(r -> (String) r[0], r -> ((Number) r[1]).longValue())))
-			.newResponse(newResponse(rootOrigin, ref, null))
-			.newReaction(newReaction(rootOrigin, ref, null))
+			.newResponse(newResponse(rootOrigin, ref, original == null ? null : original.getNewResponse()))
+			.newReaction(newReaction(rootOrigin, ref, original == null ? null : original.getNewReaction()))
 			.build()
 		);
 	}
@@ -174,9 +181,8 @@ public class Meta {
 	@Timed(value = "jasper.meta", histogram = true)
 	public void regen(String rootOrigin, Ref ref) {
 		var original = ref.getMetadata();
-		ref(rootOrigin, ref);
+		ref(rootOrigin, ref, original);
 		ref.getMetadata().setModified(original == null ? now().toString() : original.getModified());
-		if (original != null) keepTimestamps(original, ref.getMetadata());
 		keepOtherOriginUserUrls(rootOrigin, original, ref.getMetadata());
 		ref.getMetadata().setIgnored(original != null && original.isIgnored());
 		ref.getMetadata().setObsolete(obsolete(rootOrigin, ref));
@@ -197,10 +203,9 @@ public class Meta {
 	public void cascadeSource(String rootOrigin, Ref ref, Ref source) {
 		detach(source);
 		var original = source.getMetadata();
-		ref(rootOrigin, source);
+		ref(rootOrigin, source, original);
 		source.getMetadata().setModified(original == null ? now().toString() : original.getModified());
 		if (original != null) {
-			keepTimestamps(original, source.getMetadata());
 			source.getMetadata().setRegen(original.isRegen());
 			source.getMetadata().setCascade(original.isCascade());
 			source.getMetadata().setIgnored(original.isIgnored());
@@ -240,14 +245,6 @@ public class Meta {
 	private String newReaction(String rootOrigin, Ref ref, String value) {
 		if (value != null && !value.isBlank()) return value;
 		return latest(null, refRepository.latestResponseModified(ref.getUrl(), rootOrigin));
-	}
-
-	/**
-	 * Keep the existing newResponse and newReaction timestamps when regenerating.
-	 */
-	private static void keepTimestamps(Metadata original, Metadata metadata) {
-		if (original.getNewResponse() != null && !original.getNewResponse().isBlank()) metadata.setNewResponse(original.getNewResponse());
-		if (original.getNewReaction() != null && !original.getNewReaction().isBlank()) metadata.setNewReaction(original.getNewReaction());
 	}
 
 	/**
