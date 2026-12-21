@@ -949,8 +949,9 @@ non-archive mode requires manually deleting old versions and restoring the origi
    Lookups by URL and origin return the latest version. Only the latest version in each origin is ranked by
    `plugin/pinned`, so an older pinned version never outranks a newer one.
  * Template schemas and defaults only use the newest version of each template.
- * Every write adds a new version. Pushes and pulls are stored exactly as received, including deletor tags
-   and `plugin/delete` Refs, and never remove rows.
+ * Every new modified date adds a version. Pushes and pulls retain deletor tags and `plugin/delete` Refs
+   and never remove rows. Validation may fill defaults or normalize published dates; disable it on pulls
+   to avoid these changes. API pushes of newer Users can also inherit missing keys and external IDs.
  * Local writes are dated after the newest version in their origin, even if a pushed version is dated later
    than the local clock, so they always become the current version. Silent Ref writes add a version dated
    1µs after the Ref's newest version.
