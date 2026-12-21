@@ -3,6 +3,7 @@ package jasper.repository;
 import jasper.domain.User;
 import org.springframework.context.annotation.Profile;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,4 +40,28 @@ public interface UserRepositoryArchive extends UserRepository {
 			.filter(u -> !isBlank(u))
 			.toList();
 	}
+
+	/**
+	 * Only the latest version of each user, if it still has the external ID.
+	 */
+	@Override
+	@Query("""
+		SELECT u FROM User u
+		WHERE u.origin = :origin
+			AND jsonb_exists(jsonb_object_field(u.external, 'ids'), :externalId)
+			AND NOT EXISTS (SELECT 1 FROM User n WHERE n.tag = u.tag AND n.origin = u.origin AND n.modified > u.modified)
+		ORDER BY collate_c(u.tag)""")
+	List<User> findAllByOriginAndExternalId(String origin, String externalId);
+
+	/**
+	 * Only the latest version of each user.
+	 */
+	@Override
+	@Query("""
+		SELECT u FROM User u
+		WHERE u.tag IN (concat('+', :tag), concat('_', :tag))
+			AND u.origin = :origin
+			AND NOT EXISTS (SELECT 1 FROM User n WHERE n.tag = u.tag AND n.origin = u.origin AND n.modified > u.modified)
+		ORDER BY collate_c(u.tag)""")
+	List<User> findAllByTagSuffixAndOrigin(String tag, String origin);
 }

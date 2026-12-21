@@ -69,7 +69,7 @@ services:
       JASPER_HEAP: 512m
       JASPER_CACHE_API: http://web
       # Allow replication, the cache API and SSH tunnels to reach the other private containers
-      JASPER_OVERRIDE_SERVER_JASPER_WHITELIST: 'web,repl-web,tunnel-web,ssh'
+      JASPER_OVERRIDE_SERVER_JASPER_WHITELIST: 'web,repl-web,tunnel-web,ssh,archive-web'
     depends_on:
       - db
   db:
@@ -186,6 +186,7 @@ services:
       JASPER_DEFAULT_ROLE: ROLE_ADMIN
       JASPER_ALLOW_USER_TAG_HEADER: true
       JASPER_OVERRIDE_SERVER_WEB_ORIGINS: '@archive'
+      JASPER_OVERRIDE_SERVER_JASPER_WHITELIST: 'repl-web'
       JASPER_HEAP: 512m
     depends_on:
       - archive-db

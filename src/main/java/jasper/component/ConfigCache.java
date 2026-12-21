@@ -265,27 +265,22 @@ public class ConfigCache {
 	@Cacheable("user-cache")
 	public User getUser(String qualifiedTag) {
 		if (isEmpty(qualifiedTag)) return null;
-		return merge(current(userRepository.findAllByQualifiedSuffix(qualifiedTag.substring(1)), null))
+		return merge(current(userRepository.findAllByQualifiedSuffix(qualifiedTag.substring(1))))
 			.orElse(null);
 	}
 
 	@Cacheable(value = "external-user-cache", key = "{#origin, #externalId}")
 	public Optional<User> getUserByExternalId(String origin, String externalId) {
-		return merge(current(userRepository.findAllByOriginAndExternalId(origin, externalId), externalId));
+		return merge(current(userRepository.findAllByOriginAndExternalId(origin, externalId)));
 	}
 
 	/**
-	 * In archive mode the users may include older versions. Replace them with the current version
-	 * of each user, skipping tombstones and users whose current version no longer has the external ID.
+	 * In archive mode the repository only returns the latest version of each user. Skip tombstones.
 	 */
-	private List<User> current(List<User> users, String externalId) {
+	private List<User> current(List<User> users) {
 		if (!archive) return users;
 		return users.stream()
-			.map(User::getQualifiedTag)
-			.distinct()
-			.map(userRepository::findCurrent)
-			.flatMap(Optional::stream)
-			.filter(u -> externalId == null || u.getExternal() != null && u.getExternal().getIds() != null && u.getExternal().getIds().contains(externalId))
+			.filter(u -> !Archive.isBlank(u))
 			.toList();
 	}
 
