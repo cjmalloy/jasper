@@ -9,13 +9,19 @@ spring:
   datasource:
     type: com.zaxxer.hikari.HikariDataSource
     driver-class-name: org.sqlite.JDBC
-    url: jdbc:sqlite:file:jasper-test?mode=memory&cache=shared
+    # Each cached Spring test context gets its own in-memory database. Sharing one
+    # shared-cache database lets background jobs in idle contexts hold table locks,
+    # which fail other contexts' queries with SQLITE_LOCKED_SHAREDCACHE (busy_timeout
+    # does not apply to shared-cache locks).
+    url: jdbc:sqlite:file:jasper-test-${random.uuid}?mode=memory&cache=shared
     username:
     password:
     hikari:
       poolName: Hikari
       auto-commit: false
       maximum-pool-size: 1
+      # Never recycle the only connection, or the in-memory database is dropped
+      max-lifetime: 0
       data-source-properties:
         date_class: TEXT
   jpa:

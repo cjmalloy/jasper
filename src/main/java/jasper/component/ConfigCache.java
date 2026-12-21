@@ -19,9 +19,10 @@ import jasper.repository.RefRepository;
 import jasper.repository.TemplateRepository;
 import jasper.repository.UserRepository;
 import jasper.repository.filter.RefFilter;
-import jasper.util.Archive;
+import jasper.repository.spec.OriginSpec;
 import jasper.service.dto.RefDto;
 import jasper.service.dto.TemplateDto;
+import jasper.util.Archive;
 import org.apache.sshd.common.config.keys.KeyUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -53,9 +54,12 @@ import static jasper.domain.proj.HasOrigin.subOrigin;
 import static jasper.domain.proj.Tag.tagOrigin;
 import static jasper.plugin.Origin.getOrigin;
 import static jasper.repository.spec.QualifiedTag.concat;
+import static jasper.repository.spec.TagSpec.isDownwardTag;
+import static jasper.repository.spec.TagSpec.isLatest;
 import static jasper.util.Crypto.keyPair;
 import static jasper.util.Crypto.writeSshPrivateKey;
 import static jasper.util.Crypto.writeSshPublicKey;
+import static java.util.Comparator.comparing;
 import static java.util.Optional.empty;
 import static java.util.Optional.ofNullable;
 import static org.apache.commons.lang3.StringUtils.isBlank;
@@ -169,6 +173,7 @@ public class ConfigCache {
 		"template-cache",
 		"template-config-cache",
 		"template-cache-wrapped",
+		"template-idp-cache",
 		"template-schemas-cache",
 		"template-defaults-cache",
 		"template-dto-cache",
@@ -206,15 +211,19 @@ public class ConfigCache {
 	}
 
 	/**
-	 * Only notifies security listeners when the changed template may be _config/security (tag is null, matches, or deletes it).
+	 * Only notifies security listeners when the changed template may be _config/security or _config/security/* (tag is null, matches, or deletes it).
 	 */
 	public void clearTemplateCache(String origin, String tag) {
 		evict(origin, false, "template-cache", "template-config-cache", "template-schemas-cache", "template-defaults-cache", "template-dto-cache", "fn-cache", "webhook-cache");
 		// Security config is inherited by sub-origins
-		evict(origin, true, "template-cache-wrapped");
-		if (tag == null || "_config/security".equals(isDeletorTag(tag) ? deletedTag(tag) : tag)) securityListeners.forEach(listener -> listener.accept(origin(origin)));
+		evict(origin, true, "template-cache-wrapped", "template-idp-cache");
+		if (tag == null || isSecurityTag(isDeletorTag(tag) ? deletedTag(tag) : tag)) securityListeners.forEach(listener -> listener.accept(origin(origin)));
 		clear("template-dto-page-cache");
 		logger.debug("{} Cleared template cache.", origin);
+	}
+
+	private static boolean isSecurityTag(String tag) {
+		return "_config/security".equals(tag) || tag.startsWith("_config/security/");
 	}
 
 	private void clear(String name) {
@@ -466,12 +475,53 @@ public class ConfigCache {
 
 	@Cacheable(value = "template-cache-wrapped", key = "'_config/security' + #origin")
 	public SecurityConfig security(String origin) {
+		return securityTemplates(origin).stream()
+			.filter(t -> "_config/security".equals(t.getTag()))
+			.findFirst()
+			.map(t -> templateConfig(t, SecurityConfig.class))
+			.orElseGet(SecurityConfig::new)
+			.wrap(props);
+	}
+
+	/**
+	 * Additional identity providers from the _config/security/* templates of the nearest origin with security configs.
+	 * Each one is a complete, independent config: nothing is inherited from _config/security.
+	 * Identity providers without a mode are skipped.
+	 */
+	@Cacheable(value = "template-idp-cache", key = "'_config/security/' + #origin")
+	public List<SecurityConfig> identityProviders(String origin) {
+		var result = new ArrayList<SecurityConfig>();
+		for (var t : securityTemplates(origin)) {
+			if ("_config/security".equals(t.getTag())) continue;
+			try {
+				var idp = templateConfig(t, SecurityConfig.class).withIdp(t.getTag());
+				if (isNotBlank(idp.getMode())) result.add(idp);
+			} catch (IllegalArgumentException e) {
+				logger.error("{} Invalid identity provider {}", origin, t.getTag(), e);
+			}
+		}
+		return List.copyOf(result);
+	}
+
+	/**
+	 * The _config/security and _config/security/* templates of the nearest origin with any of them, sorted by tag.
+	 * Parent origins are only a fallback when an origin has no security configs at all.
+	 */
+	private List<Template> securityTemplates(String origin) {
 		do {
-			var security = getTemplateConfig("_config/security", origin, SecurityConfig.class);
-			if (security.isPresent()) return security.get().wrap(props);
+			var spec = OriginSpec.<Template>isOrigin(origin).and(isDownwardTag("_config/security"));
+			// In archive mode only the latest version counts, and a blank version is a tombstone
+			if (archive) spec = spec.and(isLatest());
+			var templates = templateRepository.findAll(spec).stream()
+				.filter(t -> isSecurityTag(t.getTag()) && !isDeletorTag(t.getTag()))
+				.filter(t -> !archive || !Archive.isBlank(t))
+				.filter(t -> t.getConfig() == null || !t.getConfig().path("disabled").asBoolean())
+				.sorted(comparing(Template::getTag))
+				.toList();
+			if (!templates.isEmpty()) return templates;
 			origin = parentOrigin(origin);
 		} while (isNotBlank(origin));
-		return new SecurityConfig().wrap(props);
+		return List.of();
 	}
 
 	@Cacheable(value = "template-schemas-cache", key = "#tag + #origin")

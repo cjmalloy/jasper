@@ -2533,6 +2533,28 @@ public class RefServiceIT {
 	}
 
 	@Test
+	void testPatchCannotRetargetUrl() throws Exception {
+		var mine = new Ref();
+		mine.setUrl(URL);
+		mine.setTags(new ArrayList<>(List.of("+user/tester")));
+		ingest.create("", mine);
+		var victim = new Ref();
+		victim.setUrl(URL + "victim");
+		victim.setTitle("Victim");
+		victim.setTags(new ArrayList<>(List.of("public")));
+		ingest.create("", victim);
+
+		var patch = new ObjectMapper().readValue("""
+			[{"op": "replace", "path": "/url", "value": "%svictim"},
+			 {"op": "replace", "path": "/title", "value": "Pwned"}]""".formatted(URL), JsonPatch.class);
+		assertThatThrownBy(() -> refService.patch(URL, "", victim.getModified(), patch))
+			.isInstanceOf(InvalidPatchException.class);
+
+		assertThat(refRepository.findOneByUrlAndOrigin(URL + "victim", "").get().getTitle())
+			.isEqualTo("Victim");
+	}
+
+	@Test
 	void testPatchNestedAddIntoDefaultsParent() throws Exception {
 		var ref = refWithSchemaPlugin("{\"style\": {\"color\": \"blue\"}}");
 		var mapper = new ObjectMapper();

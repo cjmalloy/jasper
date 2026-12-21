@@ -214,7 +214,8 @@ public class Tagger {
 			var maybeRef = refRepository.findCurrent(url, origin);
 			if (configs.getRemote(origin) != null) return maybeRef.orElse(null);
 			if (maybeRef.isEmpty()) {
-				var ref = from(url, origin, tags).setPlugin(tag, plugin).addSource(source);
+				var ref = from(url, origin, tags).addSource(source);
+				if (plugin != null) ref.setPlugin(tag, plugin);
 				ref.addTag("internal");
 				try {
 					ingest.create(origin, ref);
@@ -225,9 +226,10 @@ public class Tagger {
 			}
 			var ref = maybeRef.get();
 			var hasSource = isBlank(source) || ref.getSources() != null && ref.getSources().contains(source);
-			if (ref.hasPlugin(tag) && hasSource) return ref;
-			if (!ref.hasPlugin(tag)) {
-				ref.setPlugin(tag, plugin);
+			var hasPlugin = plugin == null ? ref.hasTag(tags) : ref.hasPlugin(tag);
+			if (hasPlugin && hasSource) return ref;
+			if (!hasPlugin) {
+				if (plugin != null) ref.setPlugin(tag, plugin);
 				ref.addTags(asList(tags));
 			}
 			if (!hasSource) ref.addSource(source);
@@ -240,6 +242,10 @@ public class Tagger {
 		}
 		logger.warn("{} Gave up initializing {} on {} after {} conflicts", origin, tag, url, INIT_PLUGIN_RETRIES);
 		return refRepository.findCurrent(url, origin).orElse(null);
+	}
+
+	Ref initPlugin(String source, String url, String origin, String ...tags) {
+		return initPlugin(source, url, origin, null, null, tags);
 	}
 
 	Ref plugin(boolean retry, String url, String origin, String title, String tag, Object plugin, String ...tags) {
@@ -391,7 +397,12 @@ public class Tagger {
 			ref.setOrigin(origin);
 			if (isNotBlank(url)) ref.setSources(new ArrayList<>(List.of(url)));
 			ref.setTags(new ArrayList<>(List.of("internal", user)));
-			ingest.create(origin, ref);
+			try {
+				ingest.create(origin, ref);
+			} catch (AlreadyExistsException e) {
+				// Created concurrently
+				return getResponseRef(user, origin, url);
+			}
 			return ref;
 		});
 	}
@@ -452,5 +463,17 @@ public class Tagger {
 			if (!res.getOrigin().equals(origin)) continue;
 			internalTag(res.getUrl(), origin, "-" + tag);
 		}
+	}
+
+	/**
+	 * Remove the tag from all responses, then attach logs to the Ref.
+	 * Both write the source metadata, so they run sequentially in one task
+	 * to avoid losing one of the updates.
+	 */
+	@Async
+	@Timed(value = "jasper.tagger", histogram = true)
+	public void removeAllResponsesAndLog(String url, String origin, String tag, String msg) {
+		removeAllResponses(url, origin, tag);
+		attachLogs(url, origin, msg);
 	}
 }

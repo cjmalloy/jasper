@@ -68,6 +68,8 @@ services:
       JASPER_OVERRIDE_SECURITY_BASE64_SECRET: 'MjY0ZWY2ZTZhYmJhMTkyMmE5MTAxMTg3Zjc2ZDlmZWUwYjk0MDgzODA0MDJiOTgyNTk4MmNjYmQ4Yjg3MmVhYjk0MmE0OGFmNzE2YTQ5ZjliMTEyN2NlMWQ4MjA5OTczYjU2NzAxYTc4YThkMzYxNzdmOTk5MTIxODZhMTkwMDM='
       JASPER_HEAP: 512m
       JASPER_CACHE_API: http://web
+      # Allow replication, the cache API and SSH tunnels to reach the other private containers
+      JASPER_OVERRIDE_SERVER_JASPER_WHITELIST: 'web,repl-web,tunnel-web,ssh'
     depends_on:
       - db
   db:

@@ -116,9 +116,15 @@ public class IndexRepositoryImplSqlite implements IndexRepository {
 	}
 
 	@Override
-	public void buildFulltext() {
+	public void buildFulltext(String language) {
+		// FTS5 tokenizes the same for every language
 		em.createNativeQuery("INSERT INTO ref_fts(ref_fts) VALUES('rebuild')").executeUpdate();
 		em.createNativeQuery("UPDATE ref SET textsearch_en = CAST(rowid AS TEXT) WHERE textsearch_en IS NULL OR textsearch_en = ''").executeUpdate();
+	}
+
+	@Override
+	public void loadFulltextLanguage() {
+		// FTS5 tokenizes the same for every language
 	}
 
 	@Override

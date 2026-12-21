@@ -13,7 +13,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
-import java.util.List;
 import java.util.Map;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -229,35 +228,16 @@ class FnControllerIT {
 
 	@Test
 	void testFixedEndpointWins() throws Exception {
-		template("fn/oembed/defaults", Map.of("auth", List.of("+plugin/oembed"), "language", "shell", "script", "echo '{\"response\": {\"body\": \"script\"}}'"));
+		template("fn/oembed", Map.of("language", "shell", "script", "echo '{\"response\": {\"body\": \"script\"}}'"));
 
-		// Users cannot restore the oEmbed defaults
-		mockMvc.perform(post("/api/v1/fn/oembed/defaults")
-				.with(csrf().asHeader()))
-			.andExpect(status().isForbidden());
-	}
-
-	@Test
-	void testFixedEndpointNeedsTemplate() throws Exception {
-		mockMvc.perform(post("/api/v1/fn/oembed/defaults").with(csrf().asHeader()))
-			.andExpect(status().isForbidden());
-		mockMvc.perform(post("/api/v1/oembed/defaults").with(csrf().asHeader()))
-			.andExpect(status().isForbidden());
-
-		template("fn/oembed/defaults", Map.of("auth", List.of("+plugin/oembed")));
-
-		// Enabled, but users cannot write +plugin/oembed
-		mockMvc.perform(post("/api/v1/fn/oembed/defaults").with(csrf().asHeader()))
-			.andExpect(status().isForbidden());
-		mockMvc.perform(post("/api/v1/oembed/defaults").with(csrf().asHeader()))
-			.andExpect(status().isForbidden());
+		mockMvc.perform(get("/api/v1/fn/oembed").param("url", "https://example.com/missing"))
+			.andExpect(status().isOk())
+			.andExpect(content().string(""));
 	}
 
 	@Test
 	void testFixedEndpointTemplateRole() throws Exception {
 		mockMvc.perform(get("/api/v1/fn/oembed").param("url", "https://example.com/missing"))
-			.andExpect(status().isForbidden());
-		mockMvc.perform(get("/api/v1/oembed").param("url", "https://example.com/missing"))
 			.andExpect(status().isForbidden());
 
 		template("fn/oembed", Map.of());
@@ -269,8 +249,23 @@ class FnControllerIT {
 
 		mockMvc.perform(get("/api/v1/fn/oembed").param("url", "https://example.com/missing"))
 			.andExpect(status().isForbidden());
+	}
+
+	@Test
+	void testDeprecatedEndpoint() throws Exception {
 		mockMvc.perform(get("/api/v1/oembed").param("url", "https://example.com/missing"))
 			.andExpect(status().isForbidden());
+
+		template("fn/oembed", Map.of());
+
+		mockMvc.perform(get("/api/v1/oembed").param("url", "https://example.com/missing"))
+			.andExpect(status().isOk());
+	}
+
+	@Test
+	void testRemovedDefaultsEndpoint() throws Exception {
+		mockMvc.perform(post("/api/v1/oembed/defaults").with(csrf().asHeader()))
+			.andExpect(status().isNotFound());
 	}
 
 	@Test

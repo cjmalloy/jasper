@@ -180,6 +180,7 @@ public class RefService {
 		try {
 			var patched = patch.apply(objectMapper.convertValue(ref, JsonNode.class));
 			var updated = objectMapper.treeToValue(patched, Ref.class);
+			if (!url.equals(updated.getUrl()) || !origin.equals(updated.getOrigin())) throw new InvalidPatchException("Ref " + origin + " " + url);
 			if (updated.getTags() != null) {
 				// Tolerate duplicate tags
 				updated.setTags(new ArrayList<>(new LinkedHashSet<>(updated.getTags())));

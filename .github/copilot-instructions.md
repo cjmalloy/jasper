@@ -47,7 +47,7 @@ curl http://localhost:8081/api/v1/ref/page          # {"content":[],"page":{...}
 - The `dev` profile already points at `jdbc:postgresql://localhost:5432/jasper` (user/pass `jasper`), so the `SPRING_DATASOURCE_*` variables are optional.
 - Run `spring-boot:run` as a background/async process and stop it before running `./mvnw test` or `clean`; both use `target/`.
 - Redis is only used when the `redis` profile is active. Neither `dev` nor the compose `web` service enables it, so the `redis` container is optional.
-- Profiles are opt-in feature switches (`@Profile`): `scripts`, `fn`, `webhook`, `storage`, `proxy`, `file-cache`, `jwt`, `redis`, `sqlite`, `kubernetes`, `gcs`, `scim`, `preload`, `api-docs`, and opt-outs such as `no-websocket`, `no-cascade`, `no-backfill`, `no-metadata`, `no-ssl`. Search `@Profile` in `src/main/java/jasper` before assuming a component is loaded.
+- Profiles are opt-in feature switches (`@Profile`): `scripts`, `fn`, `webhook`, `storage`, `proxy`, `file-cache`, `jwt`, `saml`, `redis`, `sqlite`, `kubernetes`, `gcs`, `scim`, `preload`, `api-docs`, and opt-outs such as `no-websocket`, `no-cascade`, `no-backfill`, `no-metadata`, `no-ssl`. Search `@Profile` in `src/main/java/jasper` before assuming a component is loaded.
 
 **Full stack in Docker:**
 ```bash
@@ -137,7 +137,7 @@ docker compose up --build -d --wait && docker compose --profile ci run --rm play
 
 | Symptom | Cause | Fix / avoidance |
 |---|---|---|
-| `release version 25 not supported` | Default `java` on PATH is not 25 | Export `JAVA_HOME`/`PATH` from the TL;DR in every new shell (env does not persist between tool calls). Java 21 fallback: `-Djava.version=21` on every Maven command. Do not lower `java.version` in `pom.xml`. |
+| `release version 25 not supported` | Default `java` on PATH is not 25 | Export `JAVA_HOME`/`PATH` for JDK 25 in every new shell. Do not lower `java.version` in Maven or `pom.xml`. |
 | `JavaScriptTest` fails: `Cannot run program ".../bun": No such file or directory` | Bun not installed | Install Bun (TL;DR step 1). Tests read `JASPER_NODE` env first, else `jasper.node` in `src/test/resources/config/application.yml` (`~/.bun/bin/bun`, `~` expanded by the test). |
 | Python/Shell script tests fail | `/usr/bin/python3` or `/usr/bin/bash` missing | Install them, or set `JASPER_PYTHON` / `JASPER_SHELL`. |
 | `[ERROR] Surefire is going to kill self fork JVM ... 30 seconds after System.exit(0)` | Lingering non-daemon threads after the suite | Harmless; the build still reports `BUILD SUCCESS`. Adds ~30s to every full run. |
@@ -202,7 +202,7 @@ jasper/
 - `src/main/java/jasper/web/rest/` — REST controllers (`/api/v1/**`, `/pub/api/**`)
 - `src/main/java/jasper/component/vm/` — JavaScript (Bun), Python and Shell script runners
 
-**Versions (check `pom.xml`/`Dockerfile` for current values):** Spring Boot 4.2.x, Spring Cloud 2026.0.x, Java 25 (21 fallback), Maven 3.10 wrapper, PostgreSQL 19, SQLite JDBC 3.53.x, Testcontainers 2.0.x, Liquibase, Caffeine, Redis (optional), Bun 1.4.x in images, Gatling 3.16.x.
+**Versions (check `pom.xml`/`Dockerfile` for current values):** Spring Boot 4.2.x, Spring Cloud 2026.0.x, Java 25, Maven 3.10 wrapper, PostgreSQL 19, SQLite JDBC 3.53.x, Testcontainers 2.0.x, Liquibase, Caffeine, Redis (optional), Bun 1.4.x in images, Gatling 3.16.x.
 
 ## Auth quirks
 

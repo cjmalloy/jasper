@@ -2,6 +2,7 @@ package jasper.component.channel;
 
 import jakarta.websocket.DeploymentException;
 import jasper.component.ConfigCache;
+import jasper.component.HttpClientFactory;
 import jasper.component.Replicator;
 import jasper.component.ScriptExecutorFactory;
 import jasper.component.Tagger;
@@ -26,17 +27,12 @@ import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
-import org.springframework.web.socket.sockjs.client.SockJsClient;
-import org.springframework.web.socket.sockjs.client.WebSocketTransport;
 
 import java.lang.reflect.Type;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -70,6 +66,9 @@ public class Pull {
 	TunnelClient tunnelClient;
 
 	@Autowired
+	HttpClientFactory httpClientFactory;
+
+	@Autowired
 	Watch watch;
 
 	@Autowired
@@ -80,7 +79,15 @@ public class Pull {
 
 	private final ConcurrentHashMap<String, Boolean> isPulling = new ConcurrentHashMap<>();
 
-	record MonitorInfo(String url, String origin, WebSocketStompClient client, String proxy, AtomicBoolean connected) {}
+	record MonitorInfo(String url, String origin, WebSocketStompClient client, TunnelClient.Reservation proxy, AtomicBoolean connected) {
+		void stop() {
+			try {
+				client.stop();
+			} finally {
+				proxy.close();
+			}
+		}
+	}
 	private Map<String, MonitorInfo> pulls = new ConcurrentHashMap<>();
 
 	record RetryInfo(int count, boolean retrying) {}
@@ -101,7 +108,7 @@ public class Pull {
 	public void log() {
 		for (var e : pulls.entrySet()) {
 			logger.info("Websocket Monitor[{}]: {} ({}): {}",
-				e.getValue().proxy, e.getKey(), e.getValue().url, e.getValue().connected.get() ? "CONNECTED" : "DISCONNECTED");
+				e.getValue().proxy.url(), e.getKey(), e.getValue().url, e.getValue().connected.get() ? "CONNECTED" : "DISCONNECTED");
 		}
 	}
 
@@ -114,8 +121,7 @@ public class Pull {
 			for (var e : pulls.entrySet()) {
 				if (e.getValue().url.equals(update.getUrl()) && e.getValue().origin.equals(update.getOrigin())) {
 					logger.info("{} Disconnecting origin ({}) from websocket {}: {}", update.getOrigin(), e.getKey(), update.getTitle(), update.getUrl());
-					pulls.remove(e.getKey());
-					e.getValue().client.stop();
+					if (pulls.remove(e.getKey(), e.getValue())) e.getValue().stop();
 					return;
 				}
 			}
@@ -127,19 +133,18 @@ public class Pull {
 			if (hasMatchingTag(update, "plugin/delete") || remote.hasTag("+plugin/error") || !remote.hasTag("+plugin/origin/pull") || !remote.hasTag("+plugin/cron") || !pull.isWebsocket()) {
 				if (info != null) {
 					logger.info("{} Disconnecting origin ({}) from websocket {}: {}", remote.getOrigin(), formatOrigin(localOrigin), remote.getTitle(), remote.getUrl());
-					info.client.stop();
-					tunnelClient.releaseProxy(remote);
+					info.stop();
 				}
 				return null;
 			}
 			if (info != null) {
 				if (info.connected.get()) return info;
 				logger.error("{} Restarting monitor ({}) from websocket {}: {}", remote.getOrigin(), formatOrigin(localOrigin), remote.getTitle(), remote.getUrl());
-				tunnelClient.releaseProxy(remote);
+				info.stop();
 			}
-			URI url;
+			TunnelClient.Reservation proxy;
 			try {
-				url = tunnelClient.reserveProxy(remote);
+				proxy = tunnelClient.reserveProxy(remote);
 			} catch (RetryableTunnelException e) {
 				logger.info("{} Error connecting to ({}) via ssh {}: {}", remote.getOrigin(), formatOrigin(localOrigin), remote.getTitle(), remote.getUrl());
 				scheduleReconnect(update, localOrigin);
@@ -149,9 +154,15 @@ public class Pull {
 				return null;
 			}
 			logger.info("{} Monitoring origin ({}) via websocket {}: {}", remote.getOrigin(), formatOrigin(localOrigin), remote.getTitle(), remote.getUrl());
-			var stomp = getWebSocketStompClient();
-			stomp.setDefaultHeartbeat(new long[]{10000, 10000});
-			stomp.setTaskScheduler(taskScheduler);
+			WebSocketStompClient stomp;
+			try {
+				stomp = getWebSocketStompClient(proxy);
+				stomp.setDefaultHeartbeat(new long[]{10000, 10000});
+				stomp.setTaskScheduler(taskScheduler);
+			} catch (RuntimeException e) {
+				proxy.close();
+				throw e;
+			}
 			// Not in the pulls map until this compute returns, which may be after connecting
 			var connected = new AtomicBoolean();
 			var handler = new StompSessionHandlerAdapter() {
@@ -178,6 +189,7 @@ public class Pull {
 					connected.set(false);
 					logger.debug("{} Websocket Client Transport error: {}", remote.getOrigin(), exception.getMessage());
 					stomp.stop();
+					proxy.close();
 					scheduleReconnect(update, localOrigin);
 				}
 
@@ -189,13 +201,14 @@ public class Pull {
 				}
 			};
 			try {
-				var future = stomp.connectAsync(url.resolve("/api/stomp/").toString(), handler);
+				var future = stomp.connectAsync(proxy.url().resolve("/api/stomp/").toString(), handler);
 				scriptExecutorFactory.run("_plugin/websocket", remote.getOrigin(), () -> future.thenAcceptAsync(session -> {
 					// TODO: add plugin response to origin to show connection status
 					logger.info("{} Connected to ({}) via websocket {}: {}", remote.getOrigin(), formatOrigin(localOrigin), remote.getTitle(), remote.getUrl());
 				}).exceptionally(e -> {
 					logger.error("{} Error creating websocket session: {}", remote.getOrigin(), e.getCause() == null ? e.getMessage() : e.getCause().getMessage());
 					stomp.stop();
+					proxy.close();
 					if (e instanceof DeploymentException) return null;
 					scheduleReconnect(update, localOrigin);
 					return null;
@@ -203,12 +216,12 @@ public class Pull {
 			} catch (Exception e) {
 				logger.error("{} Error creating websocket session: {}", remote.getOrigin(), e.getCause() == null ? e.getMessage() : e.getCause().getMessage());
 				stomp.stop();
-				tunnelClient.releaseProxy(remote);
+				proxy.close();
 				if (e instanceof DeploymentException) return null;
 				scheduleReconnect(update, localOrigin);
 				return null;
 			}
-			return new MonitorInfo(remote.getUrl(), remote.getOrigin(), stomp, url.toString(), connected);
+			return new MonitorInfo(remote.getUrl(), remote.getOrigin(), stomp, proxy, connected);
 		});
 	}
 
@@ -237,6 +250,7 @@ public class Pull {
 				}
 				return info;
 			}
+			info.stop();
 			return null;
 		});
 	}
@@ -257,8 +271,8 @@ public class Pull {
 		});
 	}
 
-	private WebSocketStompClient getWebSocketStompClient() {
-		var socks = new SockJsClient(List.of(new WebSocketTransport(new StandardWebSocketClient())));
+	private WebSocketStompClient getWebSocketStompClient(TunnelClient.Reservation proxy) {
+		var socks = httpClientFactory.getSockJsClient(proxy);
 		socks.setConnectTimeoutScheduler(taskScheduler);
 		var stomp = new WebSocketStompClient(socks);
 		stomp.setMessageConverter(new MessageConverter() {

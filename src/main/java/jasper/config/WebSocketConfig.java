@@ -182,8 +182,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 	private Authentication sessionAuthentication(Map<String, Object> attributes) {
 		var origin = (String) attributes.get("origin");
 		var token = (String) attributes.get("jwt");
-		return token != null && tokenProvider.validateToken(token, origin)
-			? tokenProvider.getAuthentication(token, origin)
+		var authentication = token == null ? null : tokenProvider.authenticateToken(token, origin);
+		return authentication != null
+			? authentication
 			: defaultTokenProvider.getAuthentication(null, origin);
 	}
 
@@ -274,8 +275,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 						if (headers != null && headers.get("jwt") != null && headers.get("jwt").size() > 0) {
 							var token = headers.get("jwt").get(0);
 							var origin = auth.getOrigin();
-							if  (tokenProvider.validateToken(token, origin)) {
-								auth.clear(tokenProvider.getAuthentication(token, origin));
+							var authentication = tokenProvider.authenticateToken(token, origin);
+							if (authentication != null) {
+								auth.clear(authentication);
 								logger.debug("{} STOMP SUBSCRIBE Credentials Header {}", auth.getOrigin(), auth.getUserTag());
 							}
 						}

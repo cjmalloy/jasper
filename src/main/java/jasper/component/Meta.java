@@ -66,6 +66,13 @@ public class Meta {
 
 	@Timed(value = "jasper.meta", histogram = true)
 	public void ref(String rootOrigin, Ref ref) {
+		ref(rootOrigin, ref, null);
+	}
+
+	/**
+	 * Rebuild metadata, keeping nonblank newResponse and newReaction timestamps from the original.
+	 */
+	private void ref(String rootOrigin, Ref ref, Metadata original) {
 		if (ref == null) return;
 		if (noMetadata) {
 			expandedTagsOnly(ref);
@@ -93,8 +100,8 @@ public class Meta {
 			.remotePlugins(refRepository.countPluginTagsInResponses(ref.getUrl(), rootOrigin)
 				.stream()
 				.collect(toMap(r -> (String) r[0], r -> ((Number) r[1]).longValue())))
-			.newResponse(orCreated(null, ref))
-			.newReaction(orCreated(null, ref))
+			.newResponse(newResponse(rootOrigin, ref, original == null ? null : original.getNewResponse()))
+			.newReaction(newReaction(rootOrigin, ref, original == null ? null : original.getNewReaction()))
 			.build()
 		);
 	}
@@ -126,8 +133,6 @@ public class Meta {
 		ref.setMetadata(Metadata
 			.builder()
 			.expandedTags(expandTags(ref.getTags()))
-			.newResponse(orCreated(null, ref))
-			.newReaction(orCreated(null, ref))
 			.build()
 		);
 	}
@@ -202,7 +207,7 @@ public class Meta {
 	@Timed(value = "jasper.meta", histogram = true)
 	public void regen(String rootOrigin, Ref ref) {
 		var original = ref.getMetadata();
-		ref(rootOrigin, ref);
+		ref(rootOrigin, ref, original);
 		ref.getMetadata().setModified(original == null ? now().toString() : original.getModified());
 		if (noMetadata) {
 			if (original != null) {
@@ -210,8 +215,6 @@ public class Meta {
 				ref.getMetadata().setNewReaction(original.getNewReaction());
 			}
 		} else {
-			ref.getMetadata().setNewResponse(newResponse(rootOrigin, ref, original == null ? null : original.getNewResponse()));
-			ref.getMetadata().setNewReaction(newReaction(rootOrigin, ref, original == null ? null : original.getNewReaction()));
 			keepOtherOriginUserUrls(rootOrigin, original, ref.getMetadata());
 		}
 		ref.getMetadata().setIgnored(original != null && original.isIgnored());
@@ -234,10 +237,8 @@ public class Meta {
 	public void cascadeSource(String rootOrigin, Ref ref, Ref source) {
 		detach(source);
 		var original = source.getMetadata();
-		ref(rootOrigin, source);
+		ref(rootOrigin, source, original);
 		source.getMetadata().setModified(original == null ? now().toString() : original.getModified());
-		source.getMetadata().setNewResponse(newResponse(rootOrigin, source, original == null ? null : original.getNewResponse()));
-		source.getMetadata().setNewReaction(newReaction(rootOrigin, source, original == null ? null : original.getNewReaction()));
 		if (original != null) {
 			source.getMetadata().setRegen(original.isRegen());
 			source.getMetadata().setCascade(original.isCascade());
@@ -265,27 +266,19 @@ public class Meta {
 	}
 
 	/**
-	 * Use the Ref created date when a metadata timestamp is blank.
-	 */
-	private static String orCreated(String value, Ref ref) {
-		if (value != null && !value.isBlank()) return value;
-		return timestamp(ref.getCreated() == null ? now() : ref.getCreated());
-	}
-
-	/**
-	 * Backfill a blank newResponse from the latest response, or the Ref created date.
+	 * Backfill a blank newResponse from the latest response, missing if there are no responses.
 	 */
 	private String newResponse(String rootOrigin, Ref ref, String value) {
 		if (value != null && !value.isBlank()) return value;
-		return latest(orCreated(null, ref), refRepository.latestResponseCreated(ref.getUrl(), rootOrigin));
+		return latest(null, refRepository.latestResponseCreated(ref.getUrl(), rootOrigin));
 	}
 
 	/**
-	 * Backfill a blank newReaction from the latest response, or the Ref created date.
+	 * Backfill a blank newReaction from the latest response, missing if there are no responses.
 	 */
 	private String newReaction(String rootOrigin, Ref ref, String value) {
 		if (value != null && !value.isBlank()) return value;
-		return latest(orCreated(null, ref), refRepository.latestResponseModified(ref.getUrl(), rootOrigin));
+		return latest(null, refRepository.latestResponseModified(ref.getUrl(), rootOrigin));
 	}
 
 	/**

@@ -487,6 +487,18 @@ public class IngestIT {
 	}
 
 	@Test
+	void testCreateRefWithoutResponsesHasNoNewResponseOrNewReaction() {
+		var ref = new Ref();
+		ref.setUrl(URL);
+
+		ingest.create("", ref);
+
+		var fetched = refRepository.findOneByUrlAndOrigin(URL, "").get();
+		assertThat(fetched.getMetadata().getNewResponse()).isNull();
+		assertThat(fetched.getMetadata().getNewReaction()).isNull();
+	}
+
+	@Test
 	void testCreateDuplicateRefFails() {
 		var existing = new Ref();
 		existing.setUrl(URL);
@@ -1099,7 +1111,7 @@ public class IngestIT {
 		assertThat(third.getMetadata().getNewReaction())
 			.isNotNull();
 		assertThat(Instant.parse(third.getMetadata().getNewResponse()))
-			.isCloseTo(third.getCreated(), within(1, MICROS));
+			.isCloseTo(fetched.getCreated(), within(1, MICROS));
 		assertThat(third.getMetadata().getResponses())
 			.containsExactly(URL);
 	}

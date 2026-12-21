@@ -231,8 +231,7 @@ public class Cron {
 			if (refRepository.findAllResponseIdsWithTag(url, origin, "+plugin/user/run").stream().anyMatch(id -> id.getOrigin().equals(origin))) {
 				// Remove tag in case script had failed
 				logger.warn("{} Cancelled possibly stuck run {}:", origin, url);
-				tagger.removeAllResponses(url, origin, "+plugin/user/run");
-				tagger.attachLogs(url, origin, "Cancelled possibly stuck run");
+				tagger.removeAllResponsesAndLog(url, origin, "+plugin/user/run", "Cancelled possibly stuck run");
 				// Skip scheduled run since we are running manually
 				return;
 			}

@@ -304,6 +304,8 @@ public class Props {
 		 * Override the server list of whitelisted hosts.
 		 */
 		private List<String> hostWhitelist;
+		private List<String> scimWhitelist;
+		private List<String> jasperWhitelist;
 		/**
 		 * Override the server list of blacklisted hosts.
 		 */
@@ -377,6 +379,10 @@ public class Props {
 		 * Override the security jwksUri for all origins.
 		 */
 		private String jwksUri = "";
+		/**
+		 * Override the security samlCertificate for all origins.
+		 */
+		private String samlCertificate = "";
 		/**
 		 * Override the security usernameClaim for all origins.
 		 */

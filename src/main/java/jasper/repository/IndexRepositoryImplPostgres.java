@@ -2,6 +2,7 @@ package jasper.repository;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import jasper.config.PostgreSQLDialect;
 import jasper.domain.Plugin;
 import jasper.repository.spec.SortSpec;
 import jasper.repository.spec.SortSpec.TagValueSort;
@@ -15,8 +16,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 
+import static jasper.util.Transactions.afterCommit;
 import static org.apache.commons.lang3.StringUtils.truncate;
 import static org.springframework.util.DigestUtils.md5DigestAsHex;
 
@@ -25,6 +28,17 @@ import static org.springframework.util.DigestUtils.md5DigestAsHex;
 @Transactional
 public class IndexRepositoryImplPostgres implements IndexRepository {
 	private static final Logger logger = LoggerFactory.getLogger(IndexRepositoryImplPostgres.class);
+	private static final Pattern FULLTEXT_LANGUAGE = Pattern.compile("^[a-z_][a-z0-9_]*$");
+	private static final Pattern FULLTEXT_EXPRESSION = Pattern.compile("(to_tsvector|cjk_tsvector)\\('(?:pg_catalog\\.)?([a-z0-9_]+)'::regconfig");
+	/**
+	 * Languages written without spaces between words. PostgreSQL can't split them into words, so they are
+	 * indexed as character n-grams in a copy of the "english" text search configuration.
+	 */
+	private static final Set<String> NGRAM_LANGUAGES = Set.of("japanese", "chinese", "korean", "thai", "cjk");
+	private static final String NGRAM_CHARS = "\\u0E00-\\u0E7F\\u1100-\\u11FF\\u3040-\\u30FF\\u3130-\\u318F\\u31F0-\\u31FF\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF66-\\uFF9F\\U00020000-\\U0003134F";
+	private static final String UNIGRAM_CHARS = "\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\U00020000-\\U0003134F";
+
+	private record Fulltext(String language, boolean ngrams) {}
 
 	@PersistenceContext
 	private EntityManager em;
@@ -125,8 +139,94 @@ public class IndexRepositoryImplPostgres implements IndexRepository {
 	}
 
 	@Override
-	public void buildFulltext() {
+	public void buildFulltext(String language) {
+		var ngrams = language != null && NGRAM_LANGUAGES.contains(language);
+		if (language == null || !FULLTEXT_LANGUAGE.matcher(language).matches() || !ngrams && !textSearchConfigExists(language)) {
+			throw new IllegalArgumentException("Unknown text search configuration: " + language);
+		}
+		// Workers sharing the database wait here, then see the new column and skip the rewrite
+		em.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext('ref_fulltext_language'))").getSingleResult();
+		var fulltext = new Fulltext(language, ngrams);
+		if (!fulltext.equals(currentFulltext())) {
+			logger.info("Regenerating full text search vectors in {}", language);
+			if (ngrams) createNgrams(language);
+			var vector = ngrams ? "cjk_tsvector" : "to_tsvector";
+			em.createNativeQuery("DROP INDEX IF EXISTS ref_fulltext_index").executeUpdate();
+			em.createNativeQuery("ALTER TABLE ref DROP COLUMN IF EXISTS textsearch_en").executeUpdate();
+			em.createNativeQuery("""
+				ALTER TABLE ref ADD COLUMN textsearch_en tsvector
+					GENERATED ALWAYS AS (setweight(%2$s('%1$s', coalesce(title, '')), 'A') ||
+										 setweight(%2$s('%1$s', left(coalesce(comment, ''), 15000)), 'B') ||
+										 setweight(%2$s('%1$s', url), 'C')) STORED""".formatted(language, vector)).executeUpdate();
+		}
 		em.createNativeQuery("CREATE INDEX IF NOT EXISTS ref_fulltext_index ON ref USING GIN(textsearch_en)").executeUpdate();
+		afterCommit(() -> PostgreSQLDialect.setFulltextLanguage(language, ngrams));
+	}
+
+	private boolean textSearchConfigExists(String language) {
+		return !em.createNativeQuery("SELECT 1 FROM pg_ts_config WHERE cfgname = :language")
+			.setParameter("language", language)
+			.getResultList().isEmpty();
+	}
+
+	/**
+	 * cjk_ngrams NFKC normalizes (full and half width) and splits runs of {@link #NGRAM_CHARS} into overlapping
+	 * bigrams, used for both documents and search queries. Bigrams of a run are joined with "、", which the parser
+	 * drops, so a search becomes a phrase of adjacent bigrams. A lone kana or Thai character becomes the stopword
+	 * "a": it would match almost everything, but still counts as a phrase gap.
+	 * cjk_tsvector also indexes every {@link #UNIGRAM_CHARS} character (kanji, hanzi, hangul syllables) at the
+	 * position of its bigram, so single character searches match and phrases keep their source positions.
+	 * Self contained, since pg_restore runs them with an empty search_path.
+	 */
+	private void createNgrams(String language) {
+		if (!textSearchConfigExists(language)) {
+			em.createNativeQuery("CREATE TEXT SEARCH CONFIGURATION " + language + " (COPY = pg_catalog.english)").executeUpdate();
+		}
+		var ngrams = """
+			SELECT coalesce(string_agg(CASE
+				WHEN length(m[1]) > 1 AND m[1] ~ '^[%1$s]' THEN (
+					SELECT string_agg(substr(m[1], i, 2), '、' ORDER BY i) FROM generate_series(1, length(m[1]) - 1) i)
+				WHEN m[1] ~ '^[%1$s]' AND m[1] !~ '^[%2$s]' THEN 'a'
+				ELSE m[1] END, ' ' ORDER BY n), '')
+			FROM regexp_matches(normalize(t, NFKC), '[%1$s]+|[^%1$s]+', 'g') WITH ORDINALITY AS r(m, n)
+			""".formatted(NGRAM_CHARS, UNIGRAM_CHARS);
+		em.createNativeQuery("""
+			CREATE OR REPLACE FUNCTION cjk_ngrams(t text) RETURNS text
+			LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+			%s$$""".formatted(ngrams)).executeUpdate();
+		// The first character of each bigram, and the second if no bigram follows it
+		em.createNativeQuery("""
+			CREATE OR REPLACE FUNCTION cjk_tsvector(c regconfig, t text) RETURNS tsvector
+			LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+				WITH v AS (SELECT to_tsvector(c, (%1$s)) v),
+				b AS (SELECT l.lexeme, p FROM v, unnest(v.v) l, unnest(l.positions) p WHERE l.lexeme ~ '^[%2$s]{2}$')
+				SELECT (v::text || coalesce((SELECT string_agg(' ''' || u || ''':' || p, '') FROM (
+					SELECT substr(lexeme, 1, 1) u, p FROM b
+					UNION SELECT substr(lexeme, 2, 1), p FROM b WHERE NOT EXISTS (
+						SELECT 1 FROM b n WHERE n.p = b.p + 1 AND substr(n.lexeme, 1, 1) = substr(b.lexeme, 2, 1))
+				) x WHERE u ~ '^[%3$s]$'), ''))::tsvector
+				FROM v
+			$$""".formatted(ngrams, NGRAM_CHARS, UNIGRAM_CHARS)).executeUpdate();
+	}
+
+	@Override
+	public void loadFulltextLanguage() {
+		var fulltext = currentFulltext();
+		if (fulltext != null) PostgreSQLDialect.setFulltextLanguage(fulltext.language(), fulltext.ngrams());
+	}
+
+	/**
+	 * Text search configuration of the textsearch_en generated column, or null if it cannot be parsed.
+	 */
+	private Fulltext currentFulltext() {
+		var expr = em.createNativeQuery("""
+				SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d
+				JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+				WHERE d.adrelid = 'ref'::regclass AND a.attname = 'textsearch_en'""")
+			.getResultList();
+		if (expr.isEmpty()) return null;
+		var matcher = FULLTEXT_EXPRESSION.matcher(expr.getFirst().toString());
+		return matcher.find() ? new Fulltext(matcher.group(2), matcher.group(1).equals("cjk_tsvector")) : null;
 	}
 
 	@Override

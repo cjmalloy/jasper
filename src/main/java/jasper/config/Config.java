@@ -166,12 +166,14 @@ public interface Config {
 		@Builder.Default
 		private List<String> scriptWhitelist = null;
 		/**
-		 * Whitelist domains to be allowed to fetch from.
+		 * Allowed hosts. A leading *. matches subdomains but not the domain itself.
 		 */
 		@Builder.Default
 		private List<String> hostWhitelist = null;
+		private List<String> scimWhitelist;
+		private List<String> jasperWhitelist;
 		/**
-		 * Blacklist domains to be allowed to fetch from. Takes precedence over domain whitelist.
+		 * Blocked hosts. Uses the same wildcard rules and takes precedence over the whitelist.
 		 */
 		@Builder.Default
 		private List<String> hostBlacklist = List.of("*.local");
@@ -252,6 +254,8 @@ public interface Config {
 			if (isNotEmpty(server.getScriptSelectors())) wrapped = wrapped.withScriptSelectors(server.getScriptSelectors());
 			if (isNotEmpty(server.getScriptWhitelist())) wrapped = wrapped.withScriptWhitelist(server.getScriptWhitelist());
 			if (isNotEmpty(server.getHostWhitelist())) wrapped = wrapped.withHostWhitelist(server.getHostWhitelist());
+			if (isNotEmpty(server.getScimWhitelist())) wrapped = wrapped.withScimWhitelist(server.getScimWhitelist());
+			if (isNotEmpty(server.getJasperWhitelist())) wrapped = wrapped.withJasperWhitelist(server.getJasperWhitelist());
 			if (isNotEmpty(server.getHostBlacklist())) wrapped = wrapped.withHostBlacklist(server.getHostBlacklist());
 			if (server.getMaxRequests() != null) wrapped = wrapped.withMaxRequests(server.getMaxRequests());
 			if (server.getMaxRequestsPeriod() != null) wrapped = wrapped.withMaxRequestsPeriod(server.getMaxRequestsPeriod());
@@ -310,6 +314,7 @@ public interface Config {
 
 	/**
 	 * Tenant Config installed to _config/security template in each tenant.
+	 * Additional identity providers can be installed to _config/security/* templates.
 	 */
 	@Getter
 	@Setter
@@ -319,11 +324,16 @@ public interface Config {
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	class SecurityConfig implements Serializable {
 		/**
-		 * Authentication mode (jwt or jwks).
+		 * Template tag of this identity provider: _config/security or _config/security/*.
+		 */
+		@JsonIgnore
+		private String idp = "_config/security";
+		/**
+		 * Authentication mode (jwt, jwks or saml).
 		 */
 		private String mode = "";
 		/**
-		 * Client ID for OAuth2/JWT authentication.
+		 * Client ID for OAuth2/JWT authentication, or the SAML Audience (SP entity ID).
 		 */
 		private String clientId = "";
 		/**
@@ -338,6 +348,10 @@ public interface Config {
 		 * URI to JWKS endpoint for token validation.
 		 */
 		private String jwksUri = "";
+		/**
+		 * PEM encoded X.509 certificates of the SAML identity provider for signature validation.
+		 */
+		private String samlCertificate = "";
 		/**
 		 * OAuth2 token endpoint.
 		 */
@@ -498,6 +512,7 @@ public interface Config {
 				wrapped = wrapped.withSecret(security.getSecret());
 			}
 			if (isNotBlank(security.getJwksUri())) wrapped = wrapped.withJwksUri(security.getJwksUri());
+			if (isNotBlank(security.getSamlCertificate())) wrapped = wrapped.withSamlCertificate(security.getSamlCertificate());
 			if (isNotBlank(security.getUsernameClaim())) wrapped = wrapped.withUsernameClaim(security.getUsernameClaim());
 			if (!"unset".equals(security.getVerifiedEmailClaim())) wrapped = wrapped.withVerifiedEmailClaim(security.getVerifiedEmailClaim());
 			if (isNotBlank(security.getDefaultUser())) wrapped = wrapped.withDefaultUser(security.getDefaultUser());

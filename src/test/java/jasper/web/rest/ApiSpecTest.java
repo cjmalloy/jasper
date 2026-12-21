@@ -8,6 +8,7 @@ import jasper.domain.proj.HasOrigin;
 import jasper.domain.proj.Tag;
 import jasper.repository.filter.Query;
 import jasper.repository.spec.SortSpec.Filter;
+import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -47,6 +48,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Keeps the hand written OpenAPI spec in sync with the REST controllers.
  * Profile specific controllers are included, so the spec documents every optional endpoint.
+ * Hidden controllers are left out.
  */
 class ApiSpecTest {
 	static final Set<String> METHODS = Set.of("get", "post", "put", "patch", "delete");
@@ -87,6 +89,7 @@ class ApiSpecTest {
 		for (var bean : scanner.findCandidateComponents("jasper.web.rest")) {
 			var type = ClassUtils.forName(bean.getBeanClassName(), ApiSpecTest.class.getClassLoader());
 			if (!type.getPackageName().equals("jasper.web.rest")) continue;
+			if (type.isAnnotationPresent(Hidden.class)) continue;
 			var base = AnnotatedElementUtils.findMergedAnnotation(type, RequestMapping.class);
 			var basePaths = base == null || base.path().length == 0 ? new String[]{ "" } : base.path();
 			for (var method : type.getDeclaredMethods()) {

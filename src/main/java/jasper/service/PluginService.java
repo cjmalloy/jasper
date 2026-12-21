@@ -128,6 +128,7 @@ public class PluginService {
 		try {
 			var patched = patch.apply(objectMapper.convertValue(plugin, JsonNode.class));
 			var updated = objectMapper.treeToValue(patched, Plugin.class);
+			if (!localTag(qualifiedTag).equals(updated.getTag()) || !tagOrigin(qualifiedTag).equals(updated.getOrigin())) throw new InvalidPatchException("Plugin " + qualifiedTag);
 			// PATCH bodies skip the controller @Valid, so validate the patched result
 			var violations = beanValidator.validate(updated);
 			if (!violations.isEmpty()) throw new ConstraintViolationException(violations);
