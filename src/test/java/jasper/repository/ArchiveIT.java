@@ -105,7 +105,7 @@ public class ArchiveIT {
 	@DynamicPropertySource
 	static void archiveDatabase(DynamicPropertyRegistry registry) {
 		var url = System.getenv().getOrDefault("SPRING_DATASOURCE_URL", "jdbc:tc:postgresql:19:///jasper?TC_TMPFS=/testtmpfs:rw");
-		registry.add("spring.datasource.url", () -> url.replace(":///jasper?", ":///jasper-archive?"));
+		registry.add("spring.datasource.url", () -> url.replaceFirst("/jasper(\\?|$)", "/jasper-archive$1"));
 	}
 
 	@Autowired
