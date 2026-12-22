@@ -31,7 +31,7 @@
 		<metadata-extractor.version>2.22.0</metadata-extractor.version>
 		<sshd.version>2.21.0</sshd.version>
 		<jchronic.version>0.2.8</jchronic.version>
-		<rome.version>2.1.0</rome.version>
+		<rome.version>2.2.0</rome.version>
 		<apache-httpclient.version>5.7</apache-httpclient.version>
 		<apache-httpcore.version>5.5.1</apache-httpcore.version>
 		<commons-io.version>2.22.0</commons-io.version>
@@ -40,7 +40,7 @@
 		<commons-compress.version>1.28.0</commons-compress.version>
 		<google-cloud-storage.version>2.82.0</google-cloud-storage.version>
 		<google-cloud-nio.version>0.146.0</google-cloud-nio.version>
-		<awssdk.version>2.61.4</awssdk.version>
+		<awssdk.version>2.61.5</awssdk.version>
 		<jsoup.version>1.24.1</jsoup.version>
 		<jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
 		<maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
