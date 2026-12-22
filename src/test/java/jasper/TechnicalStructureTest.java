@@ -33,14 +33,14 @@ class TechnicalStructureTest {
             .layer("Plugin").definedBy("jasper.plugin..")
 
             .whereLayer("Config").mayOnlyBeAccessedByLayers("Domain", "Web", "Service", "Component", "Security", "Client", "Persistence", "Util")
-            .whereLayer("Client").mayOnlyBeAccessedByLayers("Web", "Component", "Service")
+            .whereLayer("Client").mayOnlyBeAccessedByLayers("Web", "Component", "Service", "Config")
             .whereLayer("Web").mayOnlyBeAccessedByLayers("Config")
             .whereLayer("Component").mayOnlyBeAccessedByLayers("Web", "Client", "Service", "Config", "Security", "Domain")
             .whereLayer("Service").mayOnlyBeAccessedByLayers("Web", "Component", "Config", "Security", "Util", "Client", "Domain")
             .whereLayer("Security").mayOnlyBeAccessedByLayers("Config", "Client", "Service", "Component", "Persistence", "Web")
             .whereLayer("Persistence").mayOnlyBeAccessedByLayers("Service", "Component", "Security", "Web", "Config", "Domain")
             .whereLayer("Domain").mayOnlyBeAccessedByLayers("Persistence", "Plugin", "Client", "Service", "Component", "Security", "Web", "Util", "Config")
-            .whereLayer("Plugin").mayOnlyBeAccessedByLayers("Component", "Service", "Web")
+            .whereLayer("Plugin").mayOnlyBeAccessedByLayers("Component", "Service", "Security", "Web")
 
             .ignoreDependency(belongToAnyOf(JasperApplication.class), alwaysTrue())
             .ignoreDependency(alwaysTrue(), belongToAnyOf(

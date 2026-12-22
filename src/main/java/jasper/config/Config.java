@@ -54,9 +54,16 @@ public interface Config {
 		@Builder.Default
 		private boolean fuzzySearch = true;
 		@Builder.Default
-		private List<String> modSeals = List.of("seal", "+seal", "_seal", "_moderated");
+		private List<String> modSeals = List.of("_moderated");
 		@Builder.Default
 		private List<String> editorSeals = List.of("plugin/qc");
+		@Builder.Default
+		private List<String> cursorSeals = List.of("seal", "+seal", "_seal");
+		/**
+		 * Record the editor of each Ref as an audit seal: _seal/user/... or _seal/system/[<worker>/]<timestamp>.
+		 */
+		@Builder.Default
+		private boolean audit = false;
 		/**
 		 * Whitelist origins to be allowed web access.
 		 */
@@ -105,7 +112,7 @@ public interface Config {
 		@Builder.Default
 		private String keyType = "rsa";
 		/**
-		 * Bits for generated "ecdsa" (256, 384 or 521, default 256) and "rsa" (default 4096) keys.
+		 * Bits for generated "ecdsa" (256, 384 or 521, default 521) and "rsa" (default 4096) keys.
 		 */
 		@Builder.Default
 		private Integer keySize = null;
@@ -159,12 +166,14 @@ public interface Config {
 		@Builder.Default
 		private List<String> scriptWhitelist = null;
 		/**
-		 * Whitelist domains to be allowed to fetch from.
+		 * Allowed hosts. A leading *. matches subdomains but not the domain itself.
 		 */
 		@Builder.Default
 		private List<String> hostWhitelist = null;
+		private List<String> scimWhitelist;
+		private List<String> jasperWhitelist;
 		/**
-		 * Blacklist domains to be allowed to fetch from. Takes precedence over domain whitelist.
+		 * Blocked hosts. Uses the same wildcard rules and takes precedence over the whitelist.
 		 */
 		@Builder.Default
 		private List<String> hostBlacklist = List.of("*.local");
@@ -173,6 +182,16 @@ public interface Config {
 		 */
 		@Builder.Default
 		private int maxConcurrentScripts = 100_000;
+		/**
+		 * Maximum concurrent function executions. Default 100_000.
+		 */
+		@Builder.Default
+		private int maxConcurrentFns = 100_000;
+		/**
+		 * Maximum concurrent webhook executions. Default 100_000.
+		 */
+		@Builder.Default
+		private int maxConcurrentWebhooks = 100_000;
 		/**
 		 * Maximum concurrent replication push/pull operations. Default 3.
 		 */
@@ -223,6 +242,8 @@ public interface Config {
 			if (server.getFuzzySearch() != null) wrapped = wrapped.withFuzzySearch(server.getFuzzySearch());
 			if (isNotEmpty(server.getModSeals())) wrapped = wrapped.withModSeals(server.getModSeals());
 			if (isNotEmpty(server.getEditorSeals())) wrapped = wrapped.withEditorSeals(server.getEditorSeals());
+			if (isNotEmpty(server.getCursorSeals())) wrapped = wrapped.withCursorSeals(server.getCursorSeals());
+			if (server.getAudit() != null) wrapped = wrapped.withAudit(server.getAudit());
 			if (isNotEmpty(server.getWebOrigins())) wrapped = wrapped.withWebOrigins(server.getWebOrigins());
 			if (server.getMaxReplEntityBatch() != null) wrapped = wrapped.withMaxReplEntityBatch(server.getMaxReplEntityBatch());
 			if (isNotEmpty(server.getSshOrigins())) wrapped = wrapped.withSshOrigins(server.getSshOrigins());
@@ -233,11 +254,15 @@ public interface Config {
 			if (isNotEmpty(server.getScriptSelectors())) wrapped = wrapped.withScriptSelectors(server.getScriptSelectors());
 			if (isNotEmpty(server.getScriptWhitelist())) wrapped = wrapped.withScriptWhitelist(server.getScriptWhitelist());
 			if (isNotEmpty(server.getHostWhitelist())) wrapped = wrapped.withHostWhitelist(server.getHostWhitelist());
+			if (isNotEmpty(server.getScimWhitelist())) wrapped = wrapped.withScimWhitelist(server.getScimWhitelist());
+			if (isNotEmpty(server.getJasperWhitelist())) wrapped = wrapped.withJasperWhitelist(server.getJasperWhitelist());
 			if (isNotEmpty(server.getHostBlacklist())) wrapped = wrapped.withHostBlacklist(server.getHostBlacklist());
 			if (server.getMaxRequests() != null) wrapped = wrapped.withMaxRequests(server.getMaxRequests());
 			if (server.getMaxRequestsPeriod() != null) wrapped = wrapped.withMaxRequestsPeriod(server.getMaxRequestsPeriod());
 			if (server.getMaxConcurrentRequests() != null) wrapped = wrapped.withMaxConcurrentRequests(server.getMaxConcurrentRequests());
 			if (server.getMaxConcurrentScripts() != null) wrapped = wrapped.withMaxConcurrentScripts(server.getMaxConcurrentScripts());
+			if (server.getMaxConcurrentFns() != null) wrapped = wrapped.withMaxConcurrentFns(server.getMaxConcurrentFns());
+			if (server.getMaxConcurrentWebhooks() != null) wrapped = wrapped.withMaxConcurrentWebhooks(server.getMaxConcurrentWebhooks());
 			if (server.getMaxConcurrentReplication() != null) wrapped = wrapped.withMaxConcurrentReplication(server.getMaxConcurrentReplication());
 			if (server.getMaxConcurrentFetch() != null) wrapped = wrapped.withMaxConcurrentFetch(server.getMaxConcurrentFetch());
 			if (isNotBlank(server.getStorage())) wrapped = wrapped.withStorage(server.getStorage());
@@ -289,6 +314,7 @@ public interface Config {
 
 	/**
 	 * Tenant Config installed to _config/security template in each tenant.
+	 * Additional identity providers can be installed to _config/security/* templates.
 	 */
 	@Getter
 	@Setter
@@ -298,11 +324,16 @@ public interface Config {
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	class SecurityConfig implements Serializable {
 		/**
-		 * Authentication mode (jwt or jwks).
+		 * Template tag of this identity provider: _config/security or _config/security/*.
+		 */
+		@JsonIgnore
+		private String idp = "_config/security";
+		/**
+		 * Authentication mode (jwt, jwks or saml).
 		 */
 		private String mode = "";
 		/**
-		 * Client ID for OAuth2/JWT authentication.
+		 * Client ID for OAuth2/JWT authentication, or the SAML Audience (SP entity ID).
 		 */
 		private String clientId = "";
 		/**
@@ -317,6 +348,10 @@ public interface Config {
 		 * URI to JWKS endpoint for token validation.
 		 */
 		private String jwksUri = "";
+		/**
+		 * PEM encoded X.509 certificates of the SAML identity provider for signature validation.
+		 */
+		private String samlCertificate = "";
 		/**
 		 * OAuth2 token endpoint.
 		 */
@@ -477,6 +512,7 @@ public interface Config {
 				wrapped = wrapped.withSecret(security.getSecret());
 			}
 			if (isNotBlank(security.getJwksUri())) wrapped = wrapped.withJwksUri(security.getJwksUri());
+			if (isNotBlank(security.getSamlCertificate())) wrapped = wrapped.withSamlCertificate(security.getSamlCertificate());
 			if (isNotBlank(security.getUsernameClaim())) wrapped = wrapped.withUsernameClaim(security.getUsernameClaim());
 			if (!"unset".equals(security.getVerifiedEmailClaim())) wrapped = wrapped.withVerifiedEmailClaim(security.getVerifiedEmailClaim());
 			if (isNotBlank(security.getDefaultUser())) wrapped = wrapped.withDefaultUser(security.getDefaultUser());

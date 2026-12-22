@@ -6,6 +6,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -115,6 +116,23 @@ public class ConfigCacheEvictTest {
 	}
 
 	@Test
+	void testClearFnAndWebhookCacheByOrigin() {
+		put("fn-cache", List.of("@a", "test"));
+		put("fn-cache", List.of("@b", "test"));
+		put("fn-cache", List.of("", ""));
+		put("webhook-cache", List.of("@a", ""));
+		put("webhook-cache", List.of("@b", "test"));
+
+		configCache.clearTemplateCache("@a", "fn/test");
+
+		assertThat(cached("fn-cache", List.of("@a", "test"))).isFalse();
+		assertThat(cached("fn-cache", List.of("@b", "test"))).isTrue();
+		assertThat(cached("fn-cache", List.of("", ""))).isTrue();
+		assertThat(cached("webhook-cache", List.of("@a", ""))).isFalse();
+		assertThat(cached("webhook-cache", List.of("@b", "test"))).isTrue();
+	}
+
+	@Test
 	void testClearTemplateCacheLocalConfig() {
 		put("template-cache", "_config/server");
 		put("template-cache", "_config/index");
@@ -134,6 +152,17 @@ public class ConfigCacheEvictTest {
 
 		configCache.clearTemplateCache("@a");
 		assertThat(cached("template-cache-wrapped", "_config/security@a.b")).isFalse();
+	}
+
+	@Test
+	void testClearTemplateCacheIdentityProvidersInheritedBySubOrigins() {
+		put("template-idp-cache", "_config/security/@a.b");
+
+		configCache.clearTemplateCache("@b");
+		assertThat(cached("template-idp-cache", "_config/security/@a.b")).isTrue();
+
+		configCache.clearTemplateCache("@a");
+		assertThat(cached("template-idp-cache", "_config/security/@a.b")).isFalse();
 	}
 
 	@Test
@@ -166,7 +195,28 @@ public class ConfigCacheEvictTest {
 		configCache.clearTemplateCache("@a", "_config/server/deleted");
 		configCache.clearTemplateCache("@b", "_config/security");
 		configCache.clearTemplateCache("@c", "_config/security/deleted");
+		configCache.clearTemplateCache("@d", "_config/security/saml");
+		configCache.clearTemplateCache("@e", "_config/security/saml/deleted");
+		configCache.clearTemplateCache("@a", "_config/securityx");
 
-		assertThat(updated).containsExactly("@b", "@c");
+		assertThat(updated).containsExactly("@b", "@c", "@d", "@e");
+	}
+
+	@Test
+	void testClearOembedCacheByOrigin() {
+		put("oembed-cache", Arrays.asList("@a", null, null, null, "https://www.youtube.com/watch?v=x"));
+		put("oembed-cache", Arrays.asList("@b", null, null, null, "https://www.youtube.com/watch?v=x"));
+		put("oembed-cache", Arrays.asList("", null, null, null, "https://www.youtube.com/watch?v=x"));
+		put("config-cache", "+plugin/oembed@a");
+		put("config-cache", "+plugin/oembed@b");
+
+		configCache.clearOembedCache("@a");
+		configCache.clearOembedCache("default");
+
+		assertThat(cached("oembed-cache", Arrays.asList("@a", null, null, null, "https://www.youtube.com/watch?v=x"))).isFalse();
+		assertThat(cached("oembed-cache", Arrays.asList("@b", null, null, null, "https://www.youtube.com/watch?v=x"))).isTrue();
+		assertThat(cached("oembed-cache", Arrays.asList("", null, null, null, "https://www.youtube.com/watch?v=x"))).isFalse();
+		assertThat(cached("config-cache", "+plugin/oembed@a")).isFalse();
+		assertThat(cached("config-cache", "+plugin/oembed@b")).isTrue();
 	}
 }

@@ -18,39 +18,42 @@
 		<start-class>jasper.JasperApplication</start-class>
 		<argLine>-Djava.security.egd=file:/dev/./urandom -Xmx256m</argLine>
 		<resource.delimiter>@</resource.delimiter>
-		<spring-boot.version>4.2.0</spring-boot.version>
-		<spring-cloud.version>2026.0.0</spring-cloud.version>
-		<lombok.version>1.18.48</lombok.version>
-		<testcontainers.version>2.0.5</testcontainers.version>
+		<spring-boot.version>4.2.1</spring-boot.version>
+		<spring-cloud.version>2026.0.1</spring-cloud.version>
 		<mapstruct.version>1.6.3</mapstruct.version>
-		<sqlite-jdbc.version>3.54.1.0</sqlite-jdbc.version>
-		<hypersistence-utils-71.version>3.16.0</hypersistence-utils-71.version>
+		<sqlite-jdbc.version>3.55.0.0</sqlite-jdbc.version>
+		<hypersistence-utils-71.version>3.16.1</hypersistence-utils-71.version>
 		<jsontypedef.version>0.2.2</jsontypedef.version>
 		<json-patch.version>1.13</json-patch.version>
 		<problem-spring-web.version>0.29.1</problem-spring-web.version>
-		<springdoc-openapi.version>3.2.1</springdoc-openapi.version>
-		<openapi-generator-maven-plugin.version>5.4.0</openapi-generator-maven-plugin.version>
+		<springdoc-openapi.version>3.3.0</springdoc-openapi.version>
 		<archunit-junit5.version>1.5.1</archunit-junit5.version>
-		<javatuples.version>1.2</javatuples.version>
-		<rome.version>2.1.0</rome.version>
-		<apache-httpclient.version>5.6.5</apache-httpclient.version>
+		<metadata-extractor.version>2.22.0</metadata-extractor.version>
+		<sshd.version>2.21.0</sshd.version>
+		<jchronic.version>0.2.8</jchronic.version>
+		<rome.version>2.2.0</rome.version>
+		<apache-httpclient.version>5.7</apache-httpclient.version>
+		<apache-httpcore.version>5.5.1</apache-httpcore.version>
 		<bt.version>1.10</bt.version>
 		<commons-io.version>2.22.0</commons-io.version>
 		<commons-collections4.version>4.6.0</commons-collections4.version>
 		<commons-lang3.version>3.22.0</commons-lang3.version>
 		<commons-compress.version>1.28.0</commons-compress.version>
-		<google-cloud-storage.version>2.79.0</google-cloud-storage.version>
-		<google-cloud-nio.version>0.143.0</google-cloud-nio.version>
-		<awssdk.version>2.59.15</awssdk.version>
+		<google-cloud-storage.version>2.82.0</google-cloud-storage.version>
+		<google-cloud-nio.version>0.146.0</google-cloud-nio.version>
+		<awssdk.version>2.61.5</awssdk.version>
 		<jsoup.version>1.24.1</jsoup.version>
-		<xmlunit.version>2.14.0</xmlunit.version>
+		<jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
+		<maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
+		<maven-resources-plugin.version>3.5.0</maven-resources-plugin.version>
+		<maven-jar-plugin.version>3.5.1</maven-jar-plugin.version>
+		<maven-surefire-plugin.version>3.7.0</maven-surefire-plugin.version>
 	</properties>
 
 	<dependencies>
 		<dependency>
 			<groupId>org.projectlombok</groupId>
 			<artifactId>lombok</artifactId>
-			<version>${lombok.version}</version>
 			<scope>provided</scope>
 		</dependency>
 
@@ -179,7 +182,7 @@
 		<dependency>
 			<groupId>com.drewnoakes</groupId>
 			<artifactId>metadata-extractor</artifactId>
-			<version>2.22.0</version>
+			<version>${metadata-extractor.version}</version>
 		</dependency>
 		<dependency>
 			<groupId>com.jsontypedef.jtd</groupId>
@@ -251,6 +254,10 @@
 			<artifactId>spring-websocket</artifactId>
 		</dependency>
 		<dependency>
+			<groupId>org.eclipse.jetty.ee11.websocket</groupId>
+			<artifactId>jetty-ee11-websocket-jakarta-client</artifactId>
+		</dependency>
+		<dependency>
 			<groupId>org.springframework</groupId>
 			<artifactId>spring-messaging</artifactId>
 		</dependency>
@@ -295,12 +302,12 @@
 		</dependency>
 		<dependency>
 			<groupId>io.github.openfeign</groupId>
-			<artifactId>feign-httpclient</artifactId>
+			<artifactId>feign-hc5</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>org.apache.sshd</groupId>
 			<artifactId>sshd-core</artifactId>
-			<version>2.20.1</version>
+			<version>${sshd.version}</version>
 		</dependency>
 		<dependency>
 			<groupId>org.postgresql</groupId>
@@ -319,7 +326,7 @@
 		<dependency>
 			<groupId>com.rubiconproject.oss</groupId>
 			<artifactId>jchronic</artifactId>
-			<version>0.2.8</version>
+			<version>${jchronic.version}</version>
 		</dependency>
 
 		<!-- Spring Cloud -->
@@ -373,7 +380,6 @@
 		<dependency>
 			<groupId>org.xmlunit</groupId>
 			<artifactId>xmlunit-core</artifactId>
-			<version>${xmlunit.version}</version>
 			<scope>test</scope>
 			<exclusions>
 				<!-- Spring Boot 4 uses jakarta.xml.bind; avoid legacy javax JAXB classpath conflicts. -->
@@ -426,6 +432,17 @@
 
 	<dependencyManagement>
 		<dependencies>
+			<!-- HttpClient 5.7 needs HttpCore 5.5.1; Spring Boot 4.2.1 manages 5.4.4. -->
+			<dependency>
+				<groupId>org.apache.httpcomponents.core5</groupId>
+				<artifactId>httpcore5</artifactId>
+				<version>${apache-httpcore.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.apache.httpcomponents.core5</groupId>
+				<artifactId>httpcore5-h2</artifactId>
+				<version>${apache-httpcore.version}</version>
+			</dependency>
 			<dependency>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-dependencies</artifactId>
@@ -437,13 +454,6 @@
 				<groupId>org.springframework.cloud</groupId>
 				<artifactId>spring-cloud-dependencies</artifactId>
 				<version>${spring-cloud.version}</version>
-				<type>pom</type>
-				<scope>import</scope>
-			</dependency>
-			<dependency>
-				<groupId>org.testcontainers</groupId>
-				<artifactId>testcontainers-bom</artifactId>
-				<version>${testcontainers.version}</version>
 				<type>pom</type>
 				<scope>import</scope>
 			</dependency>
@@ -475,7 +485,7 @@
 			<plugin>
 				<groupId>org.jacoco</groupId>
 				<artifactId>jacoco-maven-plugin</artifactId>
-				<version>0.8.16</version>
+				<version>${jacoco-maven-plugin.version}</version>
 				<executions>
 					<execution>
 						<goals>
@@ -511,7 +521,7 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-compiler-plugin</artifactId>
-				<version>3.16.0</version>
+				<version>${maven-compiler-plugin.version}</version>
 				<configuration>
 					<parameters>true</parameters>
 					<source>${java.version}</source>
@@ -523,7 +533,7 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-resources-plugin</artifactId>
-				<version>3.5.0</version>
+				<version>${maven-resources-plugin.version}</version>
 				<configuration>
 					<propertiesEncoding>${project.build.sourceEncoding}</propertiesEncoding>
 					<delimiters>
@@ -535,7 +545,7 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-jar-plugin</artifactId>
-				<version>3.5.1</version>
+				<version>${maven-jar-plugin.version}</version>
 				<configuration>
 					<archive>
 						<manifest>
@@ -548,7 +558,7 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-surefire-plugin</artifactId>
-				<version>3.6.1</version>
+				<version>${maven-surefire-plugin.version}</version>
 				<configuration>
 					<includes>
 						<include>**/*Test.java</include>
@@ -560,7 +570,7 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-failsafe-plugin</artifactId>
-				<version>3.6.1</version>
+				<version>${maven-surefire-plugin.version}</version>
 				<executions>
 					<execution>
 						<goals>

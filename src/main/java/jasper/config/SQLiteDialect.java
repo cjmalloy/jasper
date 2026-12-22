@@ -20,6 +20,8 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.temporal.ChronoField;
 
+import static org.hibernate.query.sqm.produce.function.SetReturningFunctionTypeResolver.builder;
+
 public class SQLiteDialect extends org.hibernate.community.dialect.SQLiteDialect {
 
 	@Override
@@ -41,6 +43,10 @@ public class SQLiteDialect extends org.hibernate.community.dialect.SQLiteDialect
 		var integer = functionContributions.getTypeConfiguration().getBasicTypeRegistry().resolve(StandardBasicTypes.INTEGER);
 		var doubleType = functionContributions.getTypeConfiguration().getBasicTypeRegistry().resolve(StandardBasicTypes.DOUBLE);
 		var jsonb = functionContributions.getTypeConfiguration().getBasicTypeRegistry().resolve(Object.class, SqlTypes.JSON);
+		// jsonb_array_elements_text: set-returning function over JSON array elements (column "value")
+		functionRegistry.namedSetReturningDescriptorBuilder("jsonb_array_elements_text", "json_each", builder().invariant("value", string, "value").build())
+			.setExactArgumentCount(1)
+			.register();
 		// jsonb_exists: check if a JSON array elements or object keys contain the given value (PostgreSQL-compatible)
 		functionRegistry.registerPattern(
 			"jsonb_exists",
@@ -136,8 +142,8 @@ public class SQLiteDialect extends org.hibernate.community.dialect.SQLiteDialect
 		functionRegistry.registerPattern("ts_match_vq", "EXISTS (SELECT 1 FROM ref_fts WHERE ref_fts MATCH ?2 AND ref_fts.rowid = CAST(?1 AS INTEGER))", bool);
 		functionRegistry.registerPattern("ts_rank_cd", "COALESCE((SELECT -bm25(ref_fts, 4.0, 2.0, 1.0) FROM ref_fts WHERE ref_fts MATCH ?2 AND ref_fts.rowid = CAST(?1 AS INTEGER)), 0)", doubleType);
 		// Substring fallback for pg_trgm word similarity on SQLite
-		functionRegistry.registerPattern("trgm_match", "(?2 LIKE ?3 ESCAPE '\\')", bool);
-		functionRegistry.registerPattern("trgm_rank", "CASE WHEN ?2 IS NOT NULL AND INSTR(LOWER(?2), LOWER(?1)) > 0 THEN 1.0 ELSE 0.0 END", doubleType);
+		functionRegistry.registerPattern("trgm_match", "(?2 IS NOT NULL AND INSTR(LOWER(?2), LOWER(TRIM(?1))) > 0)", bool);
+		functionRegistry.registerPattern("trgm_rank", "CASE WHEN ?2 IS NOT NULL AND INSTR(LOWER(?2), LOWER(TRIM(?1))) > 0 THEN 1.0 ELSE 0.0 END", doubleType);
 		// jsonb_array_append: append a text value to a JSON array
 		functionRegistry.registerPattern("jsonb_array_append", "json_insert(?1, '$[#]', ?2)", jsonb);
 		// Spatial functions registered in SQLiteConfig

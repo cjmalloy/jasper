@@ -240,7 +240,7 @@ class TokenProviderImplTest {
 
         securityUpdated("@a");
 
-        assertThat(tokenProvider.jwtDecoders).containsOnlyKeys("@ab");
+        assertThat(tokenProvider.jwtDecoders).containsOnlyKeys("_config/security@ab");
     }
 
     @Test
@@ -261,7 +261,7 @@ class TokenProviderImplTest {
         rotated.countDown();
         assertThat(request.get(5, TimeUnit.SECONDS)).isNotNull();
 
-        assertThat(tokenProvider.jwtDecoders).doesNotContainKey("@race");
+        assertThat(tokenProvider.jwtDecoders).doesNotContainKey("_config/security@race");
     }
 
     private String createToken(String sub, byte[] key, Date expiration) {

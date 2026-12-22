@@ -47,7 +47,7 @@ public class ProfileService {
 		if (!qualifiedTag.startsWith("_user/") && !qualifiedTag.startsWith("+user/")) {
 			throw new InvalidUserProfileException("User tag must be start with user/");
 		}
-		profileManager.createUser(qualifiedTag.substring("+user/".length()), password, getRoles(qualifiedTag, role));
+		profileManager.createUser(username(qualifiedTag), password, getRoles(qualifiedTag, role));
 	}
 
 	private void validateRole(String role) {
@@ -70,7 +70,7 @@ public class ProfileService {
 	@PreAuthorize("@auth.hasRole('VIEWER') and @auth.canReadTag(#qualifiedTag)")
 	@Timed(value = "jasper.service", extraTags = {"service", "profile"}, histogram = true)
 	public ProfileDto get(String qualifiedTag) {
-		return profileManager.getUser(qualifiedTag.substring("+user/".length()));
+		return profileManager.getUser(username(qualifiedTag));
 	}
 
 	@PreAuthorize("@auth.rootMod()")
@@ -79,31 +79,38 @@ public class ProfileService {
 		return profileManager.getUsers(auth.getOrigin(), pageNumber, pageSize);
 	}
 
-	@PreAuthorize("(@auth.isUser(#qualifiedTag) or @auth.rootMod()) and @auth.freshLogin()")
+	@PreAuthorize("(@auth.isUser(#qualifiedTag) or @auth.rootMod() and @auth.canWriteUserTag(#qualifiedTag)) and @auth.freshLogin()")
 	@Timed(value = "jasper.service", extraTags = {"service", "profile"}, histogram = true)
 	public void changePassword(String qualifiedTag, String password) {
-		profileManager.changePassword(qualifiedTag.substring("+user/".length()), password);
+		profileManager.changePassword(username(qualifiedTag), password);
 	}
 
 	@PreAuthorize("@auth.hasRole('MOD') and @auth.canWriteUserTag(#qualifiedTag)")
 	@Timed(value = "jasper.service", extraTags = {"service", "profile"}, histogram = true)
 	public void changeRole(String qualifiedTag, String role) {
 		validateRole(role);
-		profileManager.changeRoles(qualifiedTag.substring("+user/".length()), getRoles(qualifiedTag, role));
+		profileManager.changeRoles(username(qualifiedTag), getRoles(qualifiedTag, role));
 	}
 
-	@PreAuthorize("@auth.rootMod()")
+	@PreAuthorize("@auth.rootMod() and @auth.canWriteUserTag(#qualifiedTag)")
 	@Timed(value = "jasper.service", extraTags = {"service", "profile"}, histogram = true)
 	public void setActive(String qualifiedTag, boolean active) {
 		if (!active && auth.getUserTag().tag.equals(qualifiedTag)) {
 			throw new DeactivateSelfException();
 		}
-		profileManager.setActive(qualifiedTag.substring("+user/".length()), active);
+		profileManager.setActive(username(qualifiedTag), active);
 	}
 
-	@PreAuthorize("@auth.rootMod()")
+	@PreAuthorize("@auth.rootMod() and @auth.canWriteUserTag(#qualifiedTag)")
 	@Timed(value = "jasper.service", extraTags = {"service", "profile"}, histogram = true)
 	public void delete(String qualifiedTag) {
-		profileManager.deleteUser(qualifiedTag.substring("+user/".length()));
+		profileManager.deleteUser(username(qualifiedTag));
+	}
+
+	private static String username(String qualifiedTag) {
+		if (!qualifiedTag.startsWith("+user/") && !qualifiedTag.startsWith("_user/")) {
+			throw new InvalidUserProfileException("Not a user tag: " + qualifiedTag);
+		}
+		return qualifiedTag.substring("+user/".length());
 	}
 }

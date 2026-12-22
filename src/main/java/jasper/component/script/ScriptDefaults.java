@@ -1,5 +1,7 @@
 package jasper.component.script;
 
+import jasper.component.dto.LambdaRequest;
+import jasper.component.dto.LambdaResponse;
 import jasper.domain.Ref;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -30,5 +32,12 @@ public class ScriptDefaults {
 				if (deltaCache.isPresent()) deltaCache.get().runScript(ref);
 				break;
 		}
+	}
+
+	public LambdaResponse runLambda(String scriptTag, LambdaRequest request) {
+		switch (scriptTag) {
+			// None yet
+		}
+		return null;
 	}
 }

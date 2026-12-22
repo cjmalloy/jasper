@@ -5,6 +5,7 @@ import jakarta.persistence.PersistenceContext;
 import jasper.DisabledOnSqlite;
 import jasper.IntegrationTest;
 import jasper.SqlCapture;
+import jasper.config.PostgreSQLDialect;
 import jasper.repository.filter.RefFilter;
 import jasper.repository.filter.TagFilter;
 import jasper.repository.spec.RefSpec;
@@ -17,6 +18,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.junit.jupiter.EnabledIf;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import jasper.domain.Metadata;
 import jasper.domain.Ref;
@@ -27,6 +29,8 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @IntegrationTest
 public class IndexRepositoryIT {
@@ -42,6 +46,9 @@ public class IndexRepositoryIT {
 
 	@Autowired
 	JdbcTemplate jdbc;
+
+	@Autowired
+	TransactionTemplate tx;
 
 	@PersistenceContext
 	EntityManager em;
@@ -802,16 +809,91 @@ public class IndexRepositoryIT {
 
 	@Test
 	@DisabledOnSqlite
+	void testFulltextLanguagePostgres() {
+		tx.executeWithoutResult(s -> jdbc.update("""
+			INSERT INTO ref (url, origin, title, comment, tags, metadata, published, created, modified)
+			VALUES ('https://www.example.com/fulltext/language', '', 'Runs', '', '["public"]'::jsonb, '{}'::jsonb, now(), now(), now())"""));
+		try {
+			indexRepository.buildFulltext("english");
+			assertThat(refRepository.count(RefFilter.builder().search("running").build().spec())).isEqualTo(1);
+
+			assertThatThrownBy(() -> tx.executeWithoutResult(s -> {
+				indexRepository.buildFulltext("simple");
+				throw new IllegalStateException("rollback");
+			})).hasMessage("rollback");
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("running").build().spec())).isEqualTo(1);
+
+			indexRepository.buildFulltext("simple");
+			assertThat(refRepository.count(RefFilter.builder().search("running").build().spec())).isZero();
+			assertThat(refRepository.count(RefFilter.builder().search("runs").build().spec())).isEqualTo(1);
+			assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE indexname = 'ref_fulltext_index'")).hasSize(1);
+
+			assertThatThrownBy(() -> indexRepository.buildFulltext("english'); DROP TABLE ref; --"))
+				.hasMessageContaining("Unknown text search configuration");
+			assertThatThrownBy(() -> indexRepository.buildFulltext("klingon"))
+				.hasMessageContaining("Unknown text search configuration");
+
+			indexRepository.buildFulltext("english");
+			assertThat(refRepository.count(RefFilter.builder().search("running").build().spec())).isEqualTo(1);
+		} finally {
+			indexRepository.buildFulltext("english");
+			tx.executeWithoutResult(s -> jdbc.update("DELETE FROM ref WHERE url = 'https://www.example.com/fulltext/language'"));
+		}
+	}
+
+	@Test
+	@DisabledOnSqlite
+	void testFulltextJapanesePostgres() {
+		tx.executeWithoutResult(s -> jdbc.update("""
+			INSERT INTO ref (url, origin, title, comment, tags, metadata, published, created, modified)
+			VALUES ('https://www.example.com/fulltext/japanese', '', '東京都に住んでいます', 'Running ｻｰﾊﾞｰ と ＡＢＣ 寺', '["public"]'::jsonb, '{}'::jsonb, now(), now(), now()),
+			       ('https://www.example.com/fulltext/japanese/2', '', '東京と京都', '', '["public"]'::jsonb, '{}'::jsonb, now(), now(), now() + interval '1 millisecond'),
+			       ('https://www.example.com/fulltext/japanese/3', '', '猫 hotel 犬', '', '["public"]'::jsonb, '{}'::jsonb, now(), now(), now() + interval '2 millisecond')"""));
+		try {
+			indexRepository.buildFulltext("english");
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("住んで").build().spec())).isZero();
+
+			indexRepository.buildFulltext("japanese");
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("住んで").build().spec())).isEqualTo(1);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("京都").build().spec())).isEqualTo(2);
+			// Bigrams of a word must be adjacent
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("東京都").build().spec())).isEqualTo(1);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("\"住んで\"").build().spec())).isEqualTo(1);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("runs").build().spec())).isEqualTo(1);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("サーバー abc").build().spec())).isEqualTo(1);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("寺").build().spec())).isEqualTo(1);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("住").build().spec())).isEqualTo(1);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("大阪").build().spec())).isZero();
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("京都 -running").build().spec())).isEqualTo(1);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("hotel -東京都").build().spec())).isEqualTo(1);
+			// Single characters keep their source positions in phrases
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("\"猫 犬\"").build().spec())).isZero();
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("\"猫 hotel\"").build().spec())).isEqualTo(1);
+			// A lone kana is a stopword
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("京都 と").build().spec())).isEqualTo(2);
+
+			PostgreSQLDialect.setFulltextLanguage("english", false);
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("東京都").build().spec())).isZero();
+			indexRepository.loadFulltextLanguage();
+			assertThat(refRepository.count(RefFilter.builder().fuzzy(false).search("東京都").build().spec())).isEqualTo(1);
+		} finally {
+			indexRepository.buildFulltext("english");
+			tx.executeWithoutResult(s -> jdbc.update("DELETE FROM ref WHERE url LIKE 'https://www.example.com/fulltext/japanese%'"));
+		}
+	}
+
+	@Test
+	@DisabledOnSqlite
 	@Transactional
 	void testFuzzyIndexesUsedPostgres() {
 		indexRepository.buildAlts();
-		indexRepository.buildFulltext();
+		indexRepository.buildFulltext("english");
 		indexRepository.buildFuzzy();
 		var refPlan = explainFilter(RefFilter.builder().search("jasper").build().spec(), false, "jasper");
 		assertThat(refPlan)
 			.contains("ref_fulltext_index")
 			.contains("ref_title_trgm_index")
-			.contains("ref_comment_trgm_index")
+			.doesNotContain("ref_comment_trgm_index")
 			.contains("ref_url_trgm_index");
 
 		var extSql = SqlCapture.capture(() -> extRepository.findAll(TagFilter.builder().search("jasper").build().spec()))
@@ -831,7 +913,79 @@ public class IndexRepositoryIT {
 	@Test
 	@DisabledOnSqlite
 	@Transactional
-	void testHotPluginGeoIndexesUsedPostgres() {
+	void testSearchExplainAnalyzeBuffersPostgres() {
+		indexRepository.buildAlts();
+		indexRepository.buildExpandedTags();
+		indexRepository.buildFulltext("english");
+		indexRepository.buildFuzzy();
+		var base = Instant.now().minus(1, java.time.temporal.ChronoUnit.DAYS);
+		jdbc.update("""
+			INSERT INTO ref (url, origin, title, comment, tags, metadata, published, created, modified)
+			SELECT 'https://www.example.com/explain/broad/' || i, '',
+				CASE WHEN i <= 500 THEN 'PostgreSQL Trigram Item ' || i ELSE 'Bulk Item ' || i END,
+				'', '["public","broad"]'::jsonb, '{"expandedTags":["public","broad"]}'::jsonb,
+				?::timestamp + (i || ' milliseconds')::interval,
+				?::timestamp + (i || ' milliseconds')::interval,
+				?::timestamp + (i || ' milliseconds')::interval
+			FROM generate_series(1, 3000) AS s(i)""",
+			Timestamp.from(base), Timestamp.from(base), Timestamp.from(base));
+		jdbc.update("""
+			INSERT INTO ref (url, origin, title, comment, tags, metadata, published, created, modified)
+			SELECT 'https://www.example.com/explain/other/' || i, '', 'PostgreSQL Trigram Other ' || i,
+				'', '["other"]'::jsonb, '{"expandedTags":["other"]}'::jsonb,
+				?::timestamp + ((i + 4000) || ' milliseconds')::interval,
+				?::timestamp + ((i + 4000) || ' milliseconds')::interval,
+				?::timestamp + ((i + 4000) || ' milliseconds')::interval
+			FROM generate_series(1, 3000) AS s(i)""",
+			Timestamp.from(base), Timestamp.from(base), Timestamp.from(base));
+		jdbc.update("""
+			INSERT INTO ref (url, origin, title, comment, tags, metadata, published, created, modified)
+			VALUES ('https://www.example.com/explain/match', '', 'PostgreSQL Trigram Guide', '',
+				'["public","broad","narrow"]'::jsonb, '{"expandedTags":["public","broad","narrow"]}'::jsonb,
+				now(), now(), now())""");
+		em.createNativeQuery("ANALYZE ref").executeUpdate();
+		em.createNativeQuery("SET LOCAL enable_seqscan = off").executeUpdate();
+
+		// Narrow query (fuzzy = true): hits ref_fulltext_index, ref_title_trgm_index, and ref_url_trgm_index
+		var narrowSql = SqlCapture.capture(() -> refRepository.findAll(
+				RefFilter.builder().query("public:narrow").search("trigram").build().spec(null, "", true)))
+			.stream()
+			.filter(s -> s.contains(" from ref "))
+			.findFirst()
+			.orElseThrow();
+		assertThat(narrowSql).doesNotContainIgnoringCase(" ilike ");
+		var narrowPlan = jdbc.queryForList("EXPLAIN (ANALYZE, BUFFERS) " + narrowSql, "%\"public/%", "%\"narrow/%", "trigram").stream()
+			.map(row -> row.values().stream().reduce((a, b) -> b).orElseThrow().toString())
+			.collect(Collectors.joining("\n"));
+		assertThat(narrowPlan)
+			.contains("ref_fulltext_index")
+			.contains("ref_title_trgm_index")
+			.contains("ref_url_trgm_index")
+			.doesNotContain("ref_comment_trgm_index");
+
+		// Broad query (fuzzy = false): hits ref_fulltext_index (no trgm indexes)
+		var broadSql = SqlCapture.capture(() -> refRepository.findAll(
+				RefFilter.builder().query("public:broad").search("trigram").build().spec(null, "", false)))
+			.stream()
+			.filter(s -> s.contains(" from ref "))
+			.findFirst()
+			.orElseThrow();
+		assertThat(broadSql).doesNotContain("<%").doesNotContainIgnoringCase(" ilike ");
+		var broadPlan = jdbc.queryForList("EXPLAIN (ANALYZE, BUFFERS) " + broadSql, "%\"public/%", "%\"broad/%", "trigram").stream()
+			.map(row -> row.values().stream().reduce((a, b) -> b).orElseThrow().toString())
+			.collect(Collectors.joining("\n"));
+		assertThat(broadPlan)
+			.contains("ref_fulltext_index")
+			.doesNotContain("ref_title_trgm_index")
+			.doesNotContain("ref_url_trgm_index")
+			.doesNotContain("ref_comment_trgm_index");
+	}
+
+	@Test
+	@DisabledOnSqlite
+	@Transactional
+	void testHotPluginGeoIndexesUsedPostgis() {
+		assumeTrue(!jdbc.queryForList("SELECT 1 FROM pg_extension WHERE extname = 'postgis'").isEmpty(), "PostGIS is not installed");
 		var column = "plugins->plugin/geo:geo";
 		var geomIdx = IndexRepositoryImplPostgres.hotPluginIndexName(column);
 		var geogIdx = IndexRepositoryImplPostgres.hotPluginGeogIndexName(column);

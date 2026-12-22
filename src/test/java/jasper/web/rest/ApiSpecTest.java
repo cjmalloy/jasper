@@ -8,6 +8,7 @@ import jasper.domain.proj.HasOrigin;
 import jasper.domain.proj.Tag;
 import jasper.repository.filter.Query;
 import jasper.repository.spec.SortSpec.Filter;
+import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -40,12 +41,14 @@ import static jasper.domain.Ref.URL_LEN;
 import static jasper.domain.proj.HasOrigin.ORIGIN_LEN;
 import static jasper.domain.proj.Tag.QTAG_LEN;
 import static jasper.domain.proj.Tag.TAG_LEN;
+import static jasper.domain.proj.Tag.TAG_LIST_LEN;
 import static jasper.repository.filter.Query.QUERY_LEN;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Keeps the hand written OpenAPI spec in sync with the REST controllers.
  * Profile specific controllers are included, so the spec documents every optional endpoint.
+ * Hidden controllers are left out.
  */
 class ApiSpecTest {
 	static final Set<String> METHODS = Set.of("get", "post", "put", "patch", "delete");
@@ -86,6 +89,7 @@ class ApiSpecTest {
 		for (var bean : scanner.findCandidateComponents("jasper.web.rest")) {
 			var type = ClassUtils.forName(bean.getBeanClassName(), ApiSpecTest.class.getClassLoader());
 			if (!type.getPackageName().equals("jasper.web.rest")) continue;
+			if (type.isAnnotationPresent(Hidden.class)) continue;
 			var base = AnnotatedElementUtils.findMergedAnnotation(type, RequestMapping.class);
 			var basePaths = base == null || base.path().length == 0 ? new String[]{ "" } : base.path();
 			for (var method : type.getDeclaredMethods()) {
@@ -110,7 +114,8 @@ class ApiSpecTest {
 				for (var b : basePaths) {
 					for (var s : subPaths) {
 						var path = ("/" + b + "/" + s).replaceAll("/+", "/").replaceAll("/$", "")
-							.replaceAll("\\{(\\w+):[^}]*}", "{$1}");
+							.replaceAll("\\{(\\w+):[^}]*}", "{$1}")
+							.replaceAll("\\{\\*(\\w+)}", "{$1}");
 						for (var m : mapping.method()) {
 							var key = m.name() + " " + path;
 							if (!ResponseEntity.class.isAssignableFrom(method.getReturnType())) {
@@ -247,7 +252,9 @@ class ApiSpecTest {
 			Map.entry("scheme", new Object[]{ Ref.SCHEME_REGEX, URL_LEN }),
 			Map.entry("origin", new Object[]{ HasOrigin.REGEX, ORIGIN_LEN }),
 			Map.entry("tag", new Object[]{ Tag.REGEX, TAG_LEN }),
-			Map.entry("tagPatch", new Object[]{ Tag.ADD_REMOVE_REGEX, TAG_LEN + 1 }),
+			Map.entry("tagPatch", new Object[]{ Tag.ADD_REMOVE_REGEX, TAG_LIST_LEN + 1 }),
+			Map.entry("tag-list", new Object[]{ Tag.REGEX, TAG_LIST_LEN }),
+			Map.entry("qtag-list", new Object[]{ Tag.QTAG_REGEX, TAG_LIST_LEN }),
 			Map.entry("qtag", new Object[]{ Tag.QTAG_REGEX, QTAG_LEN }),
 			Map.entry("query", new Object[]{ Query.REGEX, QUERY_LEN }),
 			Map.entry("tag-template", new Object[]{ Template.REGEX, TAG_LEN }),

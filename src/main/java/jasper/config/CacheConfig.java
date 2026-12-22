@@ -80,6 +80,11 @@ public class CacheConfig {
 			.expireAfterAccess(1, TimeUnit.DAYS)
 			.recordStats()
 			.build());
+		cacheManager.registerCustomCache("template-idp-cache", Caffeine.newBuilder()
+			.maximumSize(10_000)
+			.expireAfterAccess(1, TimeUnit.DAYS)
+			.recordStats()
+			.build());
 		cacheManager.registerCustomCache("template-schemas-cache", Caffeine.newBuilder()
 			.maximumSize(1)
 			.expireAfterAccess(1, TimeUnit.DAYS)
@@ -96,6 +101,16 @@ public class CacheConfig {
 			.recordStats()
 			.build());
 		cacheManager.registerCustomCache("template-dto-page-cache", Caffeine.newBuilder()
+			.maximumSize(10_000)
+			.expireAfterAccess(1, TimeUnit.DAYS)
+			.recordStats()
+			.build());
+		cacheManager.registerCustomCache("fn-cache", Caffeine.newBuilder()
+			.maximumSize(10_000)
+			.expireAfterAccess(1, TimeUnit.DAYS)
+			.recordStats()
+			.build());
+		cacheManager.registerCustomCache("webhook-cache", Caffeine.newBuilder()
 			.maximumSize(10_000)
 			.expireAfterAccess(1, TimeUnit.DAYS)
 			.recordStats()

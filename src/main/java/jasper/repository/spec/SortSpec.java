@@ -30,10 +30,6 @@ import static java.util.Arrays.stream;
 public class SortSpec {
 
 	private static final Pattern ARRAY_INDEX_PATTERN = Pattern.compile("\\[(\\d+)]");
-	/**
-	 * False on PostgreSQL without PostGIS, where geo filters and sorts are rejected instead of failing in SQL.
-	 */
-	private static volatile boolean geoAvailable = true;
 	private static final Pattern GEO_SORT_PATTERN = Pattern.compile(":geo\\((-?[0-9]{1,30}(?:\\.[0-9]{1,30})?);(-?[0-9]{1,30}(?:\\.[0-9]{1,30})?)\\)$");
 	public static final String FIELD_REGEX = "(?:[A-Za-z0-9_$-]+(?:\\[[0-9]{1,9}\\])?|\\[[0-9]{1,9}\\])";
 	/**
@@ -77,11 +73,9 @@ public class SortSpec {
 		@SuppressWarnings("unchecked")
 		public Predicate filter(CriteriaBuilder cb, Filter filter) {
 			if (filter.value() instanceof Filter.Bbox(var minLon, var minLat, var maxLon, var maxLat)) {
-				requireGeo(filter.column());
 				return cb.isTrue(cb.function("geo_bbox", Boolean.class,
 					expression, cb.literal(minLon), cb.literal(minLat), cb.literal(maxLon), cb.literal(maxLat)));
 			} else if (filter.value() instanceof Filter.Near(var lon, var lat, var meters)) {
-				requireGeo(filter.column());
 				return cb.isTrue(cb.function("geo_near", Boolean.class,
 					expression, cb.literal(lon), cb.literal(lat), cb.literal(meters)));
 			} else if (filter.value() instanceof Instant date) {
@@ -270,7 +264,6 @@ public class SortSpec {
 		var geoSort = geoMatcher.find();
 		double geoLon = 0, geoLat = 0;
 		if (geoSort) {
-			requireGeo(property);
 			geoLon = Double.parseDouble(geoMatcher.group(1));
 			geoLat = Double.parseDouble(geoMatcher.group(2));
 			if (!validCoord(geoLon, geoLat)) throw new InvalidQueryException(property, "invalid geo coordinates");
@@ -332,14 +325,6 @@ public class SortSpec {
 		if (numericSort) return new Column(cb.function("safe_numeric", Double.class, expr), true);
 		if (geoSort) return new Column(cb.function("geo_distance", Double.class, expr, cb.literal(geoLon), cb.literal(geoLat)), true, true);
 		return new Column(expr, true);
-	}
-
-	public static void setGeoAvailable(boolean available) {
-		geoAvailable = available;
-	}
-
-	private static void requireGeo(String query) {
-		if (!geoAvailable) throw new InvalidQueryException(query, "spatial queries require PostGIS");
 	}
 
 	private static boolean validCoord(double lon, double lat) {

@@ -6,7 +6,7 @@ Knowledge Management Server
 [![Gatling](https://github.com/cjmalloy/jasper/actions/workflows/gatling.yml/badge.svg)](https://cjmalloy.github.io/jasper/reports/latest-gatling/)
 [![E2E](https://github.com/cjmalloy/jasper/actions/workflows/e2e.yml/badge.svg)](https://cjmalloy.github.io/jasper/reports/latest-e2e/)
 [![Dependabot](https://img.shields.io/endpoint?url=https://cjmalloy.github.io/jasper/reports/dependabot-badge.json)](https://github.com/cjmalloy/jasper/security/dependabot)
-[![OpenAPI](https://img.shields.io/badge/OpenAPI-1.5.3-brightgreen)](https://editor.swagger.io/?url=https://raw.githubusercontent.com/cjmalloy/jasper/refs/heads/master/src/main/resources/swagger/api.yml)
+[![OpenAPI](https://img.shields.io/badge/OpenAPI-1.5.6-brightgreen)](https://editor.swagger.io/?url=https://raw.githubusercontent.com/cjmalloy/jasper/refs/heads/master/src/main/resources/swagger/api.yml)
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/jasper)](https://artifacthub.io/packages/helm/jasper/jasper)
 
 ## Quickstart
@@ -145,6 +145,7 @@ Refs missing the sorted value (or with a value of the wrong type for `:num`, `:l
 and last descending. Response counts (`metadata->responses`, `metadata->plugins->…`, etc.) are never missing:
 a Ref without responses counts as `0`. Sort by `metadata->newResponse` (latest new response, ignoring user URLs)
 or `metadata->newReaction` (latest response created or updated, including user URLs) to find recent activity.
+Both are missing until the first response, so Refs without responses sort last descending.
 
 Refs can also be sorted by the value of a tag using `tags->{tag}`. The value is the first
 sub-tag after the prefix of the first tag that has one. For example, `tags->plugin/title`
@@ -194,9 +195,9 @@ Examples:
 Spatial columns (`:geo`) read GeoJSON geometries, `Feature` and `FeatureCollection` objects (such as the jasper-ui
 `plugin/geo/*` plugins), or `{lat, lng}` / `{lat, lon}` / `{latitude, longitude}` objects (WGS84, SRID 4326).
 A `Point` at `[0, 0]` is treated as unset, and invalid shapes such as unclosed rings are repaired. On PostgreSQL,
-PostGIS is enabled automatically when available (without it, spatial queries return 400), and `:geo` entries in
-`hotPlugins` (e.g. `"plugin/geo/point:geo"`) build GiST spatial indexes for `bbox`, `near`, and `:geo(lon;lat)`
-distance sorts. SQLite uses approximate unindexed in-process functions instead.
+PostGIS is enabled automatically when available, and `:geo` entries in `hotPlugins` (e.g. `"plugin/geo/point:geo"`)
+build GiST spatial indexes for `bbox`, `near`, and `:geo(lon;lat)` distance sorts. Without PostGIS, PostgreSQL uses
+approximate unindexed PL/pgSQL functions, and SQLite uses the same approximation as in-process functions.
 
 Filters and sorts on private plugins or tags (`_plugin/...`) need read access, otherwise filters are rejected with
 `403 Forbidden` and sorts are ignored.
@@ -641,6 +642,7 @@ It supports the following configuration options:
 | `JASPER_OVERRIDE_SERVER_FUZZY_SEARCH`               | Override the server fuzzy search toggle.                                                                                                                                               |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SERVER_MOD_SEALS`                  | Override the server mod seals.                                                                                                                                                         |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SERVER_EDITOR_SEALS`               | Override the server editor seals.                                                                                                                                                      |                                                                                                                                                                                                                                                                                                                                  |
+| `JASPER_OVERRIDE_SERVER_AUDIT`                      | Override the server audit seal toggle.                                                                                                                                                 |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SERVER_WEB_ORIGINS`                | Override the server origins with web access.                                                                                                                                           |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SERVER_MAX_REPL_ENTITY_BATCH`      | Override the server maximum batch size for replicate controller.                                                                                                                       |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SERVER_SSH_ORIGINS`                | Override the server origins with SSH access.                                                                                                                                           |                                                                                                                                                                                                                                                                                                                                  |
@@ -650,12 +652,16 @@ It supports the following configuration options:
 | `JASPER_OVERRIDE_SERVER_MAX_PULL_ENTITY_BATCH`      | Override the server maximum batch size for pull replicate.                                                                                                                             |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SERVER_SCRIPT_SELECTORS`           | Override the server tags and origins that can run scripts. Supports `@*`, `@origin.*` (one level).                                                                                     |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SERVER_SCRIPT_WHITELIST`           | Override the server list of whitelisted script SHA-256 hashes.                                                                                                                         |                                                                                                                                                                                                                                                                                                                                  |
-| `JASPER_OVERRIDE_SERVER_HOST_WHITELIST`             | Override the server list of whitelisted hosts.                                                                                                                                         |                                                                                                                                                                                                                                                                                                                                  |
+| `JASPER_OVERRIDE_SERVER_HOST_WHITELIST`             | Override the allowed hosts for fetches, RSS and oEmbed.                                                                                                                                |                                                                                                                                                                                                                                                                                                                                  |
+| `JASPER_OVERRIDE_SERVER_JASPER_WHITELIST`           | Override the allowed hosts for Jasper replication, SSH tunnels and cache API calls.                                                                                                     |                                                                                                                                                                                                                                                                                                                                  |
+| `JASPER_OVERRIDE_SERVER_SCIM_WHITELIST`             | Override the allowed hosts for SCIM and OAuth token requests.                                                                                                                          |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SERVER_HOST_BLACKLIST`             | Override the server list of blacklisted hosts.                                                                                                                                         |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SERVER_MAX_REQUESTS`               | Override the server global maximum HTTP requests (across all origins) every `maxRequestsPeriod`.                                                                                       | `500`                                                                                                                                                                                                                                                                                                                            |
 | `JASPER_OVERRIDE_SERVER_MAX_REQUESTS_PERIOD`        | Override the server refresh period for the global `maxRequests` rate limit (e.g. `1s`).                                                                                                | `500ns`                                                                                                                                                                                                                                                                                                                          |
 | `JASPER_OVERRIDE_SERVER_MAX_CONCURRENT_REQUESTS`    | Override the server global maximum concurrent HTTP requests (across all origins).                                                                                                      | `500`                                                                                                                                                                                                                                                                                                                            |
 | `JASPER_OVERRIDE_SERVER_MAX_CONCURRENT_SCRIPTS`     | Override the server maximum concurrent script executions.                                                                                                                              | `100_000`                                                                                                                                                                                                                                                                                                                        |
+| `JASPER_OVERRIDE_SERVER_MAX_CONCURRENT_FNS`         | Override the server maximum concurrent function executions.                                                                                                                            | `100_000`                                                                                                                                                                                                                                                                                                                        |
+| `JASPER_OVERRIDE_SERVER_MAX_CONCURRENT_WEBHOOKS`    | Override the server maximum concurrent webhook executions.                                                                                                                             | `100_000`                                                                                                                                                                                                                                                                                                                        |
 | `JASPER_OVERRIDE_SERVER_MAX_CONCURRENT_REPLICATION` | Override the server maximum concurrent replication push/pull operations.                                                                                                               | `3`                                                                                                                                                                                                                                                                                                                              |
 | `JASPER_OVERRIDE_SERVER_MAX_CONCURRENT_FETCH`       | Override the server maximum concurrent fetch operations (scraping).                                                                                                                    | `10`                                                                                                                                                                                                                                                                                                                             |
 | `JASPER_OVERRIDE_SERVER_STORAGE`                    | Override the server default storage provider (`local`, `gcs` or `s3`). Setting `local` clears the default bucket.                                                                      |                                                                                                                                                                                                                                                                                                                                  |
@@ -666,6 +672,7 @@ It supports the following configuration options:
 | `JASPER_OVERRIDE_SECURITY_BASE64_SECRET`            | Override the security base64Secret for all origins.                                                                                                                                    |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SECURITY_SECRET`                   | Override the security secret for all origins.                                                                                                                                          |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SECURITY_JWKS_URI`                 | Override the security jwksUri for all origins.                                                                                                                                         |                                                                                                                                                                                                                                                                                                                                  |
+| `JASPER_OVERRIDE_SECURITY_SAML_CERTIFICATE`         | Override the security samlCertificate for all origins.                                                                                                                                 |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SECURITY_USERNAME_CLAIM`           | Override the security usernameClaim for all origins.                                                                                                                                   |                                                                                                                                                                                                                                                                                                                                  |
 | `JASPER_OVERRIDE_SECURITY_VERIFIED_EMAIL_CLAIM`     | Override the security verifiedEmailClaim for all origins.                                                                                                                              | `unset`                                                                                                                                                                                                                                                                                                                          |
 | `JASPER_OVERRIDE_SECURITY_DEFAULT_USER`             | Override the security defaultUser for all origins.                                                                                                                                     |                                                                                                                                                                                                                                                                                                                                  |
@@ -696,20 +703,26 @@ different nodes to run different workloads.
 | `emailHost`                | Email host used for sending emails.                                                             | `jasper.local`                             |
 | `maxSources`               | Maximum number of sources allowed per Ref.                                                      | `1000`                                     |
 | `fuzzySearch`              | Fuzzy and substring matching in Ref search.                                                     | `true`                                     |
-| `modSeals`                 | List of tags that act as mod seals (protected tags that only mods can add/remove).              | `["seal", "+seal", "_seal", "_moderated"]` |
+| `modSeals`                 | List of tags that act as mod seals (protected tags that only mods can add/remove).              | `["_moderated"]`                           |
 | `editorSeals`              | List of tags that act as editor seals.                                                          | `["plugin/qc"]`                            |
+| `cursorSeals`              | Seals removed on every non-admin edit. System edits (e.g. replication) keep them.               | `["seal", "+seal", "_seal"]`               |
+| `audit`                    | Record the editor as `_seal/user/...`, or `_seal/system/[<worker>/]<timestamp>` for system edits. | `false`                                    |
 | `webOrigins`               | Whitelist of origins allowed web access. Supports wildcards.                                    | `[""]` (root origin only)                  |
 | `maxReplEntityBatch`       | Maximum batch size for the replicate controller.                                                | `500`                                      |
 | `sshOrigins`               | Whitelist of origins allowed to open SSH tunnels.                                               | `[""]` (root origin only)                  |
 | `keyType`                  | Type of generated SSH keys: `ed25519`, `ecdsa` or `rsa`.                                        | `"rsa"`                                    |
-| `keySize`                  | Bits for `ecdsa` (256, 384 or 521) and `rsa` keys.                                              | `256` (ecdsa), `4096` (rsa)                |
+| `keySize`                  | Bits for `ecdsa` (256, 384 or 521) and `rsa` keys.                                              | `521` (ecdsa), `4096` (rsa)                |
 | `maxPushEntityBatch`       | Maximum batch size for push replication.                                                        | `5000`                                     |
 | `maxPullEntityBatch`       | Maximum batch size for pull replication.                                                        | `5000`                                     |
 | `scriptSelectors`          | Whitelist of selectors (tag + origin) to run scripts. Supports `@*`, `@origin.*` (one level).   | `[""]` (root origin only)                  |
 | `scriptWhitelist`          | Whitelist of script SHA-256 hashes allowed to run. If empty, all scripts are allowed.           | `null` (all allowed)                       |
-| `hostWhitelist`            | Whitelist of domains allowed to fetch from. If empty, all hosts are allowed (except blacklist). | `null` (all allowed)                       |
-| `hostBlacklist`            | Blacklist of domains not allowed to fetch from. Takes precedence over whitelist.                | `["*.local"]`                              |
+| `hostWhitelist`            | Allowed hosts for fetches, RSS and oEmbed.                                                      | `null` (public hosts)                      |
+| `jasperWhitelist`          | Allowed hosts for replication, WebSocket pulls, SSH tunnels and cache API calls.                | `null` (public hosts)                      |
+| `scimWhitelist`            | Allowed hosts for SCIM and OAuth token requests.                                               | `null` (see below)                         |
+| `hostBlacklist`            | Blocked hosts for all three lists. Takes precedence over every whitelist.                      | `["*.local"]`                              |
 | `maxConcurrentScripts`     | Maximum concurrent script executions server-wide.                                               | `100_000`                                  |
+| `maxConcurrentFns`         | Maximum concurrent function executions server-wide.                                             | `100_000`                                  |
+| `maxConcurrentWebhooks`    | Maximum concurrent webhook executions server-wide.                                              | `100_000`                                  |
 | `maxConcurrentReplication` | Maximum concurrent replication push/pull operations.                                            | `3`                                        |
 | `maxRequests`              | Global maximum HTTP requests across all origins every `maxRequestsPeriod`.                      | `500`                                      |
 | `maxRequestsPeriod`        | Refresh period for the global `maxRequests` rate limit (ISO-8601 duration).                     | `"PT0.0000005S"` (500 nanoseconds)         |
@@ -719,18 +732,39 @@ different nodes to run different workloads.
 | `storageBucket`            | Default storage bucket. Never served by a CDN.                                                  | `""`                                       |
 | `storageRoutes`            | Storage routes by tenant and namespace. The first match wins.                                   | `[]`                                       |
 
+The three whitelists are independent. A nonempty list permits only matching hosts, including for
+public destinations. An empty or unset list allows public hosts only, without falling back to
+another list. Private and shared IPv4 addresses (`100.64.0.0/10`) require explicit permission.
+`*.example.com` matches subdomains but not `example.com`.
+
+With no `scimWhitelist`, the operator can also specify private identity services using
+`JASPER_OVERRIDE_SECURITY_SCIM_ENDPOINT` and `JASPER_OVERRIDE_SECURITY_TOKEN_ENDPOINT`.
+Each override applies only to its own endpoint. Tenant `_config/security` settings do not grant
+this exception. `hostBlacklist` still applies.
+
 #### Security Config (`_config/security` Template)
 The `_config/security` template is installed per-origin to configure authentication and authorization
 settings. Each tenant can have their own security configuration. It is automatically used with default
 values if it does not exist. Security settings are inherited from parent origins if not set.
 
+Additional identity providers can be installed to `_config/security/*` templates in the same origin, such as
+`_config/security/saml` and `_config/security/okta`. Each one is a separate, complete security config supported
+in parallel with `_config/security`: nothing is merged or inherited between them, so each needs its own `mode`,
+credentials, `clientId`, claims, etc. Identity providers without a `mode` are skipped. A token only has to pass
+one of them: it is checked against `_config/security` first (if it has a `mode`), then each `_config/security/*`
+identity provider in tag order, and the first one that validates the token is used for its claims.
+Security configs are only inherited from the parent origin when an origin has no `_config/security` or
+`_config/security/*` configs at all. Otherwise only the configs in the origin are used.
+`JASPER_OVERRIDE_SECURITY_*` overrides only apply to `_config/security`.
+
 | Field                    | Description                                                                                      | Default Value                             |
 |--------------------------|--------------------------------------------------------------------------------------------------|-------------------------------------------|
-| `mode`                   | Authentication mode (`jwt` or `jwks`).                                                           | `""` (none)                               |
-| `clientId`               | Client ID for OAuth2/JWT authentication.                                                         | `""`                                      |
+| `mode`                   | Authentication mode (`jwt`, `jwks` or `saml`).                                                   | `""` (none)                               |
+| `clientId`               | Client ID for OAuth2/JWT authentication, or the SAML Audience (SP entity ID).                    | `""`                                      |
 | `base64Secret`           | Base64 encoded secret for JWT validation.                                                        | `""`                                      |
 | `secret`                 | Plain text secret for JWT validation (alternative to base64Secret).                              | `""`                                      |
 | `jwksUri`                | URI to JWKS endpoint for token validation.                                                       | `""`                                      |
+| `samlCertificate`        | PEM encoded X.509 certificates of the SAML identity provider.                                    | `""`                                      |
 | `tokenEndpoint`          | OAuth2 token endpoint.                                                                           | `""`                                      |
 | `scimEndpoint`           | SCIM endpoint for user management.                                                               | `""`                                      |
 | `usernameClaim`          | JWT claim to use as the username.                                                                | `sub`                                     |
@@ -773,7 +807,8 @@ and each disabled index is dropped.
 | `responses`          | GIN index on responses metadata (PostgreSQL only), and an index for sorting and filtering by `metadata->responses`.                        | `true`        |
 | `internalResponses`  | GIN index on internal responses metadata (PostgreSQL only), and an index for sorting and filtering by `metadata->internalResponses`.       | `true`        |
 | `fulltext`           | Full text search index.                                                                                                                    | `true`        |
-| `fuzzy`              | Fuzzy and substring search indices: `pg_trgm` GIN on Ref title/comment/URL and Ext/User/Plugin/Template tag/name (PostgreSQL only).        | `true`        |
+| `fulltextLanguage`   | PostgreSQL text search configuration (`simple`, `japanese`, ...). Changing it rewrites and locks the `ref` table (PostgreSQL only).        | `"english"`   |
+| `fuzzy`              | Fuzzy and substring search indices: `pg_trgm` GIN on Ref title/URL and Ext/User/Plugin/Template tag/name (PostgreSQL only).                | `true`        |
 | `published`          | Index on the published date.                                                                                                               | `true`        |
 | `modified`           | Index on the modified date.                                                                                                                | `true`        |
 | `created`            | Index on the created date, used when sorting and filtering by `created`.                                                                   | `true`        |
@@ -816,6 +851,27 @@ or set the environment variable overrides:
 - Set `JASPER_OVERRIDE_SECURITY_CLIENT_ID`
 - For `jwt` set `JASPER_OVERRIDE_SECURITY_BASE64_SECRET`
 - For `jwks` set `JASPER_OVERRIDE_SECURITY_JWKS_URI`
+
+To enable SAML Authentication activate the `saml` profile and set the `_config/security` template:
+```json
+{
+  "mode": "saml",
+  "samlCertificate": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----",
+  "clientId": "",
+  "verifiedEmailClaim": ""
+}
+```
+or set `JASPER_OVERRIDE_SECURITY_MODE` to `saml` and `JASPER_OVERRIDE_SECURITY_SAML_CERTIFICATE`.
+Send the base64 encoded SAML 2.0 Response or Assertion from the identity provider as the `Bearer` token.
+The Response or Assertion must be signed by one of the `samlCertificate` certificates, and encrypted
+assertions are not supported. SAML reuses the same fields as JWT: `clientId` is the required Audience
+(SP entity ID, when blank the assertion must have no Audience), and SAML attributes are read as claims by
+`usernameClaim`, `verifiedEmailClaim`, `authoritiesClaim` and the `*AccessClaim` fields. The subject NameID
+is the `sub` claim, so the default `usernameClaim` uses it. Multiple attribute values, including repeated attributes, are joined with commas
+and the AuthnInstant is the login time (assertions without an AuthnStatement have none, and an AuthnInstant more than 60 seconds in the future is rejected). Subject confirmations
+must include a `bearer` confirmation with its own unexpired `NotOnOrAfter`. `OneTimeUse` and unknown conditions are rejected, since
+the assertion is reused as a Bearer token until it expires. Activate both the `jwt` and `saml` profiles to use `jwt`, `jwks` and `saml`
+identity providers in the same origin, for example `_config/security` with `jwks` and `_config/security/saml` with `saml`.
 
 If your user management server supports SCIM, you can enable the `scim` profile to manage users.
 Requires the `_config/security` clientId, secret, and scimEndpoint set. Or
@@ -876,6 +932,9 @@ The `preload` profile lets you preload static files. Zip files in the preload fo
 `$JASPER_STORAGE/$JASPER_LOCAL_ORIGIN/preload` is used.
 
 The `scripts` profile enables server side scripting through the `plugin/delta` Plugin.
+
+The `fn` and `webhook` profiles enable [functions and webhooks](#functions-and-webhooks). They do not need the
+`scripts` profile.
 
 ## Access Control
 Jasper uses a combination of simple roles and Tag Based Access Control (TBAC). There are five
@@ -1144,6 +1203,52 @@ const timePlugin = {
 };
 ```
 
+### Functions and webhooks
+Templates can also expose scripts over HTTP. They are enabled with the `fn` and `webhook` profiles.
+Use functions for browser requests (CSRF protection on writes) and webhooks for service-to-service requests
+without CSRF tokens.
+
+| Endpoint                    | Template                            |
+|-----------------------------|-------------------------------------|
+| `/api/v1/fn/{tag}`          | `_fn/{tag}` or `fn/{tag}`           |
+| `/pub/api/v1/webhook/{tag}` | `_webhook/{tag}` or `webhook/{tag}` |
+
+Without a `{tag}`, the bare `_fn`/`fn` or `_webhook`/`webhook` Template runs.
+
+The script receives the request on stdin (`httpMethod`, `path`, `queryStringParameters`, `headers`, `body`,
+`isBase64Encoded`).
+The script writes a normal bundle, plus an optional Lambda `response`:
+
+```json
+{
+  "ref": [],
+  "response": {
+    "statusCode": 200,
+    "headers": { "Cache-Control": "max-age=60" },
+    "body": "{\"ok\": true}",
+    "isBase64Encoded": false
+  }
+}
+```
+
+Without a `response` the server returns `204 No Content`. Set `isBase64Encoded` to return binary data.
+Bundle entities are created or updated in the origin of the request. If a database write fails, the request is still returned as generated, so use the API to write from inside the script to
+check if a write has succeeded.
+Like other scripts, the Template must match the `scriptSelectors` of the origin and the per origin script limits
+apply. Server-wide, functions and webhooks are limited by `maxConcurrentFns` and `maxConcurrentWebhooks` instead of
+`maxConcurrentScripts`. Requests over a limit get `503 Service Unavailable`.
+
+You may restrict access to a function or webhook by adding `role` or `auth` to the config.  
+`role` is the minimum role required (none by default).  
+`auth` is a list of tags the user must have write access to.
+
+Webhooks also check the `mode`: `none` (default), `token` (`Authorization: Bearer {secret}`), or `hmac`
+(signature of the body in `X-Signature`). `token` and `hmac` require a `secret` in a private `_webhook/` Template.
+The `header`, `prefix`, `algorithm` (default `HmacSHA256`) and `encoding` (`hex` or `base64`) can be configured.
+
+You can set the origin for the webhook or function request with the `?origin` query parameter.
+It defaults to the `Local-Origin` of the request. Use an empty `?origin=` to select the default origin.
+
 ## Remote Origin
 The `+plugin/origin` tag marks a Ref as a Remote Origin and associates it with a local alias. These may be either pulled from or pushed to.
 ```json
@@ -1286,7 +1391,8 @@ When playing on mutually replicating servers, each server is trusted to generate
 ## Developing
 Run a dev server with `docker compose up`.  
 Run a supporting dev database and cache with `docker compose up db redis -d`.  
-The dev database includes PostGIS; use `POSTGIS=false docker compose up --build db` for plain PostgreSQL.
+The dev database is plain PostgreSQL, so spatial queries use the approximate fallback functions.  
+If your dev database volume was created with the old PostGIS image, reset it with `docker compose down -v` first.
 
 ### Build
 

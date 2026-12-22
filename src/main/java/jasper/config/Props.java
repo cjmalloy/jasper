@@ -45,8 +45,12 @@ public class Props {
 	 */
 	public String getWorkerOrigin() {
 		if (isNotEmpty(workload) && isNotBlank(worker)) {
-			var index = worker.replaceAll("\\D", "");
-			return workload[isBlank(index) ? 0 : parseInt(index)];
+			var index = worker.replaceAll("^.*?(\\d*)$", "$1");
+			try {
+				return workload[isBlank(index) ? 0 : parseInt(index)];
+			} catch (NumberFormatException | ArrayIndexOutOfBoundsException e) {
+				throw new IllegalStateException("Worker " + worker + " has no entry in workload of size " + workload.length, e);
+			}
 		} else {
 			return "";
 		}
@@ -253,6 +257,14 @@ public class Props {
 		 */
 		private List<String> editorSeals;
 		/**
+		 * Override the server cursor seals.
+		 */
+		private List<String> cursorSeals;
+		/**
+		 * Override the server audit seal toggle.
+		 */
+		private Boolean audit;
+		/**
 		 * Override the server origins with web access.
 		 */
 		private List<String> webOrigins;
@@ -293,6 +305,8 @@ public class Props {
 		 * Override the server list of whitelisted hosts.
 		 */
 		private List<String> hostWhitelist;
+		private List<String> scimWhitelist;
+		private List<String> jasperWhitelist;
 		/**
 		 * Override the server list of blacklisted hosts.
 		 */
@@ -313,6 +327,14 @@ public class Props {
 		 * Override the server maximum concurrent script executions.
 		 */
 		private Integer maxConcurrentScripts;
+		/**
+		 * Override the server maximum concurrent function executions.
+		 */
+		private Integer maxConcurrentFns;
+		/**
+		 * Override the server maximum concurrent webhook executions.
+		 */
+		private Integer maxConcurrentWebhooks;
 		/**
 		 * Override the server maximum concurrent replication push/pull operations.
 		 */
@@ -358,6 +380,10 @@ public class Props {
 		 * Override the security jwksUri for all origins.
 		 */
 		private String jwksUri = "";
+		/**
+		 * Override the security samlCertificate for all origins.
+		 */
+		private String samlCertificate = "";
 		/**
 		 * Override the security usernameClaim for all origins.
 		 */

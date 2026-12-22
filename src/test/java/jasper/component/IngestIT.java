@@ -39,6 +39,7 @@ import static org.assertj.core.api.Assertions.within;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -486,6 +487,18 @@ public class IngestIT {
 	}
 
 	@Test
+	void testCreateRefWithoutResponsesHasNoNewResponseOrNewReaction() {
+		var ref = new Ref();
+		ref.setUrl(URL);
+
+		ingest.create("", ref);
+
+		var fetched = refRepository.findOneByUrlAndOrigin(URL, "").get();
+		assertThat(fetched.getMetadata().getNewResponse()).isNull();
+		assertThat(fetched.getMetadata().getNewReaction()).isNull();
+	}
+
+	@Test
 	void testCreateDuplicateRefFails() {
 		var existing = new Ref();
 		existing.setUrl(URL);
@@ -841,6 +854,43 @@ public class IngestIT {
 	}
 
 	@Test
+	void testCreateRefWithLongTag() {
+		var tag = "_seal/user/" + "a".repeat(100);
+		var ref = new Ref();
+		ref.setUrl(URL);
+		ref.setTags(new ArrayList<>(List.of(tag)));
+
+		ingest.create("", ref);
+
+		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").get().getTags()).contains(tag);
+	}
+
+	@Test
+	void testCreateRefWithTooLongTag() {
+		var ref = new Ref();
+		ref.setUrl(URL);
+		ref.setTags(new ArrayList<>(List.of("_seal/user/" + "a".repeat(118))));
+
+		assertThatThrownBy(() -> ingest.create("", ref));
+	}
+
+	@Test
+	void testPushWithoutValidationAddsSystemSeal() {
+		var ref = new Ref();
+		ref.setUrl(URL);
+		ref.setTags(new ArrayList<>(List.of("public", "_seal/user/tester", "_seal/system/20200101t000000z")));
+		var modified = Instant.now().minus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MILLIS);
+		ref.setModified(modified);
+
+		ingest.push("", ref, false, false);
+
+		var fetched = refRepository.findOneByUrlAndOrigin(URL, "").get();
+		assertThat(fetched.getModified()).isEqualTo(modified);
+		assertThat(fetched.getTags()).hasSize(3).startsWith("public", "_seal/user/tester");
+		assertThat(fetched.getTags().get(2)).matches("_seal/system/\\d{8}t\\d{6}z").isNotEqualTo("_seal/system/20200101t000000z");
+	}
+
+	@Test
 	void testConcurrentPushUpdate_shouldResultInOneCurrentRef() {
 		var refOriginA = new Ref();
 		refOriginA.setUrl(URL);
@@ -1028,7 +1078,7 @@ public class IngestIT {
 		assertThat(third.getMetadata().getNewReaction())
 			.isNotNull();
 		assertThat(Instant.parse(third.getMetadata().getNewResponse()))
-			.isCloseTo(third.getCreated(), within(1, MICROS));
+			.isCloseTo(fetched.getCreated(), within(1, MICROS));
 		assertThat(third.getMetadata().getResponses())
 			.containsExactly(URL);
 	}
@@ -1093,7 +1143,7 @@ public class IngestIT {
 		try {
 			action.run();
 			var captor = ArgumentCaptor.forClass(Ref.class);
-			verify(mockMessages).updateRef(captor.capture());
+			verify(mockMessages).updateRef(captor.capture(), any());
 			return captor.getValue();
 		} finally {
 			setField(target, "messages", messages);
@@ -1186,6 +1236,51 @@ public class IngestIT {
 
 		assertThat(sent.getMetadata().isCascade()).isTrue();
 		assertThat(mapper.domainToDto(sent).getMetadata().isCascade()).isTrue();
+	}
+
+	@Test
+	void testUpdateNotifiesRemovedTags() {
+		var existing = new Ref();
+		existing.setUrl(URL);
+		existing.setTags(new ArrayList<>(List.of("+plugin/oembed", "public")));
+		ingest.create("", existing);
+		var ref = new Ref();
+		ref.setUrl(URL);
+		ref.setTags(new ArrayList<>(List.of("public")));
+		ref.setModified(existing.getModified());
+		Ingest target = getTargetObject(ingest);
+		var messages = getField(target, "messages");
+		var mockMessages = mock(Messages.class);
+		setField(target, "messages", mockMessages);
+		try {
+			ingest.update("", ref);
+
+			verify(mockMessages).updateRef(eq(ref), argThat(e -> e.getTags().contains("+plugin/oembed")));
+		} finally {
+			setField(target, "messages", messages);
+		}
+	}
+
+	@Test
+	void testPushNotifiesRemovedTags() {
+		var existing = new Ref();
+		existing.setUrl(URL);
+		existing.setTags(new ArrayList<>(List.of("+plugin/oembed", "public")));
+		ingest.create("", existing);
+		var ref = new Ref();
+		ref.setUrl(URL);
+		ref.setTags(new ArrayList<>(List.of("public")));
+		Ingest target = getTargetObject(ingest);
+		var messages = getField(target, "messages");
+		var mockMessages = mock(Messages.class);
+		setField(target, "messages", mockMessages);
+		try {
+			ingest.push("", ref, false, false);
+
+			verify(mockMessages).updateRef(eq(ref), argThat(e -> e.getTags().contains("+plugin/oembed")));
+		} finally {
+			setField(target, "messages", messages);
+		}
 	}
 
 	@Test

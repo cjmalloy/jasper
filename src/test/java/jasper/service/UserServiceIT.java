@@ -139,7 +139,7 @@ public class UserServiceIT {
 		return Stream.of(
 			Arguments.of("ed25519", null, "ssh-ed25519 ", 256),
 			Arguments.of("ed25519", 4096, "ssh-ed25519 ", 256),
-			Arguments.of("ecdsa", null, "ecdsa-sha2-nistp256 ", 256),
+			Arguments.of("ecdsa", null, "ecdsa-sha2-nistp521 ", 521),
 			Arguments.of("ecdsa", 256, "ecdsa-sha2-nistp256 ", 256),
 			Arguments.of("ecdsa", 384, "ecdsa-sha2-nistp384 ", 384),
 			Arguments.of("ecdsa", 521, "ecdsa-sha2-nistp521 ", 521),
@@ -1226,5 +1226,62 @@ public class UserServiceIT {
 		assertThat(userService.page(TagFilter.builder().build(), PageRequest.of(0, 10, Sort.by("external->ids[0]"))).getContent())
 			.extracting(u -> u.getTag())
 			.containsExactly("+user/b", "+user/a");
+	}
+
+	@Test
+	@WithMockUser(value = "+user/tester", roles = "MOD")
+	void testModDeleteAdminFailed() {
+		var admin = new User();
+		admin.setTag("+user/admin");
+		admin.setRole("ROLE_ADMIN");
+		userRepository.save(admin);
+
+		assertThatThrownBy(() -> userService.delete("+user/admin"))
+			.isInstanceOf(AccessDeniedException.class);
+		assertThat(userRepository.existsByQualifiedTag("+user/admin"))
+			.isTrue();
+	}
+
+	@Test
+	@WithMockUser(value = "+user/tester", roles = "MOD")
+	void testModDeleteSubOriginAdmin() {
+		var admin = new User();
+		admin.setTag("+user/admin");
+		admin.setOrigin("@sub");
+		admin.setRole("ROLE_ADMIN");
+		userRepository.save(admin);
+
+		userService.delete("+user/admin@sub");
+
+		assertThat(userRepository.existsByQualifiedTag("+user/admin@sub"))
+			.isFalse();
+	}
+
+	@Test
+	@WithMockUser(value = "+user/tester", roles = "ADMIN")
+	void testAdminDeleteAdmin() {
+		var admin = new User();
+		admin.setTag("+user/admin");
+		admin.setRole("ROLE_ADMIN");
+		userRepository.save(admin);
+
+		userService.delete("+user/admin");
+
+		assertThat(userRepository.existsByQualifiedTag("+user/admin"))
+			.isFalse();
+	}
+
+	@Test
+	@WithMockUser(value = "+user/tester", roles = "MOD")
+	void testModDeleteMod() {
+		var mod = new User();
+		mod.setTag("+user/other");
+		mod.setRole("ROLE_MOD");
+		userRepository.save(mod);
+
+		userService.delete("+user/other");
+
+		assertThat(userRepository.existsByQualifiedTag("+user/other"))
+			.isFalse();
 	}
 }

@@ -6,12 +6,14 @@ import jasper.security.jwt.TokenProvider;
 import jasper.security.jwt.TokenProviderImpl;
 import jasper.security.jwt.TokenProviderImplDefault;
 import jasper.security.jwt.TokenProviderImplNop;
+import jasper.security.jwt.TokenProviderImplSaml;
+import jasper.security.jwt.TokenProviderImplSwitch;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
 import org.apache.hc.client5.http.ssl.DefaultClientTlsStrategy;
 import org.apache.hc.client5.http.ssl.HostnameVerificationPolicy;
-import org.apache.http.conn.ssl.TrustStrategy;
-import org.apache.http.ssl.SSLContexts;
+import org.apache.hc.core5.ssl.SSLContexts;
+import org.apache.hc.core5.ssl.TrustStrategy;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -53,9 +55,25 @@ public class AuthConfig {
 
 	@Primary
 	@Bean
-	@Profile("jwt")
+	@Profile("jwt & !saml")
 	TokenProvider tokenProvider(Props props, ConfigCache configs, SecurityMetersService securityMetersService, RestTemplate restTemplate) {
 		return new TokenProviderImpl(props, configs, securityMetersService, restTemplate);
+	}
+
+	@Primary
+	@Bean
+	@Profile("saml & !jwt")
+	TokenProvider samlTokenProvider(Props props, ConfigCache configs, SecurityMetersService securityMetersService) {
+		return new TokenProviderImplSaml(props, configs, securityMetersService);
+	}
+
+	@Primary
+	@Bean
+	@Profile("jwt & saml")
+	TokenProvider jwtSamlTokenProvider(Props props, ConfigCache configs, SecurityMetersService securityMetersService, RestTemplate restTemplate) {
+		return new TokenProviderImplSwitch(
+			new TokenProviderImpl(props, configs, securityMetersService, restTemplate),
+			new TokenProviderImplSaml(props, configs, securityMetersService));
 	}
 
 	@Primary

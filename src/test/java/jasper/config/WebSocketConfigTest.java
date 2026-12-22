@@ -23,6 +23,7 @@ import org.springframework.web.socket.WebSocketSession;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CyclicBarrier;
@@ -57,6 +58,7 @@ class WebSocketConfigTest {
 		when(config.configs.root()).thenReturn(new Config.ServerConfig());
 		when(config.tokenProvider.validateToken(anyString(), anyString())).thenReturn(true);
 		when(config.tokenProvider.getAuthentication(anyString(), anyString())).thenAnswer(invocation -> authentication(invocation.getArgument(0)));
+		when(config.tokenProvider.authenticateToken(anyString(), anyString())).thenCallRealMethod();
 	}
 
 	@Test
@@ -267,7 +269,7 @@ class WebSocketConfigTest {
 
 	private static class SubscribingAuth extends Auth {
 		SubscribingAuth() {
-			super(null, null, null, null);
+			super(null, null, null, null, Optional.empty());
 		}
 
 		@Override
@@ -281,7 +283,7 @@ class WebSocketConfigTest {
 		private final List<Authentication> authentications = new ArrayList<>();
 
 		TrackingAuth(CyclicBarrier barrier) {
-			super(null, null, null, null);
+			super(null, null, null, null, Optional.empty());
 			this.barrier = barrier;
 		}
 

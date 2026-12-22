@@ -283,7 +283,7 @@ public class MetaIT {
 
 	@Test
 	void testCreateUserUrlResponseOnlySetsNewReaction() {
-		var initial = Metadata.timestamp(saveSource(URL + "a").getCreated());
+		saveSource(URL + "a");
 		var child = new Ref();
 		child.setUrl("tag:/+user/tester?url=" + URL + "a");
 		child.setSources(List.of(URL + "a"));
@@ -293,7 +293,7 @@ public class MetaIT {
 
 		meta.sources("", child, null);
 
-		assertThat(metadata(URL + "a").getNewResponse()).isEqualTo(initial);
+		assertThat(metadata(URL + "a").getNewResponse()).isNull();
 		assertThat(metadata(URL + "a").getNewReaction()).isNotNull();
 	}
 
@@ -340,7 +340,7 @@ public class MetaIT {
 	@Test
 	void testCascadeUserUrlOnlySetsNewReaction() {
 		for (var s : List.of("a", "b")) saveSource(URL + s);
-		var initial = Metadata.timestamp(saveSource(URL + "c").getCreated());
+		saveSource(URL + "c");
 		var child = new Ref();
 		child.setUrl("tag:/+user/tester?url=" + URL + "a");
 		child.setSources(List.of(URL + "a", URL + "b", URL + "c"));
@@ -350,7 +350,7 @@ public class MetaIT {
 
 		cascade.cascadeRef("", child);
 
-		assertThat(metadata(URL + "c").getNewResponse()).isEqualTo(initial);
+		assertThat(metadata(URL + "c").getNewResponse()).isNull();
 		assertThat(Instant.parse(metadata(URL + "c").getNewReaction())).isCloseTo(child.getModified(), within(1, MICROS));
 	}
 
@@ -372,14 +372,14 @@ public class MetaIT {
 	@Test
 	void testCascadeRemovedSourceDoesNotSetNewReaction() {
 		saveSource(URL + "a");
-		var created = Metadata.timestamp(saveSource(URL + "x", URL + "child").getCreated());
+		saveSource(URL + "x", URL + "child");
 		var child = saveChild(URL + "a");
 
 		cascade.cascadeRef("", child);
 
 		assertThat(metadata(URL + "x").getResponses()).isNullOrEmpty();
-		assertThat(metadata(URL + "x").getNewReaction()).isEqualTo(created);
-		assertThat(metadata(URL + "x").getNewResponse()).isEqualTo(created);
+		assertThat(metadata(URL + "x").getNewReaction()).isNull();
+		assertThat(metadata(URL + "x").getNewResponse()).isNull();
 	}
 
 	@Test
@@ -396,15 +396,40 @@ public class MetaIT {
 	}
 
 	@Test
-	void testRegenInitializesMissingNewResponseAndNewReaction() {
+	void testRegenLeavesMissingNewResponseAndNewReactionWithoutResponses() {
 		var ref = saveSource(URL + "a");
 		ref.getMetadata().setNewResponse(null);
 		ref.getMetadata().setNewReaction(null);
 
 		meta.regen("", ref);
 
-		assertThat(ref.getMetadata().getNewResponse()).isEqualTo(Metadata.timestamp(ref.getCreated()));
-		assertThat(ref.getMetadata().getNewReaction()).isEqualTo(Metadata.timestamp(ref.getCreated()));
+		assertThat(ref.getMetadata().getNewResponse()).isNull();
+		assertThat(ref.getMetadata().getNewReaction()).isNull();
+	}
+
+	@Test
+	void testRefWithoutResponsesHasNoNewResponseOrNewReaction() {
+		var ref = new Ref();
+		ref.setUrl(URL + "a");
+		ref.setCreated(Instant.now());
+
+		meta.ref("", ref);
+
+		assertThat(ref.getMetadata().getNewResponse()).isNull();
+		assertThat(ref.getMetadata().getNewReaction()).isNull();
+	}
+
+	@Test
+	void testRefWithExistingResponsesSetsNewResponseAndNewReaction() {
+		var child = saveChild(URL + "a");
+		var ref = new Ref();
+		ref.setUrl(URL + "a");
+		ref.setCreated(Instant.now());
+
+		meta.ref("", ref);
+
+		assertThat(Instant.parse(ref.getMetadata().getNewResponse())).isCloseTo(child.getCreated(), within(1, MICROS));
+		assertThat(Instant.parse(ref.getMetadata().getNewReaction())).isCloseTo(child.getModified(), within(1, MICROS));
 	}
 
 	@Test

@@ -29,17 +29,21 @@ logging:
 spring:
   profiles:
     active: 'test,scripts'
+    include: 'fn,webhook'
   application:
     name: jasper
   datasource:
       type: com.zaxxer.hikari.HikariDataSource
       driver-class-name: org.testcontainers.jdbc.ContainerDatabaseDriver
-      url: jdbc:tc:jasperpostgis:19:///jasper?TC_TMPFS=/testtmpfs:rw
+      url: jdbc:tc:postgresql:19:///jasper?TC_TMPFS=/testtmpfs:rw
       username: jasper
       password:
       hikari:
           poolName: Hikari
           auto-commit: false
+          # Cached Spring contexts share one database. Keep it alive without reserving a full pool per context.
+          minimum-idle: 1
+          idle-timeout: 10000
   http:
     converters:
       preferred-json-mapper: jackson2
@@ -100,6 +104,7 @@ jasper:
   cache-api: ''
   override:
     server:
+      audit: true
       web-origins:
         - ''
         - '@a'

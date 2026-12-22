@@ -4,10 +4,10 @@ import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import jasper.errors.NotFoundException;
 import jasper.errors.ScrapeProtocolException;
 import jasper.security.HostCheck;
-import org.apache.http.HttpHeaders;
-import org.apache.http.client.methods.CloseableHttpResponse;
-import org.apache.http.client.methods.HttpGet;
-import org.apache.http.client.methods.HttpUriRequest;
+import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.protocol.HttpClientContext;
+import org.apache.hc.core5.http.ClassicHttpResponse;
+import org.apache.hc.core5.http.HttpHeaders;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,7 +22,7 @@ import java.util.Locale;
 
 import static jasper.domain.proj.HasTags.hasMatchingTag;
 import static jasper.plugin.Pull.getPull;
-import static org.apache.http.util.EntityUtils.consumeQuietly;
+import static org.apache.hc.core5.http.io.entity.EntityUtils.consumeQuietly;
 
 @Profile("proxy")
 @Component
@@ -67,30 +67,23 @@ public class FetchImplHttp implements Fetch {
 
 	private WebResponse doWebScrape(String url) throws IOException {
 		logger.debug("Starting request to {}", url);
-		HttpUriRequest request = new HttpGet(url);
-		if (!hostCheck.validHost(request.getURI())) {
-			logger.info("Invalid host {}", request.getURI().getHost());
+		var uri = URI.create(url);
+		if (!hostCheck.validHost(uri)) {
+			logger.info("Invalid host {}", uri.getHost());
 			throw new NotFoundException("Invalid host.");
 		}
+		var request = new HttpGet(uri);
 		request.setHeader(HttpHeaders.USER_AGENT, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.4896.75 Safari/537.36");
-		var http = httpClientFactory.getClient();
-		var res = http.execute(request);
-		if (res == null) return null;
-		if (res.getStatusLine().getStatusCode() == 301 || res.getStatusLine().getStatusCode() == 304) {
-			try {
-				var location = res.getFirstHeader("Location").getElements()[0].getValue();
-				var redirect = URI.create(url).resolve(location).toString();
-				logger.debug("Forwarding request to {} -> {}", url, redirect);
-				return doWebScrape(redirect);
-			} catch (Exception e) {
-				logger.error("Error forwarding request from {}", url, e);
-				return null;
-			} finally {
-				res.close();
-			}
+		var context = HttpClientContext.create();
+		var res = httpClientFactory.getClient().executeOpen(null, request, context);
+		if (res.getEntity() == null) {
+			res.close();
+			return null;
 		}
 		logger.debug("Request completed {}", url);
-		return new WebResponse(url, res);
+		var redirects = context.getRedirectLocations();
+		var finalUri = redirects == null || redirects.size() == 0 ? uri : redirects.get(redirects.size() - 1);
+		return new WebResponse(finalUri, res);
 	}
 
 	private FileRequest wrap(WebResponse webResponse) throws IOException {
@@ -98,7 +91,7 @@ public class FetchImplHttp implements Fetch {
 		var res = webResponse.response();
 		var header = res.getFirstHeader(HttpHeaders.CONTENT_TYPE);
 		var mimeType = header == null ? null : header.getValue();
-		var path = URI.create(webResponse.url()).getPath();
+		var path = webResponse.uri().getPath();
 		if (mimeType != null && "application/x-bittorrent".equalsIgnoreCase(mimeType.split(";", 2)[0].trim())
 			|| path != null && path.toLowerCase(Locale.ROOT).endsWith(".torrent")) {
 			try (res) {
@@ -133,5 +126,5 @@ public class FetchImplHttp implements Fetch {
 		};
 	}
 
-	private record WebResponse(String url, CloseableHttpResponse response) {}
+	private record WebResponse(URI uri, ClassicHttpResponse response) {}
 }

@@ -8,6 +8,7 @@ import jasper.repository.filter.RefFilter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.concurrent.DelegatingSecurityContextExecutorService;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.util.AopTestUtils;
 
@@ -15,6 +16,10 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -59,6 +64,31 @@ public class TaggerIT {
 	}
 
 	@Test
+	void testGetResponseRefConcurrentCreate() throws Exception {
+		refWithTags(URL, "test");
+		var threads = 8;
+		var start = new CountDownLatch(1);
+		var executor = new DelegatingSecurityContextExecutorService(Executors.newFixedThreadPool(threads));
+		try {
+			var tasks = new ArrayList<Callable<Ref>>();
+			for (var i = 0; i < threads; i++) {
+				tasks.add(() -> {
+					start.await();
+					return tagger.getResponseRef("+user/tester", "", URL);
+				});
+			}
+			var futures = tasks.stream().map(executor::submit).toList();
+			start.countDown();
+			for (var future : futures) {
+				assertThat(future.get(10, TimeUnit.SECONDS).getUrl()).isEqualTo("tag:/user/tester?url=" + URL);
+			}
+		} finally {
+			executor.shutdownNow();
+		}
+		assertThat(refRepository.existsByUrlAndOrigin("tag:/user/tester?url=" + URL, "")).isTrue();
+	}
+
+	@Test
 	void testInternalResponseDoesNotModifySource() {
 		var source = refWithTags(URL, "test");
 		var modified = refRepository.findOneByUrlAndOrigin(URL, "").get().getModified();
@@ -68,7 +98,7 @@ public class TaggerIT {
 		assertThat(tagger.getInternalResponse("plugin/script/feed", "", URL)).isEqualTo("\"abc\"");
 		var response = refRepository.findOneByUrlAndOrigin("tag:/plugin/script/feed?url=" + URL, "").get();
 		assertThat(response.getSources()).containsExactly(URL);
-		assertThat(response.getTags()).containsExactly("internal");
+		assertThat(response.getTags()).containsExactly("internal", "_seal/user/tester");
 		var fetched = refRepository.findOneByUrlAndOrigin(URL, "").get();
 		assertThat(fetched.getModified()).isEqualTo(modified);
 		assertThat(fetched.getTags()).isEqualTo(source.getTags());
@@ -143,6 +173,22 @@ public class TaggerIT {
 		var fetched = refRepository.findOneByUrlAndOrigin(URL, "").get();
 		assertThat(fetched.getTags())
 			.contains("test");
+	}
+
+	@Test
+	void testTagExistingRefWithInvalidPluginAddsAuditSeal() {
+		var ref = refWithTags(URL, "_seal/user/other");
+		var plugins = objectMapper.createObjectNode();
+		plugins.set("plugin/test", objectMapper.createObjectNode());
+		ref.setPlugins(plugins);
+		refRepository.save(ref);
+
+		tagger.tag(URL, "", "test");
+
+		var fetched = refRepository.findOneByUrlAndOrigin(URL, "").get();
+		assertThat(fetched.getTags())
+			.contains("test", "_seal/user/tester")
+			.doesNotContain("_seal/user/other");
 	}
 
 	@Test

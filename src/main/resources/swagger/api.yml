@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Jasper Protocol
   description: REST API for the Jasper Protocol
-  version: 1.5.3
+  version: 1.5.6
   license:
     name: MIT License
     url: 'https://github.com/cjmalloy/jasper/blob/master/LICENSE'
@@ -411,7 +411,7 @@ paths:
           in: query
           required: true
           schema:
-            $ref: '#/components/schemas/tag'
+            $ref: '#/components/schemas/tag-list'
         - name: url
           in: query
           required: true
@@ -442,7 +442,7 @@ paths:
           in: query
           required: true
           schema:
-            $ref: '#/components/schemas/tag'
+            $ref: '#/components/schemas/tag-list'
         - name: url
           in: query
           required: true
@@ -530,7 +530,7 @@ paths:
           in: query
           required: false
           schema:
-            $ref: '#/components/schemas/tag'
+            $ref: '#/components/schemas/tag-list'
         - name: url
           in: query
           required: false
@@ -556,7 +556,7 @@ paths:
           in: query
           required: false
           schema:
-            $ref: '#/components/schemas/tag'
+            $ref: '#/components/schemas/tag-list'
         - name: url
           in: query
           required: false
@@ -881,59 +881,204 @@ paths:
             '*/*':
               schema:
                 $ref: 'https://opensource.zalando.com/problem/schema.yaml#/Problem'
-  /api/v1/scrape/web:
+  /api/v1/fn/{tag}:
     get:
-      deprecated: true
       tags:
-        - Scrape
-      operationId: scrapeWebpage
-      description: Immediately scrape a webpage and return a Ref of the contents. Will check and update cache. Currently only fills out the title.
+        - Function
+      operationId: fnGet
+      description: Run the script in the _fn/{tag} or fn/{tag} Template. The script reads a Lambda proxy request and writes a Bundle with an optional Lambda proxy response. Fixed endpoints under /api/v1/fn/ take precedence.
       parameters:
-        - name: url
-          in: query
+        - name: tag
+          in: path
           required: true
+          description: Tag of the function Template without the fn/ prefix, may contain slashes.
           schema:
-            $ref: '#/components/schemas/url'
+            $ref: '#/components/schemas/tag'
+        - name: origin
+          in: query
+          required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
+          schema:
+            $ref: '#/components/schemas/origin'
       responses:
         '200':
-          description: OK
-          content:
-            '*/*':
-              schema:
-                $ref: '#/components/schemas/Ref'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '500':
-          description: Error scraping
-          content:
-            '*/*':
-              schema:
-                $ref: 'https://opensource.zalando.com/problem/schema.yaml#/Problem'
-  /api/v1/scrape/rss:
-    get:
-      deprecated: true
-      tags:
-        - Scrape
-      operationId: rss
-      description: Immediately scrape a webpage and check if it has an RSS feed linked.
-      parameters:
-        - name: url
-          in: query
-          required: true
-          schema:
-            $ref: '#/components/schemas/url'
-      responses:
-        '200':
-          description: OK
+          description: Script response
           content:
             '*/*':
               schema:
                 type: string
                 format: binary
-        '400':
-          $ref: '#/components/responses/BadRequest'
+        '204':
+          description: No Content
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
-          description: Error fetching
+          description: Script error
+          content:
+            '*/*':
+              schema:
+                $ref: 'https://opensource.zalando.com/problem/schema.yaml#/Problem'
+    post:
+      tags:
+        - Function
+      operationId: fnPost
+      description: Run the script in the _fn/{tag} or fn/{tag} Template. The script reads a Lambda proxy request and writes a Bundle with an optional Lambda proxy response. Fixed endpoints under /api/v1/fn/ take precedence.
+      parameters:
+        - name: tag
+          in: path
+          required: true
+          description: Tag of the function Template without the fn/ prefix, may contain slashes.
+          schema:
+            $ref: '#/components/schemas/tag'
+        - name: origin
+          in: query
+          required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
+          schema:
+            $ref: '#/components/schemas/origin'
+      requestBody:
+        required: false
+        content:
+          '*/*':
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Script response
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        '204':
+          description: No Content
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: Script error
+          content:
+            '*/*':
+              schema:
+                $ref: 'https://opensource.zalando.com/problem/schema.yaml#/Problem'
+    put:
+      tags:
+        - Function
+      operationId: fnPut
+      description: Run the script in the _fn/{tag} or fn/{tag} Template. The script reads a Lambda proxy request and writes a Bundle with an optional Lambda proxy response. Fixed endpoints under /api/v1/fn/ take precedence.
+      parameters:
+        - name: tag
+          in: path
+          required: true
+          description: Tag of the function Template without the fn/ prefix, may contain slashes.
+          schema:
+            $ref: '#/components/schemas/tag'
+        - name: origin
+          in: query
+          required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
+          schema:
+            $ref: '#/components/schemas/origin'
+      requestBody:
+        required: false
+        content:
+          '*/*':
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Script response
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        '204':
+          description: No Content
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: Script error
+          content:
+            '*/*':
+              schema:
+                $ref: 'https://opensource.zalando.com/problem/schema.yaml#/Problem'
+    patch:
+      tags:
+        - Function
+      operationId: fnPatch
+      description: Run the script in the _fn/{tag} or fn/{tag} Template. The script reads a Lambda proxy request and writes a Bundle with an optional Lambda proxy response. Fixed endpoints under /api/v1/fn/ take precedence.
+      parameters:
+        - name: tag
+          in: path
+          required: true
+          description: Tag of the function Template without the fn/ prefix, may contain slashes.
+          schema:
+            $ref: '#/components/schemas/tag'
+        - name: origin
+          in: query
+          required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
+          schema:
+            $ref: '#/components/schemas/origin'
+      requestBody:
+        required: false
+        content:
+          '*/*':
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Script response
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        '204':
+          description: No Content
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: Script error
+          content:
+            '*/*':
+              schema:
+                $ref: 'https://opensource.zalando.com/problem/schema.yaml#/Problem'
+    delete:
+      tags:
+        - Function
+      operationId: fnDelete
+      description: Run the script in the _fn/{tag} or fn/{tag} Template. The script reads a Lambda proxy request and writes a Bundle with an optional Lambda proxy response. Fixed endpoints under /api/v1/fn/ take precedence.
+      parameters:
+        - name: tag
+          in: path
+          required: true
+          description: Tag of the function Template without the fn/ prefix, may contain slashes.
+          schema:
+            $ref: '#/components/schemas/tag'
+        - name: origin
+          in: query
+          required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
+          schema:
+            $ref: '#/components/schemas/origin'
+      responses:
+        '200':
+          description: Script response
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        '204':
+          description: No Content
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: Script error
           content:
             '*/*':
               schema:
@@ -2294,12 +2439,43 @@ paths:
       tags:
         - Backup
       operationId: regen
+      description: Drop and regenerate metadata for the origin and sub-origins, as seen from the user's origin. With a url, immediately regenerate only that Ref in the origin and sub-origins.
       parameters:
         - name: origin
           in: query
           required: false
           schema:
             $ref: '#/components/schemas/origin'
+        - name: url
+          in: query
+          description: Only regenerate the Ref with this URL, instead of the whole origin
+          required: false
+          schema:
+            $ref: '#/components/schemas/url'
+      responses:
+        '204':
+          description: No Content
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/backup/mark:
+    post:
+      tags:
+        - Backup
+      operationId: mark
+      description: Flag a single Ref in the origin (not sub-origins) for regen by the background backfill. Refs without metadata are already regenerated by the backfill.
+      parameters:
+        - name: origin
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/origin'
+        - name: url
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/url'
       responses:
         '204':
           description: No Content
@@ -2871,64 +3047,208 @@ paths:
             '*/*':
               schema:
                 $ref: 'https://opensource.zalando.com/problem/schema.yaml#/Problem'
-  /api/v1/oembed:
+  /pub/api/v1/webhook/{tag}:
     get:
       tags:
-        - oEmbed
-      operationId: oembed
-      parameters:
-        - name: params
-          in: query
-          required: true
-          schema:
-            type: object
-            additionalProperties:
-              type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            '*/*':
-              schema:
-                type: object
-        '400':
-          description: Bad Request
-        '404':
-          description: Not Found
-  /api/v1/oembed/defaults:
-    post:
-      tags:
-        - oEmbed
-      operationId: defaults
-      responses:
-        '204':
-          description: No Content
-  /api/v1/webhook/smtp:
-    post:
-      tags:
         - webhook
-      operationId: smtp
+      operationId: webhookGet
+      description: Authenticate the request with the _webhook/{tag} or webhook/{tag} Template and run its script. The script reads a Lambda proxy request and writes a Bundle with an optional Lambda proxy response. No CSRF protection.
       parameters:
+        - name: tag
+          in: path
+          required: true
+          description: Tag of the webhook Template without the webhook/ prefix, may contain slashes.
+          schema:
+            $ref: '#/components/schemas/tag'
         - name: origin
           in: query
           required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
+          schema:
+            $ref: '#/components/schemas/origin'
+      responses:
+        '200':
+          description: Script response
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        '204':
+          description: No Content
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: Script error
+          content:
+            '*/*':
+              schema:
+                $ref: 'https://opensource.zalando.com/problem/schema.yaml#/Problem'
+    post:
+      tags:
+        - webhook
+      operationId: webhookPost
+      description: Authenticate the request with the _webhook/{tag} or webhook/{tag} Template and run its script. The script reads a Lambda proxy request and writes a Bundle with an optional Lambda proxy response. No CSRF protection.
+      parameters:
+        - name: tag
+          in: path
+          required: true
+          description: Tag of the webhook Template without the webhook/ prefix, may contain slashes.
+          schema:
+            $ref: '#/components/schemas/tag'
+        - name: origin
+          in: query
+          required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
           schema:
             $ref: '#/components/schemas/origin'
       requestBody:
+        required: false
         content:
-          application/json:
+          '*/*':
             schema:
-              $ref: '#/components/schemas/SmtpWebhookDto'
-        required: true
+              type: string
+              format: binary
       responses:
+        '200':
+          description: Script response
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
         '204':
           description: No Content
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '409':
-          $ref: '#/components/responses/Conflict'
+        '500':
+          description: Script error
+          content:
+            '*/*':
+              schema:
+                $ref: 'https://opensource.zalando.com/problem/schema.yaml#/Problem'
+    put:
+      tags:
+        - webhook
+      operationId: webhookPut
+      description: Authenticate the request with the _webhook/{tag} or webhook/{tag} Template and run its script. The script reads a Lambda proxy request and writes a Bundle with an optional Lambda proxy response. No CSRF protection.
+      parameters:
+        - name: tag
+          in: path
+          required: true
+          description: Tag of the webhook Template without the webhook/ prefix, may contain slashes.
+          schema:
+            $ref: '#/components/schemas/tag'
+        - name: origin
+          in: query
+          required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
+          schema:
+            $ref: '#/components/schemas/origin'
+      requestBody:
+        required: false
+        content:
+          '*/*':
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Script response
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        '204':
+          description: No Content
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: Script error
+          content:
+            '*/*':
+              schema:
+                $ref: 'https://opensource.zalando.com/problem/schema.yaml#/Problem'
+    patch:
+      tags:
+        - webhook
+      operationId: webhookPatch
+      description: Authenticate the request with the _webhook/{tag} or webhook/{tag} Template and run its script. The script reads a Lambda proxy request and writes a Bundle with an optional Lambda proxy response. No CSRF protection.
+      parameters:
+        - name: tag
+          in: path
+          required: true
+          description: Tag of the webhook Template without the webhook/ prefix, may contain slashes.
+          schema:
+            $ref: '#/components/schemas/tag'
+        - name: origin
+          in: query
+          required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
+          schema:
+            $ref: '#/components/schemas/origin'
+      requestBody:
+        required: false
+        content:
+          '*/*':
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Script response
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        '204':
+          description: No Content
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: Script error
+          content:
+            '*/*':
+              schema:
+                $ref: 'https://opensource.zalando.com/problem/schema.yaml#/Problem'
+    delete:
+      tags:
+        - webhook
+      operationId: webhookDelete
+      description: Authenticate the request with the _webhook/{tag} or webhook/{tag} Template and run its script. The script reads a Lambda proxy request and writes a Bundle with an optional Lambda proxy response. No CSRF protection.
+      parameters:
+        - name: tag
+          in: path
+          required: true
+          description: Tag of the webhook Template without the webhook/ prefix, may contain slashes.
+          schema:
+            $ref: '#/components/schemas/tag'
+        - name: origin
+          in: query
+          required: false
+          description: Origin of the Template, defaults to the Local-Origin of the request.
+          schema:
+            $ref: '#/components/schemas/origin'
+      responses:
+        '200':
+          description: Script response
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        '204':
+          description: No Content
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: Script error
+          content:
+            '*/*':
+              schema:
+                $ref: 'https://opensource.zalando.com/problem/schema.yaml#/Problem'
 components:
   schemas:
     name:
@@ -2972,7 +3292,19 @@ components:
       pattern: '^[-]?[_+]?[a-z0-9]+(?:[./][a-z0-9]+)*$'
       description: Tag
       example: 'tag'
-      maxLength: 65
+      maxLength: 129
+    tag-list:
+      type: string
+      pattern: '^[_+]?[a-z0-9]+(?:[./][a-z0-9]+)*$'
+      description: Tag
+      example: 'tag'
+      maxLength: 128
+    qtag-list:
+      type: string
+      pattern: '^[_+]?[a-z0-9]+(?:[./][a-z0-9]+)*(?:@|(?:@[a-z0-9]+(?:[.][a-z0-9]+)*)?)$'
+      description: Optionally Qualified Tag
+      example: 'tag@origin'
+      maxLength: 128
     qtag:
       type: string
       pattern: '^[_+]?[a-z0-9]+(?:[./][a-z0-9]+)*(?:@|(?:@[a-z0-9]+(?:[.][a-z0-9]+)*)?)$'
@@ -3067,7 +3399,7 @@ components:
         tags:
           type: array
           items:
-            $ref: '#/components/schemas/tag'
+            $ref: '#/components/schemas/tag-list'
         sources:
           type: array
           items:
@@ -3246,19 +3578,19 @@ components:
         readAccess:
           type: array
           items:
-            $ref: '#/components/schemas/qtag'
+            $ref: '#/components/schemas/qtag-list'
         writeAccess:
           type: array
           items:
-            $ref: '#/components/schemas/qtag'
+            $ref: '#/components/schemas/qtag-list'
         tagReadAccess:
           type: array
           items:
-            $ref: '#/components/schemas/qtag'
+            $ref: '#/components/schemas/qtag-list'
         tagWriteAccess:
           type: array
           items:
-            $ref: '#/components/schemas/qtag'
+            $ref: '#/components/schemas/qtag-list'
         modified:
           type: string
           format: date-time
@@ -3389,37 +3721,6 @@ components:
           type: string
         data:
           type: string
-    SmtpWebhookDto:
-      type: object
-      properties:
-        spf:
-          type: string
-        references:
-          type: array
-          items:
-            type: string
-        id:
-          type: string
-        date:
-          type: string
-        subject:
-          type: string
-        resentDate:
-          type: string
-        resentId:
-          type: string
-        body:
-          $ref: '#/components/schemas/Body'
-        addresses:
-          $ref: '#/components/schemas/Addresses'
-        attachments:
-          type: array
-          items:
-            $ref: '#/components/schemas/EmailAttachment'
-        embeddedFiles:
-          type: array
-          items:
-            $ref: '#/components/schemas/EmailEmbeddedFile'
   responses:
     Created:
       description: Created

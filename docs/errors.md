@@ -321,3 +321,4 @@ The server can't handle the request right now.
 | `error.notAvailable` | 503    | `NotAvailableException` | A required service or feature is not available. | Retry later or enable the feature.      |
 | `error.notAvailable` | 503    | `CannotCreateTransactionException` | No database connection became available in time (the server is overloaded). | Retry later. |
 | `error.notAvailable` | 503    | `SQLTransientConnectionException`  | No database connection became available in time (the server is overloaded). | Retry later. |
+| `error.notAvailable` | 503    | `BulkheadFullException`            | Too many concurrent script calls (fns and webhooks).                         | Retry later. |

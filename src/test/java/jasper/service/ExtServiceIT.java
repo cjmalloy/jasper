@@ -2,10 +2,12 @@ package jasper.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.github.fge.jsonpatch.JsonPatch;
 import jasper.IntegrationTest;
 import jasper.component.ConfigCache;
 import jasper.domain.Ext;
 import jasper.domain.User;
+import jasper.errors.InvalidPatchException;
 import jasper.errors.InvalidQueryException;
 import jasper.errors.NotFoundException;
 import jasper.repository.ExtRepository;
@@ -785,5 +787,27 @@ public class ExtServiceIT {
 			.isInstanceOf(InvalidQueryException.class);
 		assertThatThrownBy(() -> extService.page(TagFilter.builder().filter(List.of("config/after/1")).build(), PageRequest.of(0, 10)))
 			.isInstanceOf(InvalidQueryException.class);
+	}
+
+	@Test
+	void testPatchExtCannotRetargetTag() throws Exception {
+		var mine = new Ext();
+		mine.setTag("+user/tester");
+		mine.setName("Mine");
+		extRepository.save(mine);
+		var victim = new Ext();
+		victim.setTag("+user/victim");
+		victim.setName("Victim");
+		extRepository.save(victim);
+		var victimModified = extRepository.findOneByQualifiedTag("+user/victim").get().getModified();
+
+		var patch = new ObjectMapper().readValue("""
+			[{"op": "replace", "path": "/tag", "value": "+user/victim"},
+			 {"op": "replace", "path": "/name", "value": "Pwned"}]""", JsonPatch.class);
+		assertThatThrownBy(() -> extService.patch("+user/tester", victimModified, patch))
+			.isInstanceOf(InvalidPatchException.class);
+
+		assertThat(extRepository.findOneByQualifiedTag("+user/victim").get().getName())
+			.isEqualTo("Victim");
 	}
 }

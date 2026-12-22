@@ -159,6 +159,7 @@ public class UserService {
 		try {
 			var patched = patch.apply(objectMapper.convertValue(user, JsonNode.class));
 			var updated = objectMapper.treeToValue(patched, User.class);
+			if (!localTag(qualifiedTag).equals(updated.getTag()) || !tagOrigin(qualifiedTag).equals(updated.getOrigin())) throw new InvalidPatchException("User " + qualifiedTag);
 			// @PreAuthorize annotations are not triggered for calls within the same class
 			if (!auth.canWriteUser(updated)) throw new AccessDeniedException("Can't add new tags");
 			if (created) {
@@ -186,7 +187,7 @@ public class UserService {
 	}
 
 	@Transactional
-	@PreAuthorize("@auth.canWriteUserTag(#qualifiedTag) or @auth.subOrigin(#qualifiedTag) and @auth.hasRole('MOD')")
+	@PreAuthorize("@auth.canWriteUserTag(#qualifiedTag) or !@auth.local(#qualifiedTag) and @auth.subOrigin(#qualifiedTag) and @auth.hasRole('MOD')")
 	@Timed(value = "jasper.service", extraTags = {"service", "user"}, histogram = true)
 	public void delete(String qualifiedTag) {
 		try {

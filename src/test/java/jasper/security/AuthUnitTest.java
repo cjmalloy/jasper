@@ -1,15 +1,20 @@
 package jasper.security;
 
 import jasper.component.ConfigCache;
+import jasper.component.ProfileManager;
 import jasper.config.Config.SecurityConfig;
 import jasper.config.Config.ServerConfig;
 import jasper.config.Props;
 import jasper.config.SecurityConfiguration;
 import jasper.domain.Ref;
 import jasper.domain.User;
+import jasper.errors.NotFoundException;
 import jasper.repository.RefRepository;
 import jasper.repository.filter.RefFilter;
 import jasper.repository.filter.TagFilter;
+import jasper.security.jwt.Claims;
+import jasper.security.jwt.JwtAuthentication;
+import jasper.service.dto.ProfileDto;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -21,13 +26,17 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 import static jasper.repository.spec.QualifiedTag.qt;
+import static jasper.repository.spec.QualifiedTag.qtList;
 import static jasper.repository.spec.QualifiedTag.selector;
+import static jasper.security.AuthoritiesConstants.ADMIN;
 import static jasper.security.AuthoritiesConstants.ANONYMOUS;
+import static jasper.security.AuthoritiesConstants.BANNED;
 import static jasper.security.AuthoritiesConstants.EDITOR;
 import static jasper.security.AuthoritiesConstants.MOD;
 import static jasper.security.AuthoritiesConstants.USER;
@@ -35,6 +44,8 @@ import static jasper.security.AuthoritiesConstants.VIEWER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 public class AuthUnitTest {
@@ -47,7 +58,7 @@ public class AuthUnitTest {
 
 	Auth getAuth(String origin, User user, String ...roles) {
 		user.setOrigin(origin);
-		var a = new Auth(new Props(), null, configCache, null);
+		var a = new Auth(new Props(), new SecurityConfiguration().roleHierarchy(), configCache, null, Optional.empty());
 		a.principal = user.getQualifiedTag();
 		a.user = Optional.of(user);
 		a.roles = getRoles(roles);
@@ -91,10 +102,21 @@ public class AuthUnitTest {
 		var expected = getUser("+user/test");
 		var authentication = mock(Authentication.class);
 		when(authentication.getDetails()).thenReturn(expected);
-		var auth = new Auth(new Props(), roleHierarchy, configCache, getRefRepo());
+		var auth = new Auth(new Props(), roleHierarchy, configCache, getRefRepo(), Optional.empty());
 		auth.authentication = authentication;
 
 		assertThat(auth.getUser()).containsSame(expected);
+	}
+
+	@Test
+	void testReadAccessClaimFromIdentityProvider() {
+		var user = getUser("+user/test");
+		var auth = getAuth(user, USER);
+		var claims = new Claims(Map.of("readAccess", "wrong", "groups", "+custom"));
+		auth.authentication = new JwtAuthentication("+user/test", user, claims, List.of(),
+			new SecurityConfig().withIdp("_config/security/saml").withReadAccessClaim("groups"));
+
+		assertThat(auth.getReadAccess()).extracting(Object::toString).contains("+custom").doesNotContain("wrong");
 	}
 
 	Ref getRef(String ...tags) {
@@ -1081,6 +1103,139 @@ public class AuthUnitTest {
 	}
 
 	@Test
+	void testCanWriteUserTag_ScimAdminBlockedForMod() {
+		var profileManager = mock(ProfileManager.class);
+		var adminProfile = new ProfileDto();
+		adminProfile.setTag("+user/admin");
+		adminProfile.setRole(ADMIN);
+		when(profileManager.getUser("admin")).thenReturn(adminProfile);
+
+		var auth = getAuth(getUser("+user/mod"), MOD);
+		auth.profileManager = Optional.of(profileManager);
+
+		assertThat(auth.canWriteUserTag("+user/admin")).isFalse();
+		var banned = getUser("+user/admin");
+		banned.setRole(BANNED);
+		assertThat(auth.canWriteUser(banned)).isFalse();
+	}
+
+	@Test
+	void testCanWriteUserTag_ScimAdminBlockedForRootTagMod() {
+		var profileManager = mock(ProfileManager.class);
+		var adminProfile = new ProfileDto();
+		adminProfile.setTag("+user/admin");
+		adminProfile.setRole(ADMIN);
+		when(profileManager.getUser("admin")).thenReturn(adminProfile);
+
+		var auth = getAuth(getUser("+user"), MOD);
+		auth.profileManager = Optional.of(profileManager);
+
+		assertThat(auth.canWriteUserTag("+user/admin")).isFalse();
+	}
+
+	@Test
+	void testCanWriteUserTag_ScimAdminAllowedForAdminWithoutScimLookup() {
+		var profileManager = mock(ProfileManager.class);
+		var auth = getAuth(getUser("+user/root"), ADMIN);
+		auth.profileManager = Optional.of(profileManager);
+
+		assertThat(auth.canWriteUserTag("+user/admin")).isTrue();
+		verify(profileManager, never()).getUser(anyString());
+	}
+
+	@Test
+	void testCanWriteUserTag_ScimNonAdminAndMissingProfileAllowedForMod() {
+		var profileManager = mock(ProfileManager.class);
+		var userProfile = new ProfileDto();
+		userProfile.setTag("+user/alice");
+		userProfile.setRole(USER);
+		when(profileManager.getUser("alice")).thenReturn(userProfile);
+		when(profileManager.getUser("localonly")).thenThrow(new NotFoundException("User localonly"));
+
+		var auth = getAuth(getUser("+user/mod"), MOD);
+		auth.profileManager = Optional.of(profileManager);
+
+		assertThat(auth.canWriteUserTag("+user/alice")).isTrue();
+		assertThat(auth.canWriteUserTag("+user/localonly")).isTrue();
+		assertThat(auth.canWriteUserTag("+user")).isTrue();
+	}
+
+	@Test
+	void testCanWriteUserTag_WithoutScimAllowsNoDbRole() {
+		var auth = getAuth(getUser("+user/mod"), MOD);
+
+		assertThat(auth.canWriteUserTag("+user/admin")).isTrue();
+	}
+
+	@Test
+	void testCanWriteUserTag_BannedLocalRecordOverridesScimAdmin() {
+		var profileManager = mock(ProfileManager.class);
+		var adminProfile = new ProfileDto();
+		adminProfile.setTag("+user/admin");
+		adminProfile.setRole(ADMIN);
+		when(profileManager.getUser("admin")).thenReturn(adminProfile);
+
+		var bannedAdmin = getUser("+user/admin");
+		bannedAdmin.setRole(BANNED);
+		when(configCache.getUser("+user/admin")).thenReturn(bannedAdmin);
+
+		var auth = getAuth(getUser("+user/mod"), MOD);
+		auth.profileManager = Optional.of(profileManager);
+
+		assertThat(auth.canWriteUserTag("+user/admin")).isTrue();
+	}
+
+	@Test
+	void testCanWriteUserTag_BannedLocalRecordWithScimUserRequiresMod() {
+		var profileManager = mock(ProfileManager.class);
+		var userProfile = new ProfileDto();
+		userProfile.setTag("+user/bob");
+		userProfile.setRole(USER);
+		when(profileManager.getUser("bob")).thenReturn(userProfile);
+
+		var bannedBob = getUser("+user/bob");
+		bannedBob.setRole(BANNED);
+		when(configCache.getUser("+user/bob")).thenReturn(bannedBob);
+
+		var editor = getAuth(getUser("+user/alice", "+user/bob"), EDITOR);
+		editor.profileManager = Optional.of(profileManager);
+		var mod = getAuth(getUser("+user/mod"), MOD);
+		mod.profileManager = Optional.of(profileManager);
+
+		assertThat(editor.canWriteUserTag("+user/bob")).isFalse();
+		assertThat(mod.canWriteUserTag("+user/bob")).isTrue();
+	}
+
+	@Test
+	void testCanWriteUserTag_SubOriginPreservesOriginInScimLookup() {
+		var profileManager = mock(ProfileManager.class);
+		var adminProfile = new ProfileDto();
+		adminProfile.setTag("+user/admin@sub");
+		adminProfile.setRole(ADMIN);
+		when(profileManager.getUser("admin@sub")).thenReturn(adminProfile);
+
+		var auth = getAuth("@sub", getUser("+user/mod@sub"), MOD);
+		auth.profileManager = Optional.of(profileManager);
+
+		assertThat(auth.canWriteUserTag("+user/admin@sub")).isFalse();
+		verify(profileManager).getUser("admin@sub");
+	}
+
+	@Test
+	void testCanWriteUserTag_DeletorTombstoneChecksTargetAdmin() {
+		var profileManager = mock(ProfileManager.class);
+		var adminProfile = new ProfileDto();
+		adminProfile.setTag("+user/admin");
+		adminProfile.setRole(ADMIN);
+		when(profileManager.getUser("admin")).thenReturn(adminProfile);
+
+		var auth = getAuth(getUser("+user/mod"), MOD);
+		auth.profileManager = Optional.of(profileManager);
+
+		assertThat(auth.canWriteUserTag("+user/admin/deleted")).isFalse();
+	}
+
+	@Test
 	void testUserPageable() {
 		var pageable = PageRequest.of(0, 20, Sort.by("external->ids[0]", "external", "tag"));
 
@@ -1535,5 +1690,13 @@ public class AuthUnitTest {
 
 		assertThat(auth.canSubscribeTo("/topic/ref/default/tag%3A%2F_secret"))
 			.isFalse();
+	}
+
+	@Test
+	void testCapturesAllRequiresEveryTarget() {
+		var required = qtList("", List.of("+news", "+admin"));
+
+		assertThat(Auth.capturesAll(qtList("", List.of("+news")), required)).isFalse();
+		assertThat(Auth.capturesAll(qtList("", List.of("+news", "+admin", "+other")), required)).isTrue();
 	}
 }

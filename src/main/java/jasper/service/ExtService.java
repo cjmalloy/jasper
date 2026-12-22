@@ -125,6 +125,7 @@ public class ExtService {
 		try {
 			var patched = patch.apply(objectMapper.convertValue(ext, JsonNode.class));
 			var updated = objectMapper.treeToValue(patched, Ext.class);
+			if (!localTag(qualifiedTag).equals(updated.getTag()) || !tagOrigin(qualifiedTag).equals(updated.getOrigin())) throw new InvalidPatchException("Ext " + qualifiedTag);
 			if (created) {
 				return create(updated);
 			} else {

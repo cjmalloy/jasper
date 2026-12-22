@@ -183,8 +183,8 @@ spring:
       console-available: true
   servlet:
     multipart:
-      max-file-size: 1MB
-      max-request-size: 1MB
+      # Functions and webhooks read the raw body
+      enabled: false
 
 server:
   servlet:
@@ -225,7 +225,7 @@ jasper:
     management-include-pattern: ${server.servlet.context-path:}/management/**
     title: Jasper Protocol
     description: REST API for the Jasper Protocol
-    version: 1.5.3
+    version: 1.5.6
     terms-of-service-url:
     contact-name:
     contact-url:

@@ -1,5 +1,6 @@
 package jasper.security.jwt;
 
+import jasper.config.Config.SecurityConfig;
 import jasper.domain.User;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.GrantedAuthority;
@@ -13,20 +14,27 @@ public class JwtAuthentication extends AbstractAuthenticationToken {
 	private final User user;
 	private final Claims claims;
 	private final String principal;
+	private final SecurityConfig security;
 
 	public JwtAuthentication(String principal) {
 		super(AuthorityUtils.NO_AUTHORITIES);
 		this.principal = principal;
 		this.user = null;
 		this.claims = null;
+		this.security = null;
 		setAuthenticated(false);
 	}
 
 	public JwtAuthentication(String principal, User user, Claims claims, Collection<? extends GrantedAuthority> authorities) {
+		this(principal, user, claims, authorities, null);
+	}
+
+	public JwtAuthentication(String principal, User user, Claims claims, Collection<? extends GrantedAuthority> authorities, SecurityConfig security) {
 		super(authorities);
 		this.principal = principal;
 		this.user = user;
 		this.claims = claims;
+		this.security = security;
 		super.setAuthenticated(true); // must use super, as we override
 	}
 
@@ -54,5 +62,12 @@ public class JwtAuthentication extends AbstractAuthenticationToken {
 
 	public Claims getClaims() {
 		return claims;
+	}
+
+	/**
+	 * The identity provider that authenticated this token.
+	 */
+	public SecurityConfig getSecurity() {
+		return security;
 	}
 }

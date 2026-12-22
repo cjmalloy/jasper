@@ -73,6 +73,25 @@ public class BackupRestoreIT {
 	}
 
 	@Test
+	void testRegenUrlRegeneratesSubOrigins() {
+		for (var origin : List.of("@a", "@a.b", "@c")) {
+			var ref = new Ref();
+			ref.setUrl("https://example.com/regen");
+			ref.setOrigin(origin);
+			ref.setModified(origin.equals("@a") ? Instant.now() : Instant.now().minusSeconds(60));
+			refRepository.save(ref);
+		}
+
+		backup.regen("@a", "@a", "https://example.com/regen");
+
+		var root = refRepository.findOneByUrlAndOrigin("https://example.com/regen", "@a").orElseThrow();
+		assertThat(root.getMetadata()).isNotNull();
+		assertThat(root.getMetadata().isObsolete()).isFalse();
+		assertThat(refRepository.findOneByUrlAndOrigin("https://example.com/regen", "@a.b").orElseThrow().getMetadata().isObsolete()).isTrue();
+		assertThat(refRepository.findOneByUrlAndOrigin("https://example.com/regen", "@c").orElseThrow().getMetadata()).isNull();
+	}
+
+	@Test
 	void testBackupAndRestoreRefs() throws IOException {
 		// Create test data
 		var ref1 = new Ref();

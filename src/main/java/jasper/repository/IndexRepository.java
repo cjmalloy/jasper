@@ -20,7 +20,17 @@ public interface IndexRepository {
 	void dropInternalResponses();
 	void buildInternalResponses();
 	void dropFulltext();
-	void buildFulltext();
+	/**
+	 * Build the full text index, first regenerating the search vectors of every Ref if they
+	 * use a different language. Searches use the language of the search vectors.
+	 *
+	 * @param language PostgreSQL text search configuration, e.g. "english" (ignored on SQLite)
+	 */
+	void buildFulltext(String language);
+	/**
+	 * Read the language of the search vectors so searches match them.
+	 */
+	void loadFulltextLanguage();
 	void dropFuzzy();
 	void buildFuzzy();
 	void dropPublished();

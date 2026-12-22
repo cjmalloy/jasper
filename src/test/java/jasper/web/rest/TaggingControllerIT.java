@@ -5,29 +5,54 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.github.fge.jsonpatch.mergepatch.JsonMergePatch;
 import jasper.IntegrationTest;
 import jasper.component.ConfigCache;
+import jasper.config.Props;
 import jasper.domain.Plugin;
 import jasper.domain.Ref;
 import jasper.repository.PluginRepository;
 import jasper.repository.RefRepository;
 import jasper.service.TaggingService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
+import static jasper.domain.proj.Tag.TAG_LEN;
+import static jasper.domain.proj.Tag.TAG_LIST_LEN;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Integration tests for {@link TaggingController}.
  * Tests the response endpoint functionality with JsonMergePatch (RFC 7396).
  */
 @WithMockUser("+user/tester")
+@AutoConfigureMockMvc
 @IntegrationTest
 public class TaggingControllerIT {
+
+	@Autowired
+	MockMvc mockMvc;
+
+	@Autowired
+	Props props;
+
+	@AfterEach
+	void cleanup() {
+		props.setAllowUserTagHeader(false);
+		props.setAllowUserRoleHeader(false);
+	}
 
 	@Autowired
 	TaggingService taggingService;
@@ -57,6 +82,9 @@ public class TaggingControllerIT {
 
 	@BeforeEach
 	void init() {
+		// The default user is used for requests, so set the admin user by header
+		props.setAllowUserTagHeader(true);
+		props.setAllowUserRoleHeader(true);
 		refRepository.deleteAll();
 		pluginRepository.deleteAll();
 		configCache.clearUserCache();
@@ -355,5 +383,39 @@ public class TaggingControllerIT {
 		var pluginData = fetched.getPlugins().get("plugin/test");
 		assertThat(pluginData.get("color").asText()).isEqualTo("blue");
 		assertThat(pluginData.get("size").asInt()).isEqualTo(10);
+	}
+
+	MockHttpServletRequestBuilder admin(MockHttpServletRequestBuilder req) {
+		return req
+			.header("User-Tag", "+user/tester")
+			.header("User-Role", "ROLE_ADMIN")
+			.param("url", URL)
+			.with(csrf().asHeader());
+	}
+
+	@Test
+	void testTagLongerThanTagLen() throws Exception {
+		refWithTags(URL, "+user/tester");
+		var longTag = "_seal/user/" + "a".repeat(TAG_LEN);
+
+		mockMvc.perform(admin(post("/api/v1/tags")).param("tag", longTag))
+			.andExpect(status().is2xxSuccessful());
+		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").get().getTags()).contains(longTag);
+
+		mockMvc.perform(admin(delete("/api/v1/tags")).param("tag", longTag))
+			.andExpect(status().is2xxSuccessful());
+		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").get().getTags()).doesNotContain(longTag);
+
+		mockMvc.perform(admin(patch("/api/v1/tags")).param("tags", longTag))
+			.andExpect(status().is2xxSuccessful());
+		assertThat(refRepository.findOneByUrlAndOrigin(URL, "").get().getTags()).contains(longTag);
+	}
+
+	@Test
+	void testTagLongerThanTagListLenFails() throws Exception {
+		refWithTags(URL, "+user/tester");
+
+		mockMvc.perform(admin(post("/api/v1/tags")).param("tag", "a".repeat(TAG_LIST_LEN + 1)))
+			.andExpect(status().isBadRequest());
 	}
 }

@@ -1,4 +1,4 @@
-FROM oven/bun:1.4.5-slim AS bun
+FROM oven/bun:1.5.0-slim AS bun
 
 FROM maven:3.9.16-amazoncorretto-25-debian AS builder
 WORKDIR /app
@@ -41,6 +41,7 @@ CMD mvn -gs settings.xml test jacoco:report surefire-report:report; \
 		mkdir -p /reports && \
 		cp -r target/reports/* /reports/ && \
 		cp target/reports/surefire.html /reports/index.html && \
+		cp src/site/resources/css/site.css /reports/css/site.css && \
 		mkdir -p /reports/coverage && \
 		if [ -d target/site/jacoco ]; then cp -r target/site/jacoco/* /reports/coverage/; fi
 
