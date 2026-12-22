@@ -13,6 +13,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -26,6 +27,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -33,6 +36,7 @@ class FetchImplHttpTest {
 	@Mock Auth auth;
 	@Mock HostCheck hostCheck;
 	@Mock ConfigCache configs;
+	@Mock TorrentFetch torrentFetch;
 	@InjectMocks HttpClientFactory factory;
 	@InjectMocks FetchImplHttp fetch;
 
@@ -41,8 +45,8 @@ class FetchImplHttpTest {
 
 	@BeforeEach
 	void start() throws IOException {
-		when(auth.getOrigin()).thenReturn("");
-		when(hostCheck.validHost(any(URI.class))).thenReturn(true);
+		lenient().when(auth.getOrigin()).thenReturn("");
+		lenient().when(hostCheck.validHost(any(URI.class))).thenReturn(true);
 		lenient().when(hostCheck.validHost(eq(GENERAL), any(URI.class))).thenReturn(true);
 		lenient().when(hostCheck.resolve(eq(GENERAL), anyString())).thenAnswer(i -> InetAddress.getAllByName(i.getArgument(1)));
 		fetch.httpClientFactory = factory;
@@ -61,6 +65,27 @@ class FetchImplHttpTest {
 				exchange.getResponseHeaders().set("Content-Type", "text/plain");
 				exchange.sendResponseHeaders(200, bytes.length);
 				exchange.getResponseBody().write(bytes);
+			}
+		});
+		server.createContext("/torrent", exchange -> {
+			try (exchange) {
+				var bytes = new byte[] {1, 2, 3};
+				exchange.getResponseHeaders().set("Content-Type", "application/x-bittorrent; charset=binary");
+				exchange.sendResponseHeaders(200, bytes.length);
+				exchange.getResponseBody().write(bytes);
+			}
+		});
+		server.createContext("/downloads/file.torrent", exchange -> {
+			try (exchange) {
+				var bytes = new byte[] {1, 2, 3};
+				exchange.sendResponseHeaders(200, bytes.length);
+				exchange.getResponseBody().write(bytes);
+			}
+		});
+		server.createContext("/redirect-torrent", exchange -> {
+			try (exchange) {
+				exchange.getResponseHeaders().set("Location", "/downloads/file.torrent");
+				exchange.sendResponseHeaders(301, -1);
 			}
 		});
 		server.start();
@@ -103,5 +128,45 @@ class FetchImplHttpTest {
 				else assertThat(new String(stream.readAllBytes(), UTF_8)).isEqualTo("payload");
 			}
 		}
+	}
+
+	@Test
+	void fetchesMagnetWithTorrentClient() throws IOException {
+		var request = mock(Fetch.FileRequest.class);
+		var magnet = "magnet:?xt=urn:btih:0123456789012345678901234567890123456789";
+		when(torrentFetch.fetch(magnet)).thenReturn(request);
+
+		assertThat(fetch.doScrape(magnet, "")).isSameAs(request);
+	}
+
+	@Test
+	void downloadsHttpTorrentPayload() throws IOException {
+		var request = mock(Fetch.FileRequest.class);
+		when(torrentFetch.fetch(any(InputStream.class))).thenAnswer(i -> {
+			assertThat(i.<InputStream>getArgument(0).readAllBytes()).containsExactly(1, 2, 3);
+			return request;
+		});
+
+		assertThat(fetch.doScrape(base + "/torrent", "")).isSameAs(request);
+	}
+
+	@Test
+	void detectsTorrentPathAfterRedirect() throws IOException {
+		var request = mock(Fetch.FileRequest.class);
+		when(torrentFetch.fetch(any(InputStream.class))).thenAnswer(i -> {
+			assertThat(i.<InputStream>getArgument(0).readAllBytes()).containsExactly(1, 2, 3);
+			return request;
+		});
+
+		assertThat(fetch.doScrape(base + "/redirect-torrent", "")).isSameAs(request);
+	}
+
+	@Test
+	void returnsNonTorrentHttpResponseNormally() throws IOException {
+		try (var response = fetch.doScrape(base + "/file", "");
+			var stream = response.getInputStream()) {
+			assertThat(new String(stream.readAllBytes(), UTF_8)).isEqualTo("payload");
+		}
+		verifyNoInteractions(torrentFetch);
 	}
 }
