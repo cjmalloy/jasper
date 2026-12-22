@@ -31,7 +31,7 @@
 		<metadata-extractor.version>2.22.0</metadata-extractor.version>
 		<sshd.version>2.21.0</sshd.version>
 		<jchronic.version>0.2.8</jchronic.version>
-		<rome.version>2.1.0</rome.version>
+		<rome.version>2.2.0</rome.version>
 		<apache-httpclient.version>5.7</apache-httpclient.version>
 		<apache-httpcore.version>5.5.1</apache-httpcore.version>
 		<commons-io.version>2.22.0</commons-io.version>
