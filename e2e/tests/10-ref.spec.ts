@@ -71,7 +71,7 @@ test.describe.serial('Ref', () => {
     await page.locator('.full-page.ref .actions .fake-link', { hasText: 'edit' }).first().click();
     await page.locator('.full-page.ref form [name=title]').fill('UI Edit Saved');
     const savePromise = page.waitForResponse(resp => resp.url().includes('/api/v1/ref') && resp.request().method() === 'PUT');
-    await page.locator('.full-page.ref form.form button', { hasText: 'save' }).click();
+    await page.locator('.full-page.ref form.form button[type=submit]', { hasText: 'save' }).click();
     expect((await savePromise).status()).toBe(200);
     await expect(page.locator('.full-page.ref .link a')).toHaveText('UI Edit Saved');
     expect((await getRef(request, mainApi, headers, uiUrl)).title).toBe('UI Edit Saved');

@@ -184,7 +184,7 @@ test.describe.serial('Origin Tunnel', () => {
       await page.locator('.full-page.ref .actions .fake-link', { hasText: 'edit' }).first().click();
       await page.locator('.full-page.ref form [name=title]').fill(`UI Edit ${i}`);
       const savePromise = page.waitForResponse(resp => resp.url().includes('/api/v1/ref') && resp.request().method() === 'PUT');
-      await page.locator('.full-page.ref form.form button', { hasText: 'save' }).click();
+      await page.locator('.full-page.ref form.form button[type=submit]', { hasText: 'save' }).click();
       const save = await savePromise;
       expect(save.status(), await save.text()).toBe(200);
       await expect(page.locator('.full-page.ref .link a')).toHaveText(`UI Edit ${i}`);
