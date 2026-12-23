@@ -121,7 +121,7 @@ docker compose down
 
 ```bash
 cd e2e
-npm run ci            # postgres stack + tests, ~3 min with a warm build cache, 26 tests ~40s
+npm run ci            # postgres stack + tests, ~3 min with a warm build cache, 35 tests ~1.5 min
 npm run ci:sqlite     # same with sqlite in-memory servers
 npm run down          # / down:sqlite — ALWAYS tear down (volumes keep state)
 # Iterate against a running stack:
@@ -150,7 +150,7 @@ docker compose up --build -d --wait && docker compose --profile ci run --rm play
 | Docker build `PKIX path building failed` | Sandbox TLS-intercepting proxy | See "PKIX error inside Docker" above. |
 | `bind: address already in use` on 8081 | Local app, root compose and gatling compose all use 8081 | Run only one at a time; `docker compose down` / stop the async shell. |
 | Maven seems hung on first build | Downloading dependencies | Wait; first build downloads hundreds of MB. Use `-B` to avoid progress spam. |
-| Lockfile / dependency-version drift | The `e2e/` module has an npm lockfile; elsewhere, drift happens between Bun versions (Dockerfile pins `oven/bun:1.4.4-slim`; CI `setup-bun` and the install script take latest) and between Maven image tags (`Dockerfile` vs `gatling/Dockerfile`) | Don't add `package.json`/lockfiles outside `e2e/`. If a JS test behaves differently locally vs Docker, install the pinned version: `curl -fsSL https://bun.sh/install \| bash -s bun-v1.4.4`. Versions in `pom.xml` are the source of truth; Dependabot updates them. |
+| Lockfile / dependency-version drift | The `e2e/` module has an npm lockfile; elsewhere, drift happens between Bun versions (Dockerfile pins `oven/bun:1.5.0-slim`; CI `setup-bun` and the install script take latest) and between Maven image tags (`Dockerfile` vs `gatling/Dockerfile`) | Don't add `package.json`/lockfiles outside `e2e/`. If a JS test behaves differently locally vs Docker, install the pinned version: `curl -fsSL https://bun.sh/install \| bash -s bun-v1.5.0`. Versions in `pom.xml` are the source of truth; Dependabot updates them. |
 
 ## CI (`.github/workflows/`)
 
@@ -201,7 +201,7 @@ jasper/
 - `src/main/java/jasper/web/rest/` — REST controllers (`/api/v1/**`, `/pub/api/**`)
 - `src/main/java/jasper/component/vm/` — JavaScript (Bun), Python and Shell script runners
 
-**Versions (check `pom.xml`/`Dockerfile` for current values):** Spring Boot 4.2.x, Spring Cloud 2026.0.x, Java 25, Maven 3.10 wrapper, PostgreSQL 19, SQLite JDBC 3.53.x, Testcontainers 2.0.x, Liquibase, Caffeine, Redis (optional), Bun 1.4.x in images, Gatling 3.16.x.
+**Versions (check `pom.xml`/`Dockerfile` for current values):** Spring Boot 4.2.x, Spring Cloud 2026.0.x, Java 25, Maven 3.10 wrapper, PostgreSQL 19, SQLite JDBC 3.53.x, Testcontainers 2.0.x, Liquibase, Caffeine, Redis (optional), Bun 1.5.x in images, Gatling 3.16.x.
 
 ## Auth quirks
 
