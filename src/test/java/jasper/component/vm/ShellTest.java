@@ -51,6 +51,20 @@ class ShellTest {
 	}
 
 	@Test
+	void testRunShellScriptEnvironment() throws IOException, ScriptException {
+		// language=Bash
+		var targetScript = """
+            echo "$JASPER_API"
+            cat
+        """;
+		var input = "$HOME \\n `x` ü";
+
+		var output = vm.runShellScript(targetScript, input, 30_000);
+
+		assertThat(output).isEqualTo("http://localhost:10344\n$HOME \\n `x` ü\n");
+	}
+
+	@Test
 	void testRunShellScriptTimeout() {
 		// language=Bash
 		var targetScript = """
@@ -94,5 +108,52 @@ class ShellTest {
 		});
 		assertThat(future)
 			.succeedsWithin(Duration.ofSeconds(2));
+	}
+
+	@Test
+	void testRunShellLargeInputAndOutput() {
+		// language=Bash
+		var targetScript = """
+            head -c 200000 /dev/zero | tr '\\0' 'a'
+            cat > /dev/null
+        """;
+		var input = "b".repeat(200_000);
+
+		var future = CompletableFuture.supplyAsync(() -> {
+			try {
+				return vm.runShellScript(targetScript, input, 30_000);
+			} catch (Exception e) {
+				throw new RuntimeException(e);
+			}
+		});
+		assertThat(future)
+			.succeedsWithin(Duration.ofSeconds(5))
+			.satisfies(output -> assertThat(output).hasSize(200_000));
+	}
+
+	@Test
+	void testRunShellLargeInputNotReadTimeout() {
+		// language=Bash
+		var targetScript = """
+            sleep 10
+        """;
+		var input = "b".repeat(200_000);
+
+		var future = CompletableFuture.runAsync(() ->
+			assertThatThrownBy(() -> vm.runShellScript(targetScript, input, 1_000))
+				.isInstanceOf(ScriptException.class)
+				.hasMessageContaining("Script execution timed out"));
+		assertThat(future)
+			.succeedsWithin(Duration.ofSeconds(5));
+	}
+
+	@Test
+	void testRunShellLargeScript() throws IOException, ScriptException {
+		var targetScript = ":\n".repeat(100_000) + "echo \"$JASPER_SCRIPT\"\ncat\n";
+		var input = "test";
+
+		var output = vm.runShellScript(targetScript, input, 30_000);
+
+		assertThat(output).isEqualTo("\ntest\n");
 	}
 }
