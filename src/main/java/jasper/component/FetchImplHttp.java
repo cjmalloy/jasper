@@ -5,6 +5,7 @@ import jasper.errors.NotFoundException;
 import jasper.errors.ScrapeProtocolException;
 import jasper.security.HostCheck;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.protocol.HttpClientContext;
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.HttpHeaders;
 import org.slf4j.Logger;
@@ -17,6 +18,7 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.util.Locale;
 
 import static jasper.domain.proj.HasTags.hasMatchingTag;
 import static jasper.plugin.Pull.getPull;
@@ -39,6 +41,9 @@ public class FetchImplHttp implements Fetch {
 	@Autowired
 	Replicator replicator;
 
+	@Autowired
+	TorrentFetch torrentFetch;
+
 	@Bulkhead(name = "fetch")
 	public FileRequest doScrape(String url, String origin) throws IOException {
 		var remote = configs.getRemote(origin);
@@ -51,13 +56,16 @@ public class FetchImplHttp implements Fetch {
 			}
 			return replicator.fetch(url, remote);
 		}
+		if (url.startsWith("magnet:")) {
+			return torrentFetch.fetch(url);
+		}
 		if (url.startsWith("http:") || url.startsWith("https:")) {
 			return wrap(doWebScrape(url));
 		}
 		throw new ScrapeProtocolException(url.contains(":") ? url.substring(0, url.indexOf(":")) : "unknown");
 	}
 
-	private ClassicHttpResponse doWebScrape(String url) throws IOException {
+	private WebResponse doWebScrape(String url) throws IOException {
 		logger.debug("Starting request to {}", url);
 		var uri = URI.create(url);
 		if (!hostCheck.validHost(uri)) {
@@ -66,22 +74,34 @@ public class FetchImplHttp implements Fetch {
 		}
 		var request = new HttpGet(uri);
 		request.setHeader(HttpHeaders.USER_AGENT, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.4896.75 Safari/537.36");
-		var res = httpClientFactory.getClient().executeOpen(null, request, null);
+		var context = HttpClientContext.create();
+		var res = httpClientFactory.getClient().executeOpen(null, request, context);
 		if (res.getEntity() == null) {
 			res.close();
 			return null;
 		}
 		logger.debug("Request completed {}", url);
-		return res;
+		var redirects = context.getRedirectLocations();
+		var finalUri = redirects == null || redirects.size() == 0 ? uri : redirects.get(redirects.size() - 1);
+		return new WebResponse(finalUri, res);
 	}
 
-	private FileRequest wrap(ClassicHttpResponse res) {
-		if (res == null) return null;
+	private FileRequest wrap(WebResponse webResponse) throws IOException {
+		if (webResponse == null) return null;
+		var res = webResponse.response();
+		var header = res.getFirstHeader(HttpHeaders.CONTENT_TYPE);
+		var mimeType = header == null ? null : header.getValue();
+		var path = webResponse.uri().getPath();
+		if (mimeType != null && "application/x-bittorrent".equalsIgnoreCase(mimeType.split(";", 2)[0].trim())
+			|| path != null && path.toLowerCase(Locale.ROOT).endsWith(".torrent")) {
+			try (res) {
+				return torrentFetch.fetch(res.getEntity().getContent());
+			}
+		}
 		return new FileRequest() {
 			@Override
 			public String getMimeType() {
-				var header = res.getFirstHeader(HttpHeaders.CONTENT_TYPE);
-				return header == null ? null : header.getValue();
+				return mimeType;
 			}
 
 			@Override
@@ -106,4 +126,5 @@ public class FetchImplHttp implements Fetch {
 		};
 	}
 
+	private record WebResponse(URI uri, ClassicHttpResponse response) {}
 }
