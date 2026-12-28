@@ -22,34 +22,26 @@ public class Shell {
 	@Autowired
 	Props props;
 
+	@Autowired
+	Prespawn prespawn;
+
 	@Value("http://localhost:${server.port}")
 	String api;
 
-	// language=Sh
-	private final String wrapperScript = """
-set -e
-CURRENT_SHELL=$(basename "$0")
-IFS= read -r -d '' TARGET_SCRIPT
-IFS= read -r -d '' INPUT_STRING
-SCRIPT_DIR=$(mktemp -d)
-trap 'rm -rf "$SCRIPT_DIR"' EXIT
-SCRIPT_FILE="$SCRIPT_DIR/script.sh"
-printf '%s\\n' "$TARGET_SCRIPT" > "$SCRIPT_FILE"
-chmod +x "$SCRIPT_FILE"
-TIMEOUT_SECONDS=$((($1 + 999) / 1000))
-JASPER_API="$2" timeout "$TIMEOUT_SECONDS" "$CURRENT_SHELL" "$SCRIPT_FILE" << EOF
-$INPUT_STRING
-EOF
-    """;
+	// Read the NUL terminated script from stdin, leaving the rest of stdin as the script input
+	// language=Bash
+	private static final String WRAPPER = "IFS= read -r -d '' SCRIPT; exec \"$0\" -c \"$SCRIPT\" \"$0\"";
 
 	@Timed("jasper.vm")
 	public String runShellScript(String targetScript, String inputString, int timeoutMs) throws ScriptException, IOException {
-		var process = new ProcessBuilder(props.getShell(), "-c", wrapperScript, props.getShell(), String.valueOf(timeoutMs), api).start();
+		var builder = new ProcessBuilder(props.getShell(), "-c", WRAPPER, props.getShell());
+		builder.environment().put("JASPER_API", api);
+		var process = prespawn.start(builder);
 		try (var writer = new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8)) {
 			writer.write(targetScript);
-			writer.write("\0"); // null character as delimiter
+			writer.write("\0");
 			writer.write(inputString);
-			writer.write("\0"); // both inputs must be null terminated
+			writer.write("\n");
 			writer.flush();
 		} catch (IOException e) {
 			logger.warn("Script terminated before receiving input.");

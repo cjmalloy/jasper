@@ -22,6 +22,9 @@ public class JavaScript {
 	@Autowired
 	Props props;
 
+	@Autowired
+	Prespawn prespawn;
+
 	@Value("http://localhost:${server.port}")
 	String api;
 
@@ -29,8 +32,6 @@ public class JavaScript {
 	private final String nodeVmWrapperScript = """
 		const fs = require('fs');
 		const stdin = fs.readFileSync(0, 'utf-8');
-		const timeout = parseInt(process.argv[1], 10) || 30_000;
-		const api = process.argv[2];
 		const [targetScript, inputString] = (i => i < 0 ? [stdin, ''] : [stdin.slice(0, i), stdin.slice(i + 1)])(stdin.indexOf('\\u0000'));
 		const patchedFs = {
 		  ...fs,
@@ -44,7 +45,7 @@ public class JavaScript {
 			return require(mod);
 		};
 		const scriptProcess = {
-		  env: { JASPER_API: api },
+		  env: { JASPER_API: process.env.JASPER_API },
 		  exit: (code) => process.exit(code),
 		};
 		const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
@@ -57,7 +58,9 @@ public class JavaScript {
 
 	@Timed("jasper.vm")
 	public String runJavaScript(String targetScript, String inputString, int timeoutMs) throws ScriptException, IOException {
-		var process = new ProcessBuilder(props.getNode(), "-e", nodeVmWrapperScript, ""+timeoutMs, api).start();
+		var builder = new ProcessBuilder(props.getNode(), "-e", nodeVmWrapperScript);
+		builder.environment().put("JASPER_API", api);
+		var process = prespawn.start(builder);
 		try (var writer = new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8)) {
 			writer.write(targetScript);
 			writer.write("\0"); // null character as delimiter

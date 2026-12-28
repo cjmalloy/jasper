@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import jasper.config.Props;
 import jasper.errors.ScriptException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -34,7 +35,14 @@ class ShellTest {
 		shell = shell.replaceFirst("^~", System.getProperty("user.home"));
 		vm.props = new Props();
 		vm.props.setShell(shell);
+		vm.prespawn = new Prespawn();
+		vm.prespawn.props = vm.props;
 		vm.api = "http://localhost:10344";
+	}
+
+	@AfterEach
+	public void close() {
+		vm.prespawn.close();
 	}
 
 	@Test
@@ -48,6 +56,20 @@ class ShellTest {
 		var output = vm.runShellScript(targetScript, input, 30_000);
 
 		assertThat(output).isEqualToIgnoringWhitespace("TEST");
+	}
+
+	@Test
+	void testRunShellScriptEnvironment() throws IOException, ScriptException {
+		// language=Bash
+		var targetScript = """
+            echo "$JASPER_API"
+            cat
+        """;
+		var input = "$HOME \\n `x` ü";
+
+		var output = vm.runShellScript(targetScript, input, 30_000);
+
+		assertThat(output).isEqualTo("http://localhost:10344\n$HOME \\n `x` ü\n");
 	}
 
 	@Test

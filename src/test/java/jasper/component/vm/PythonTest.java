@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import jasper.config.Props;
 import jasper.errors.ScriptException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -35,7 +36,14 @@ class PythonTest {
 		python = python.replaceFirst("^~", System.getProperty("user.home"));
 		vm.props = new Props();
 		vm.props.setPython(python);
+		vm.prespawn = new Prespawn();
+		vm.prespawn.props = vm.props;
 		vm.api = "http://localhost:10344";
+	}
+
+	@AfterEach
+	public void close() {
+		vm.prespawn.close();
 	}
 
 	@Test
@@ -50,6 +58,32 @@ print(sys.stdin.read().upper())
 		var output = vm.runPython("", targetScript, input, 30_000);
 
 		assertThat(output).isEqualToIgnoringWhitespace("TEST");
+	}
+
+	@Test
+	void testRunPythonEnvironment() throws IOException, ScriptException, NoSuchAlgorithmException {
+		// language=Python
+		var targetScript = """
+import os, sys
+if __name__ == '__main__':
+	print(os.environ['JASPER_API'], sys.stdin.read())
+		""";
+
+		var output = vm.runPython("", targetScript, "ü\0x", 30_000);
+
+		assertThat(output).isEqualTo("http://localhost:10344 ü\0x\n");
+	}
+
+	@Test
+	void testPinned() {
+		assertThat(Python.pinned("requests==2.31.0")).isTrue();
+		assertThat(Python.pinned("# deps\n\nrequests[socks] == 2.31.0  # http\nidna===3.7 ; python_version > '3'\n")).isTrue();
+		assertThat(Python.pinned("requests")).isFalse();
+		assertThat(Python.pinned("requests>=2.31.0")).isFalse();
+		assertThat(Python.pinned("requests==2.*")).isFalse();
+		assertThat(Python.pinned("requests==2.31.0,!=2.31.1")).isFalse();
+		assertThat(Python.pinned("requests==2.31.0\nidna")).isFalse();
+		assertThat(Python.pinned("-r other.txt")).isFalse();
 	}
 
 	@Test

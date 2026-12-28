@@ -194,6 +194,11 @@ public class Props {
 	 */
 	private String shell = "/usr/bin/bash";
 	/**
+	 * Number of idle interpreters to keep waiting on stdin for each script language, so scripts
+	 * skip process startup. Each process only runs one script. Set to 0 to start a process per script.
+	 */
+	private int prespawn = 10;
+	/**
 	 * HTTP address of an instance where storage is enabled.
 	 */
 	private String cacheApi = "";
