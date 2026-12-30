@@ -23,7 +23,9 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.time.Instant;
-import java.time.format.DateTimeParseException;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -200,24 +202,27 @@ public class Scraper {
 		}
 	}
 
-	private static Options opts = new Options(Pointer.PointerType.PAST);;
+	private static Options opts = new Options(Pointer.PointerType.PAST);
 	private void parsePublished(Ref result, Document doc, Scrape config) {
 		if (config.getPublishedSelectors() == null) return;
 		for (var s : config.getPublishedSelectors()) {
 			var published = doc.select(s).first();
 			if (published == null) continue;
-			String date = "";
 			if (published.tagName().equals("time")) {
-				date = published.attr("datetime");
+				var date = published.attr("datetime");
+				if (isBlank(date)) continue;
+				var parsed = parseDate(date);
+				if (parsed != null) {
+					result.setPublished(parsed);
+					return;
+				}
 			} else {
-				result.setPublished(Instant.ofEpochSecond(Chronic.parse(published.text(), opts).getBegin()));
-				return;
+				var parsed = Chronic.parse(published.text(), opts);
+				if (parsed != null) {
+					result.setPublished(Instant.ofEpochSecond(parsed.getBegin()));
+					return;
+				}
 			}
-			if (isBlank(date)) continue;
-			try {
-				result.setPublished(parseDate(date));
-				return;
-			} catch (DateTimeParseException ignored) {}
 		}
 	}
 
@@ -291,15 +296,15 @@ public class Scraper {
 		}
 		var metaPublished = doc.select("meta[property=article:published_time]").first();
 		if (metaPublished != null && isNotBlank(metaPublished.attr("content"))) {
-			result.setPublished(parseDate(metaPublished.attr("content")));
+			setPublished(result, metaPublished.attr("content"));
 		}
 		metaPublished = doc.select("meta[property=og:article:published_time]").first();
 		if (metaPublished != null && isNotBlank(metaPublished.attr("content"))) {
-			result.setPublished(parseDate(metaPublished.attr("content")));
+			setPublished(result, metaPublished.attr("content"));
 		}
 		var metaReleased = doc.select("meta[property=og:book:release_date]").first();
 		if (metaReleased != null && isNotBlank(metaReleased.attr("content"))) {
-			result.setPublished(parseDate(metaReleased.attr("content")));
+			setPublished(result, metaReleased.attr("content"));
 		}
 	}
 
@@ -369,7 +374,7 @@ public class Scraper {
 		if (isNotBlank(ld.getThumbnailUrl())) addWeakThumbnail(result, ld.getThumbnailUrl());
 		if ("NewsArticle".equals(ld.getType())) {
 			if (isNotBlank(ld.getDatePublished())) {
-				result.setPublished(parseDate(ld.getDatePublished()));
+				setPublished(result, ld.getDatePublished());
 			}
 		}
 		if ("AudioObject".equals(ld.getType())) {
@@ -484,13 +489,22 @@ public class Scraper {
 		return url.replaceAll(" ", "%20");
 	}
 
+	private void setPublished(Ref result, String date) {
+		var parsed = parseDate(date);
+		if (parsed != null) result.setPublished(parsed);
+	}
+
 	private Instant parseDate(String date) {
 		try {
 			return Instant.parse(date);
-		} catch (Exception e) {
-			// TODO: support other date formats
-			return null;
-		}
+		} catch (Exception ignored) {}
+		try {
+			return OffsetDateTime.parse(date).toInstant();
+		} catch (Exception ignored) {}
+		try {
+			return LocalDate.parse(date).atStartOfDay(ZoneOffset.UTC).toInstant();
+		} catch (Exception ignored) {}
+		return null;
 	}
 
 }
