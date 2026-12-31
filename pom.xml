@@ -20,7 +20,7 @@
 		<resource.delimiter>@</resource.delimiter>
 		<spring-boot.version>4.2.1</spring-boot.version>
 		<spring-cloud.version>2026.0.1</spring-cloud.version>
-		<mapstruct.version>1.6.3</mapstruct.version>
+		<mapstruct.version>1.7.0</mapstruct.version>
 		<sqlite-jdbc.version>3.55.0.0</sqlite-jdbc.version>
 		<hypersistence-utils-71.version>3.16.2</hypersistence-utils-71.version>
 		<jsontypedef.version>0.2.2</jsontypedef.version>
