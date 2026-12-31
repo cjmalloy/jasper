@@ -397,16 +397,25 @@ public class ReplicateController {
 	ResponseEntity<StreamingResponseBody> fetch(
 		WebRequest request,
 		@RequestParam @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String url,
-		@RequestParam(defaultValue = "") @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin
+		@RequestParam(defaultValue = "") @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin,
+		@RequestParam(defaultValue = "false") boolean thumbnail
 	) throws URISyntaxException, IOException {
 		InputStream is;
-		if (isNotBlank(props.getCacheApi())) {
-			is = jasperClient.fetch(new URI(props.getCacheApi()), jasperHeaders(request), url, origin).getBody().getInputStream();
+		HttpHeaders forwarded = null;
+		if (!proxyService.hasFileCache() && isNotBlank(props.getCacheApi())) {
+			var uri = new URI(props.getCacheApi());
+			var headers = jasperHeaders(request);
+			var res = thumbnail
+				? jasperClient.fetchThumbnail(uri, headers, url, origin)
+				: jasperClient.fetch(uri, headers, url, origin);
+			if (res.getBody() == null) throw new NotFoundException(url);
+			forwarded = res.getHeaders();
+			is = res.getBody().getInputStream();
 		} else {
-			is = proxyService.fetchIfExists(url, origin);
+			is = proxyService.fetchIfExists(url, origin, thumbnail);
 		}
 		if (is == null) throw new NotFoundException(url);
-		var ref = proxyService.stat(url, origin, false);
+		var ref = proxyService.stat(url, origin, thumbnail);
 		String filename = "file";
 		try {
 			filename
@@ -415,11 +424,14 @@ public class ReplicateController {
 				: filename;
 		} catch (URISyntaxException ignored) { }
 		var response = ResponseEntity.ok();
-		var cache = proxyService.cache(url, origin, false);
+		var cache = forwarded != null && thumbnail ? null : proxyService.cache(url, origin, thumbnail);
 		if (cache != null && cache.getContentLength() != null) response.contentLength(cache.getContentLength());
+		else if (forwarded != null && forwarded.getContentLength() >= 0) response.contentLength(forwarded.getContentLength());
 		return response
 			.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename*=UTF-8''" + URLEncoder.encode(filename, StandardCharsets.UTF_8).replace("+", "%20"))
-			.contentType(cache != null && isNotBlank(cache.getMimeType()) ? MediaType.parseMediaType(cache.getMimeType()) : MediaType.APPLICATION_OCTET_STREAM)
+			.contentType(cache != null && isNotBlank(cache.getMimeType()) ? MediaType.parseMediaType(cache.getMimeType())
+				: forwarded != null && forwarded.getContentType() != null ? forwarded.getContentType()
+				: MediaType.APPLICATION_OCTET_STREAM)
 			.cacheControl(CacheControl.maxAge(100, TimeUnit.DAYS).cachePrivate())
 			.body(outputStream -> {
 				try (is) {

@@ -211,6 +211,7 @@ jasper:
   node: /usr/local/bin/node
   python: /usr/bin/python
   shell: /usr/bin/bash
+  # Cache-backed reads use this server when the local file-cache profile is disabled.
   cache-api: ''
   # By default CORS is disabled. Uncomment to enable.
   # cors:

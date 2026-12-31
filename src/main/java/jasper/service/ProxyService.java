@@ -47,12 +47,18 @@ public class ProxyService {
 		fileCache.get().preFetch(url, origin, thumbnail);
 	}
 
+	public boolean hasFileCache() {
+		return fileCache.isPresent();
+	}
+
 	@PreAuthorize("@auth.subOrigin(#origin)")
 	@Timed(value = "jasper.service", extraTags = {"service", "proxy"}, histogram = true)
-	public InputStream fetchIfExists(String url, String origin) {
+	public InputStream fetchIfExists(String url, String origin, boolean thumbnail) {
 		if (fileCache.isEmpty()) throw new NotAvailableException();
 		if (!refRepository.existsByUrlAndOrigin(url, origin)) throw new NotFoundException("Cache not found");
-		return fileCache.get().fetch(url, origin);
+		return thumbnail
+			? fileCache.get().fetchThumbnail(url, origin)
+			: fileCache.get().fetch(url, origin);
 	}
 
 	@PreAuthorize("@auth.subOrigin(#origin)")

@@ -108,12 +108,15 @@ public class ProxyController {
 		@PathVariable(required = false) String filename,
 		WebRequest request
 	) throws IOException, URISyntaxException {
-		var res = isNotBlank(props.getCacheApi()) ? forward(request, url, origin, thumbnail) : null;
+		var res = isNotBlank(props.getCacheApi()) && !proxyService.hasFileCache() && isCacheBacked(url, origin)
+			? forward(request, url, origin, thumbnail)
+			: null;
 		var forwarded = res != null ? res.getHeaders() : null;
 		var is = res != null ? res.getBody().getInputStream() : proxyService.fetch(url, origin, thumbnail);
 		if (is == null) throw new NotFoundException(url);
 		var ref = proxyService.stat(url, origin, thumbnail);
-		var cache = proxyService.cache(url, origin, thumbnail);
+		// The cache server may have just generated a thumbnail that isn't in the local metadata.
+		var cache = forwarded != null && thumbnail ? null : proxyService.cache(url, origin, thumbnail);
 		if (isBlank(filename) || filename.equals(url)) filename = "file";
 		try {
 			filename
@@ -121,7 +124,7 @@ public class ProxyController {
 				: isNotBlank(getName(new URI(url).getPath())) ? getName(new URI(url).getPath())
 				: filename;
 		} catch (URISyntaxException ignored) { }
-		var contentLength = cache != null ? cache.getContentLength()
+		var contentLength = cache != null && cache.getContentLength() != null ? cache.getContentLength()
 			: forwarded != null && forwarded.getContentLength() >= 0 ? Long.valueOf(forwarded.getContentLength())
 			: null;
 		var contentType = cache != null && isNotBlank(cache.getMimeType()) ? parseMediaType(cache.getMimeType())
@@ -152,13 +155,18 @@ public class ProxyController {
 			.body(outputStream -> streamContent(is, outputStream, 0, null));
 	}
 
-	/**
-	 * Fetch from the instance where storage is enabled, like the repl cache endpoint.
-	 */
+	private boolean isCacheBacked(String url, String origin) {
+		var cache = proxyService.cache(url, origin, false);
+		return url.startsWith("cache:") || cache != null && isNotBlank(cache.getId());
+	}
+
 	private ResponseEntity<Resource> forward(WebRequest request, String url, String origin, boolean thumbnail) throws URISyntaxException {
-		var thumbnailRef = thumbnail ? proxyService.stat(url, origin, true) : null;
+		var uri = new URI(props.getCacheApi());
+		var headers = jasperHeaders(request);
 		try {
-			var res = jasperClient.fetch(new URI(props.getCacheApi()), jasperHeaders(request), thumbnailRef != null ? thumbnailRef.getUrl() : url, origin);
+			var res = thumbnail
+				? jasperClient.fetchThumbnail(uri, headers, url, origin)
+				: jasperClient.fetch(uri, headers, url, origin);
 			if (res.getBody() == null) throw new NotFoundException(url);
 			return res;
 		} catch (FeignException.NotFound e) {

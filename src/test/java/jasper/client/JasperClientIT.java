@@ -445,6 +445,9 @@ class JasperClientIT {
 			assertThat(new String(is.readAllBytes(), StandardCharsets.UTF_8)).isEqualTo("cached bytes");
 		}
 
+		client.fetchThumbnail(baseUri, Map.of(), url, "@remote");
+		assertGet(only(), "/pub/api/v1/repl/cache", "url=cache%3Aa%20b%3Fc%3Dd%26e%2Bf&origin=%40remote&thumbnail=true");
+
 		client.push(baseUri, Map.of(LOCAL_ORIGIN_HEADER, "@remote"), url, "@remote", new byte[]{1, 2, 3});
 		var r = only();
 		assertThat(r.method()).isEqualTo("PUT");

@@ -103,6 +103,8 @@ public interface JasperClient {
 	ResponseEntity<Resource> fetch(URI baseUri, @Param("url") String url, @Param("origin") String origin);
 	@RequestLine("GET /pub/api/v1/repl/cache?url={url}&origin={origin}")
 	ResponseEntity<Resource> fetch(URI baseUri, @HeaderMap Map<String, Object> headers, @Param("url") String url, @Param("origin") String origin);
+	@RequestLine("GET /pub/api/v1/repl/cache?url={url}&origin={origin}&thumbnail=true")
+	ResponseEntity<Resource> fetchThumbnail(URI baseUri, @HeaderMap Map<String, Object> headers, @Param("url") String url, @Param("origin") String origin);
 	@RequestLine("PUT /pub/api/v1/repl/cache?url={url}&origin={origin}")
 	void push(URI baseUri, @Param("url") String url, @Param("origin") String origin, byte[] data);
 	@RequestLine("PUT /pub/api/v1/repl/cache?url={url}&origin={origin}")
