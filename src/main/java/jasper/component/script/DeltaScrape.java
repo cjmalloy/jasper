@@ -44,6 +44,7 @@ public class DeltaScrape {
 			var tags = ref.getExpandedTags();
 			tagger.tag(ref.getUrl(), ref.getOrigin(), "-_plugin/delta/scrape");
 			var web = scraper.web(ref.getUrl(), ref.getOrigin());
+			if (web == null) return;
 			// Fetch Ref again in case scrape modified it
 			ref = fetch(ref.getUrl(), ref.getOrigin());
 			em.detach(ref);
@@ -54,7 +55,7 @@ public class DeltaScrape {
 			if (scrapeAll || tags.stream().anyMatch(t -> matchesTag("_plugin/delta/scrape/alts", t))) ref.setAlternateUrls(web.getAlternateUrls());
 			if (scrapeAll || tags.stream().anyMatch(t -> matchesTag("_plugin/delta/scrape/plugins", t))) ref.setPlugins(web.getPlugins());
 			if (scrapeAll || tags.stream().anyMatch(t -> matchesTag("_plugin/delta/scrape/tags", t))) ref.setTags(web.getTags());
-			if (scrapeAll || tags.stream().anyMatch(t -> matchesTag("_plugin/delta/scrape/published", t))) ref.setPublished(web.getPublished());
+			if (web.getPublished() != null && (scrapeAll || tags.stream().anyMatch(t -> matchesTag("_plugin/delta/scrape/published", t)))) ref.setPublished(web.getPublished());
 			ref.removeTag("_plugin/delta/scrape");
 			ingest.update(ref.getOrigin(), ref);
 		} catch (ModifiedException ignored) {
