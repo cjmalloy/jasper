@@ -24,7 +24,10 @@ public class FetchImplCache implements Fetch {
 	@Bulkhead(name = "fetch")
 	public FileRequest doScrape(String url, String origin) {
 		var remote = configs.getRemote(origin);
-		if (remote == null) throw new NotAvailableException();
+		if (remote == null) {
+			if (url.startsWith("cache:")) return null;
+			throw new NotAvailableException();
+		}
 		if (hasMatchingTag(remote, "+plugin/error")) return null;
 		return replicator.fetch(url, remote);
 	}

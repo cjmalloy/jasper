@@ -74,7 +74,8 @@ class JasperClientIT {
 				headers,
 				exchange.getRequestBody().readAllBytes()));
 			if (exchange.getRequestMethod().equals("GET") && path.equals("/pub/api/v1/repl/cache")) {
-				var bytes = "cached bytes".getBytes(StandardCharsets.UTF_8);
+				var bytes = exchange.getRequestURI().getRawQuery().contains("thumbnail=true")
+					? new byte[64 * 1024] : "cached bytes".getBytes(StandardCharsets.UTF_8);
 				exchange.getResponseHeaders().set("Content-Type", "text/plain");
 				exchange.sendResponseHeaders(200, bytes.length);
 				try (var output = exchange.getResponseBody()) {
@@ -444,6 +445,16 @@ class JasperClientIT {
 		try (var is = response.getBody().getInputStream()) {
 			assertThat(new String(is.readAllBytes(), StandardCharsets.UTF_8)).isEqualTo("cached bytes");
 		}
+
+		try (var thumbnail = client.streamCache(baseUri, Map.of("Range", "bytes=0-65535"), url, "@remote", true)) {
+			assertThat(thumbnail.status()).isEqualTo(200);
+			assertThat(thumbnail.body().isRepeatable()).isFalse();
+			assertThat(thumbnail.body().asInputStream().read()).isZero();
+		}
+		var streamed = only();
+		assertThat(streamed.path()).isEqualTo("/pub/api/v1/repl/cache");
+		assertThat(streamed.rawQuery()).isEqualTo("url=cache%3Aa%20b%3Fc%3Dd%26e%2Bf&origin=%40remote&thumbnail=true");
+		assertHeaders(streamed, null, Map.of("range", "bytes=0-65535"));
 
 		client.push(baseUri, Map.of(LOCAL_ORIGIN_HEADER, "@remote"), url, "@remote", new byte[]{1, 2, 3});
 		var r = only();

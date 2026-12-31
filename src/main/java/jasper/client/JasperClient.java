@@ -4,6 +4,7 @@ import feign.HeaderMap;
 import feign.Param;
 import feign.QueryMap;
 import feign.RequestLine;
+import feign.Response;
 import jasper.domain.Ext;
 import jasper.domain.Plugin;
 import jasper.domain.Ref;
@@ -101,8 +102,8 @@ public interface JasperClient {
 
 	@RequestLine("GET /pub/api/v1/repl/cache?url={url}&origin={origin}")
 	ResponseEntity<Resource> fetch(URI baseUri, @Param("url") String url, @Param("origin") String origin);
-	@RequestLine("GET /pub/api/v1/repl/cache?url={url}&origin={origin}")
-	ResponseEntity<Resource> fetch(URI baseUri, @HeaderMap Map<String, Object> headers, @Param("url") String url, @Param("origin") String origin);
+	@RequestLine("GET /pub/api/v1/repl/cache?url={url}&origin={origin}&thumbnail={thumbnail}")
+	Response streamCache(URI baseUri, @HeaderMap Map<String, Object> headers, @Param("url") String url, @Param("origin") String origin, @Param("thumbnail") boolean thumbnail);
 	@RequestLine("PUT /pub/api/v1/repl/cache?url={url}&origin={origin}")
 	void push(URI baseUri, @Param("url") String url, @Param("origin") String origin, byte[] data);
 	@RequestLine("PUT /pub/api/v1/repl/cache?url={url}&origin={origin}")

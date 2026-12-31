@@ -16,10 +16,14 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -41,6 +45,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @WithMockUser(value = "+user/tester", roles = "USER")
 @SpringBootTest(classes = JasperApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles({"file-cache", "storage", "test"})
+@TestPropertySource(properties = "jasper.cache-api=http://127.0.0.1:1")
 class ProxyControllerHeadersIT {
 
 	@LocalServerPort
@@ -73,6 +78,37 @@ class ProxyControllerHeadersIT {
 		    }
 		}"""));
 		pluginRepository.save(cachePlugin);
+	}
+
+	@Test
+	@Timeout(30)
+	void testCacheApiReadGeneratesThumbnailLocally() throws Exception {
+		var image = new BufferedImage(1024, 512, BufferedImage.TYPE_INT_RGB);
+		var original = new ByteArrayOutputStream();
+		ImageIO.write(image, "png", original);
+		String url;
+		RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest()));
+		try {
+			url = proxyService.save("", "large.png", new ByteArrayInputStream(original.toByteArray()), "image/png").getUrl();
+		} finally {
+			RequestContextHolder.resetRequestAttributes();
+		}
+
+		try (var client = HttpClient.newHttpClient()) {
+			var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/pub/api/v1/repl/cache?thumbnail=true&url="
+				+ URLEncoder.encode(url, StandardCharsets.UTF_8))).build();
+			var response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+			assertThat(response.statusCode()).isEqualTo(200);
+			assertThat(response.headers().firstValue("Content-Type")).contains("image/png");
+			var thumbnail = ImageIO.read(new ByteArrayInputStream(response.body()));
+			assertThat(thumbnail.getWidth()).isLessThan(image.getWidth());
+
+			var range = HttpRequest.newBuilder(request.uri()).header("Range", "bytes=1-3").build();
+			var partial = client.send(range, HttpResponse.BodyHandlers.ofByteArray());
+			assertThat(partial.statusCode()).isEqualTo(206);
+			assertThat(partial.headers().firstValue("Content-Range")).contains("bytes 1-3/" + response.body().length);
+			assertThat(partial.body()).containsExactly(response.body()[1], response.body()[2], response.body()[3]);
+		}
 	}
 
 	@Test

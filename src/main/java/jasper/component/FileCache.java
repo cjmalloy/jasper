@@ -197,12 +197,25 @@ public class FileCache {
 
 	@Timed(value = "jasper.cache")
 	public InputStream fetchThumbnail(String url, String origin) {
+		var fullSize = cache(url, origin);
+		if (bannedOrBroken(fullSize)) return null;
+		if (fullSize != null) {
+			if (fullSize.isThumbnail()) return fetch(url, origin);
+			var existing = "cache:t_" + fullSize.getId();
+			var ref = stat(existing, origin);
+			if (ref != null) {
+				if (bannedOrBroken(getCache(ref))) return null;
+				var thumbnail = fetch(existing, origin);
+				if (thumbnail != null || configs.getRemote(origin) != null) return thumbnail;
+				// The local thumbnail blob was evicted but its Ref survived.
+			}
+		}
 		var id = "";
 		if (url.startsWith("cache:")) {
 			id = url.substring("cache:".length());
 		}
 		closeQuietly(fetch(url, origin));
-		var fullSize = cache(url, origin);
+		fullSize = cache(url, origin);
 		if (fullSize == null) {
 			if (configs.getRemote(origin) == null) return null;
 		} else {
@@ -214,11 +227,7 @@ public class FileCache {
 		var thumbnailId = "t_" + id;
 		var thumbnailUrl = "cache:" + thumbnailId;
 		var existingCache = cache(thumbnailUrl, origin);
-		if (existingCache != null && isBlank(existingCache.getId())) {
-			// If id is blank the last thumbnail generation must have failed
-			// Wait for the user to manually refresh
-			return null;
-		}
+		if (bannedOrBroken(existingCache)) return null;
 		if (storage.exists(origin, CACHE, thumbnailId)) {
 			return fetch(thumbnailUrl, origin);
 		} else {

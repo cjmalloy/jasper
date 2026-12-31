@@ -53,11 +53,12 @@ public class Proxy {
 		}
 		if (hasMatchingTag(stat(url, origin), "+plugin/error")) return null;
 		try (var res = fetch.doScrape(url, origin)) {
+			if (res == null) return null;
 			return new String(res.getInputStream().readAllBytes());
 		} catch (Exception e) {
 			if (refRepository.existsByUrlAndOrigin(url, origin)) {
 				tagger.attachError(origin,
-					tagger.plugin(url, origin, "_plugin/cache", null),
+					errorParent(url, origin),
 					"Error Fetching String", getMessage(e));
 			}
 		}
@@ -72,10 +73,12 @@ public class Proxy {
 		var ref = stat(url, origin);
 		if (hasMatchingTag(ref, "+plugin/error") || bannedOrBroken(getCache(ref))) return null;
 		try {
-			return fetch.doScrape(url, origin).getInputStream();
+			var res = fetch.doScrape(url, origin);
+			if (res == null) return null;
+			return res.getInputStream();
 		} catch (Exception e) {
 			tagger.attachError(origin,
-				tagger.plugin(url, origin, "_plugin/cache", null),
+				errorParent(url, origin),
 				"Error Proxying", getMessage(e));
 			return null;
 		}
@@ -93,6 +96,7 @@ public class Proxy {
 			return fetch(url, origin);
 		}
 		try (var res = fetch.doScrape(url, origin)) {
+			if (res == null) return null;
 			return switch (images.thumbnail(res.getInputStream())) {
 				case Images.Thumbnail t -> new ByteArrayInputStream(t.data());
 				case Images.AlreadySmall s -> {
@@ -116,6 +120,14 @@ public class Proxy {
 				"Error creating thumbnail", getMessage(e));
 			return null;
 		}
+	}
+
+	/**
+	 * Never overwrite existing cache data, a failed proxy does not mean the file is gone.
+	 */
+	private Ref errorParent(String url, String origin) {
+		return refRepository.findOneByUrlAndOrigin(url, origin)
+			.orElseGet(() -> tagger.plugin(url, origin, "_plugin/cache", null));
 	}
 
 	@Timed(value = "jasper.proxy")

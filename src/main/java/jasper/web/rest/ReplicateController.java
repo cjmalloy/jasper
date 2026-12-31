@@ -38,10 +38,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.CrossOrigin;
@@ -64,7 +62,6 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 import static jasper.client.JasperClient.jasperHeaders;
 import static jasper.domain.Ref.URL_LEN;
@@ -390,23 +387,22 @@ public class ReplicateController {
 
 	@ApiResponses({
 		@ApiResponse(responseCode = "200"),
+		@ApiResponse(responseCode = "206"),
 		@ApiResponse(responseCode = "404"),
+		@ApiResponse(responseCode = "416"),
 		@ApiResponse(responseCode = "500", content = @Content(schema = @Schema(ref = "https://opensource.zalando.com/problem/schema.yaml#/Problem"))),
 	})
 	@GetMapping("cache")
 	ResponseEntity<StreamingResponseBody> fetch(
 		WebRequest request,
 		@RequestParam @Length(max = URL_LEN) @Pattern(regexp = Ref.REGEX) String url,
-		@RequestParam(defaultValue = "") @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin
+		@RequestParam(defaultValue = "") @Length(max = ORIGIN_LEN) @Pattern(regexp = HasOrigin.REGEX) String origin,
+		@RequestParam(defaultValue = "false") boolean thumbnail
 	) throws URISyntaxException, IOException {
-		InputStream is;
-		if (isNotBlank(props.getCacheApi())) {
-			is = jasperClient.fetch(new URI(props.getCacheApi()), jasperHeaders(request), url, origin).getBody().getInputStream();
-		} else {
-			is = proxyService.fetchIfExists(url, origin);
-		}
-		if (is == null) throw new NotFoundException(url);
-		var ref = proxyService.stat(url, origin, false);
+		var forward = !proxyService.hasFileCache() && isNotBlank(props.getCacheApi());
+		var is = forward ? null : proxyService.fetchIfExists(url, origin, thumbnail);
+		if (!forward && is == null) throw new NotFoundException(url);
+		var ref = proxyService.stat(url, origin, thumbnail);
 		String filename = "file";
 		try {
 			filename
@@ -414,22 +410,12 @@ public class ReplicateController {
 				: ref != null && isNotBlank(ref.getTitle()) ? ref.getTitle()
 				: filename;
 		} catch (URISyntaxException ignored) { }
-		var response = ResponseEntity.ok();
-		var cache = proxyService.cache(url, origin, false);
-		if (cache != null && cache.getContentLength() != null) response.contentLength(cache.getContentLength());
-		return response
-			.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename*=UTF-8''" + URLEncoder.encode(filename, StandardCharsets.UTF_8).replace("+", "%20"))
-			.contentType(cache != null && isNotBlank(cache.getMimeType()) ? MediaType.parseMediaType(cache.getMimeType()) : MediaType.APPLICATION_OCTET_STREAM)
-			.cacheControl(CacheControl.maxAge(100, TimeUnit.DAYS).cachePrivate())
-			.body(outputStream -> {
-				try (is) {
-					byte[] buffer = new byte[64 * 1024];
-					int bytesRead;
-					while ((bytesRead = is.read(buffer)) != -1) {
-						outputStream.write(buffer, 0, bytesRead);
-					}
-				}
-			});
+		var cache = forward && thumbnail ? null : proxyService.cache(url, origin, thumbnail);
+		var headers = new HttpHeaders();
+		headers.set(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename*=UTF-8''" + URLEncoder.encode(filename, StandardCharsets.UTF_8).replace("+", "%20"));
+		return forward
+			? CacheResponse.forward(jasperClient, new URI(props.getCacheApi()), request, url, origin, thumbnail, cache, headers)
+			: CacheResponse.local(is, cache, request.getHeader(HttpHeaders.RANGE), headers);
 	}
 
 	@ApiResponses({
