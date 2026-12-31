@@ -153,6 +153,25 @@ public class FileCacheTest {
 	}
 
 	@Test
+	void testThumbnailSurvivesEvictedOriginalButRespectsBan() throws IOException {
+		var original = segment("large");
+		segment.set(original);
+		var thumbnail = segment("t_large");
+		thumbnail.setUrl("cache:t_large");
+		when(fileCache.refRepository.findOneByUrlAndOrigin("cache:t_large", "")).thenReturn(Optional.of(thumbnail));
+		when(storage.exists("", "cache", "t_large")).thenReturn(true);
+		when(storage.stream("", "cache", "t_large")).thenReturn(new ByteArrayInputStream(new byte[]{1, 2}));
+
+		try (var input = fileCache.fetchThumbnail(SEGMENT_URL, "")) {
+			assertThat(input.readAllBytes()).containsExactly(1, 2);
+		}
+		original.setPlugin("_plugin/cache", Cache.builder().id("large").ban(true).build());
+		assertThat(fileCache.fetchThumbnail(SEGMENT_URL, "")).isNull();
+		verify(fileCache.fetch, never()).doScrape(SEGMENT_URL, "");
+		verify(storage).stream("", "cache", "t_large");
+	}
+
+	@Test
 	void testOversizedImageNotMarkedAsThumbnail() throws IOException {
 		var url = "https://example.com/big.png";
 		var ref = new Ref();

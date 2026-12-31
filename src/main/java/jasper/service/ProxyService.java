@@ -19,6 +19,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Optional;
 
+import static jasper.domain.proj.HasTags.hasMatchingTag;
+import static jasper.plugin.Cache.bannedOrBroken;
 import static jasper.plugin.Cache.getCache;
 import static jasper.security.AuthoritiesConstants.USER;
 
@@ -49,6 +51,14 @@ public class ProxyService {
 
 	public boolean hasFileCache() {
 		return fileCache.isPresent();
+	}
+
+	@PreAuthorize("@auth.subOrigin(#origin)")
+	public boolean isCacheBacked(String url, String origin) {
+		var ref = proxy.stat(url, origin);
+		var cache = getCache(ref);
+		if (hasMatchingTag(ref, "+plugin/error") || bannedOrBroken(cache)) throw new NotFoundException(url);
+		return url.startsWith("cache:") || cache != null;
 	}
 
 	@PreAuthorize("@auth.subOrigin(#origin)")

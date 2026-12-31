@@ -102,6 +102,12 @@ class ProxyControllerHeadersIT {
 			assertThat(response.headers().firstValue("Content-Type")).contains("image/png");
 			var thumbnail = ImageIO.read(new ByteArrayInputStream(response.body()));
 			assertThat(thumbnail.getWidth()).isLessThan(image.getWidth());
+
+			var range = HttpRequest.newBuilder(request.uri()).header("Range", "bytes=1-3").build();
+			var partial = client.send(range, HttpResponse.BodyHandlers.ofByteArray());
+			assertThat(partial.statusCode()).isEqualTo(206);
+			assertThat(partial.headers().firstValue("Content-Range")).contains("bytes 1-3/" + response.body().length);
+			assertThat(partial.body()).containsExactly(response.body()[1], response.body()[2], response.body()[3]);
 		}
 	}
 

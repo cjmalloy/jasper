@@ -197,12 +197,19 @@ public class FileCache {
 
 	@Timed(value = "jasper.cache")
 	public InputStream fetchThumbnail(String url, String origin) {
+		var fullSize = cache(url, origin);
+		if (bannedOrBroken(fullSize)) return null;
+		if (fullSize != null) {
+			if (fullSize.isThumbnail()) return fetch(url, origin);
+			var existing = "cache:t_" + fullSize.getId();
+			if (stat(existing, origin) != null) return fetch(existing, origin);
+		}
 		var id = "";
 		if (url.startsWith("cache:")) {
 			id = url.substring("cache:".length());
 		}
 		closeQuietly(fetch(url, origin));
-		var fullSize = cache(url, origin);
+		fullSize = cache(url, origin);
 		if (fullSize == null) {
 			if (configs.getRemote(origin) == null) return null;
 		} else {
