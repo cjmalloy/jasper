@@ -107,12 +107,7 @@ public interface Config {
 			return sshOriginsParsed().stream().anyMatch(s -> s.captures(target) && nesting(origin) == nesting(s.origin));
 		}
 		/**
-		 * Type of generated user and host SSH keys: "ed25519", "ecdsa" or "rsa".
-		 */
-		@Builder.Default
-		private String keyType = "rsa";
-		/**
-		 * Bits for generated "ecdsa" (256, 384 or 521, default 521) and "rsa" (default 4096) keys.
+		 * Bits for generated RSA user and host SSH keys (minimum and default 4096).
 		 */
 		@Builder.Default
 		private Integer keySize = null;
@@ -247,7 +242,6 @@ public interface Config {
 			if (isNotEmpty(server.getWebOrigins())) wrapped = wrapped.withWebOrigins(server.getWebOrigins());
 			if (server.getMaxReplEntityBatch() != null) wrapped = wrapped.withMaxReplEntityBatch(server.getMaxReplEntityBatch());
 			if (isNotEmpty(server.getSshOrigins())) wrapped = wrapped.withSshOrigins(server.getSshOrigins());
-			if (isNotBlank(server.getKeyType())) wrapped = wrapped.withKeyType(server.getKeyType());
 			if (server.getKeySize() != null) wrapped = wrapped.withKeySize(server.getKeySize());
 			if (server.getMaxPushEntityBatch() != null) wrapped = wrapped.withMaxPushEntityBatch(server.getMaxPushEntityBatch());
 			if (server.getMaxPullEntityBatch() != null) wrapped = wrapped.withMaxPullEntityBatch(server.getMaxPullEntityBatch());

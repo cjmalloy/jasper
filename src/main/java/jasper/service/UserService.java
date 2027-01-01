@@ -179,7 +179,7 @@ public class UserService {
 		var maybeExisting = userRepository.findOneByQualifiedTag(qualifiedTag);
 		if (maybeExisting.isEmpty()) throw new NotFoundException("User " + qualifiedTag);
 		var user = maybeExisting.get();
-		var kp = keyPair(configs.root().getKeyType(), configs.root().getKeySize());
+		var kp = keyPair(configs.root().getKeySize());
 		user.setKey(writeSshPrivateKey(kp));
 		user.setPubKey(writeSshPublicKey(kp.getPublic(), user.getQualifiedTag()));
 		ingest.update(user);

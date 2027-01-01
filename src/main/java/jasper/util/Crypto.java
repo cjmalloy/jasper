@@ -11,23 +11,11 @@ import java.security.PublicKey;
 
 public class Crypto {
 
-	/**
-	 * Generate an SSH key pair.
-	 * @param type "ed25519", "ecdsa" or "rsa"
-	 * @param size bits for "ecdsa" (256, 384 or 521, default 521) and "rsa" (default 4096). Ignored for "ed25519".
-	 */
-	public static KeyPair keyPair(String type, Integer size) throws GeneralSecurityException {
-		var kpg = switch (type) {
-			case "ed25519" -> SecurityUtils.getKeyPairGenerator(SecurityUtils.EDDSA);
-			case "ecdsa" -> SecurityUtils.getKeyPairGenerator("EC");
-			case "rsa" -> SecurityUtils.getKeyPairGenerator("RSA");
-			default -> throw new IllegalArgumentException("Unsupported key type " + type);
-		};
-		kpg.initialize(switch (type) {
-			case "ecdsa" -> size == null ? 521 : size;
-			case "rsa" -> size == null ? 4096 : size;
-			default -> 256;
-		});
+	public static KeyPair keyPair(Integer size) throws GeneralSecurityException {
+		int bits = size == null ? 4096 : size;
+		if (bits < 4096) throw new IllegalArgumentException("RSA keySize must be at least 4096 bits");
+		var kpg = SecurityUtils.getKeyPairGenerator("RSA");
+		kpg.initialize(bits);
 		return kpg.generateKeyPair();
 	}
 

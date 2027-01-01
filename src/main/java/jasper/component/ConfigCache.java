@@ -127,12 +127,12 @@ public class ConfigCache {
 				var user = new User();
 				user.setTag("+user");
 				user.setOrigin(props.getLocalOrigin());
-				var kp = keyPair(root().getKeyType(), root().getKeySize());
+				var kp = keyPair(root().getKeySize());
 				user.setKey(writeSshPrivateKey(kp));
 				user.setPubKey(writeSshPublicKey(kp.getPublic(), KeyUtils.getFingerPrint(kp.getPublic())));
 				ingestUser.create(user);
 			} catch (Exception e) {
-				// Could not generate host keys
+				logger.error("{} Could not initialize host SSH keys", props.getLocalOrigin(), e);
 			}
 		}
 	}

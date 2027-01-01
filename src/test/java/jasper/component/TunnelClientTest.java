@@ -108,7 +108,7 @@ class TunnelClientTest {
 	@BeforeAll
 	static void setUpJackson() throws Exception {
 		ReflectionTestUtils.setField(JacksonConfiguration.class, "om", new ObjectMapper());
-		key = writeSshPrivateKey(keyPair("ed25519", null));
+		key = writeSshPrivateKey(keyPair(null));
 	}
 
 	@BeforeEach
