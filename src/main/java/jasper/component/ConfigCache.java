@@ -22,6 +22,7 @@ import jasper.repository.filter.RefFilter;
 import jasper.repository.spec.OriginSpec;
 import jasper.service.dto.RefDto;
 import jasper.service.dto.TemplateDto;
+import org.apache.sshd.common.config.keys.KeyUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,7 +40,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
-import static jasper.component.IngestUser.generateSshKeys;
 import static jasper.component.Replicator.deletedTag;
 import static jasper.component.Replicator.isDeletorTag;
 import static jasper.domain.User.merge;
@@ -53,6 +53,9 @@ import static jasper.domain.proj.Tag.tagOrigin;
 import static jasper.plugin.Origin.getOrigin;
 import static jasper.repository.spec.QualifiedTag.concat;
 import static jasper.repository.spec.TagSpec.isDownwardTag;
+import static jasper.util.Crypto.keyPair;
+import static jasper.util.Crypto.writeSshPrivateKey;
+import static jasper.util.Crypto.writeSshPublicKey;
 import static java.util.Comparator.comparing;
 import static java.util.Optional.empty;
 import static java.util.Optional.ofNullable;
@@ -124,7 +127,9 @@ public class ConfigCache {
 				var user = new User();
 				user.setTag("+user");
 				user.setOrigin(props.getLocalOrigin());
-				generateSshKeys(user, root().getKeySize(), null);
+				var kp = keyPair(root().getKeySize());
+				user.setKey(writeSshPrivateKey(kp));
+				user.setPubKey(writeSshPublicKey(kp.getPublic(), KeyUtils.getFingerPrint(kp.getPublic())));
 				ingestUser.create(user);
 			} catch (Exception e) {
 				logger.error("{} Could not initialize host SSH keys", props.getLocalOrigin(), e);
