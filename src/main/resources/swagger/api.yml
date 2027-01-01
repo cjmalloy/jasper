@@ -2024,7 +2024,7 @@ paths:
       tags:
         - User
       operationId: keygen
-      description: Generate a new SSH key pair (server keyType, RSA by default) for a user, replacing the user's key and pubKey.
+      description: Generate a new RSA SSH key pair (at least 4096 bits) for a user, replacing the user's key and pubKey.
       parameters:
         - name: tag
           in: query

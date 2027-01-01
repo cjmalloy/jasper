@@ -276,11 +276,7 @@ public class Props {
 		 */
 		private List<String> sshOrigins;
 		/**
-		 * Override the server type of generated SSH keys.
-		 */
-		private String keyType;
-		/**
-		 * Override the server bits for generated SSH keys.
+		 * Override the server bits for generated RSA SSH keys (minimum 4096).
 		 */
 		private Integer keySize;
 		/**

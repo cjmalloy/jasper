@@ -33,6 +33,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.time.Instant;
 
+import static jasper.component.IngestUser.generateSshKeys;
 import static jasper.domain.proj.Tag.localTag;
 import static jasper.domain.proj.Tag.tagOrigin;
 import static jasper.repository.spec.SortSpec.sortTags;
@@ -42,9 +43,6 @@ import static jasper.security.AuthoritiesConstants.EDITOR;
 import static jasper.security.AuthoritiesConstants.MOD;
 import static jasper.security.AuthoritiesConstants.USER;
 import static jasper.security.AuthoritiesConstants.VIEWER;
-import static jasper.util.Crypto.keyPair;
-import static jasper.util.Crypto.writeSshPrivateKey;
-import static jasper.util.Crypto.writeSshPublicKey;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.springframework.data.domain.PageRequest.of;
 
@@ -179,9 +177,7 @@ public class UserService {
 		var maybeExisting = userRepository.findOneByQualifiedTag(qualifiedTag);
 		if (maybeExisting.isEmpty()) throw new NotFoundException("User " + qualifiedTag);
 		var user = maybeExisting.get();
-		var kp = keyPair(configs.root().getKeyType(), configs.root().getKeySize());
-		user.setKey(writeSshPrivateKey(kp));
-		user.setPubKey(writeSshPublicKey(kp.getPublic(), user.getQualifiedTag()));
+		generateSshKeys(user, configs.root().getKeySize(), user.getQualifiedTag());
 		ingest.update(user);
 		return user.getModified();
 	}

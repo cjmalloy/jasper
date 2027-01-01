@@ -44,9 +44,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 
+import static jasper.component.IngestUser.generateSshKeys;
 import static jasper.security.HostCheck.Service.JASPER;
-import static jasper.util.Crypto.keyPair;
-import static jasper.util.Crypto.writeSshPrivateKey;
 import static org.apache.sshd.common.SshConstants.SSH2_DISCONNECT_BY_APPLICATION;
 import static org.apache.sshd.common.SshConstants.SSH2_DISCONNECT_CONNECTION_LOST;
 import static org.apache.sshd.common.SshConstants.SSH2_DISCONNECT_HOST_KEY_NOT_VERIFIABLE;
@@ -108,7 +107,9 @@ class TunnelClientTest {
 	@BeforeAll
 	static void setUpJackson() throws Exception {
 		ReflectionTestUtils.setField(JacksonConfiguration.class, "om", new ObjectMapper());
-		key = writeSshPrivateKey(keyPair("ed25519", null));
+		var user = new User();
+		generateSshKeys(user, null, null);
+		key = user.getKey();
 	}
 
 	@BeforeEach

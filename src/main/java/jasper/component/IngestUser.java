@@ -13,6 +13,9 @@ import jasper.errors.InvalidPushException;
 import jasper.errors.ModifiedException;
 import jasper.errors.NotFoundException;
 import jasper.repository.UserRepository;
+import org.apache.sshd.common.config.keys.KeyUtils;
+import org.apache.sshd.common.config.keys.writer.openssh.OpenSSHKeyPairResourceWriter;
+import org.apache.sshd.common.util.security.SecurityUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,6 +26,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.security.GeneralSecurityException;
 import java.time.Clock;
 import java.time.Instant;
 
@@ -55,6 +61,22 @@ public class IngestUser {
 
 	// Exposed for testing
 	Clock ensureUniqueModifiedClock = Clock.systemUTC();
+
+	public static void generateSshKeys(User user, Integer size, String comment) throws GeneralSecurityException, IOException {
+		int bits = size == null ? 4096 : size;
+		if (bits < 4096) throw new IllegalArgumentException("RSA keySize must be at least 4096 bits");
+		var generator = SecurityUtils.getKeyPairGenerator("RSA");
+		generator.initialize(bits);
+		var keys = generator.generateKeyPair();
+
+		var privateKey = new ByteArrayOutputStream();
+		var publicKey = new ByteArrayOutputStream();
+		var writer = OpenSSHKeyPairResourceWriter.INSTANCE;
+		writer.writePrivateKey(keys, null, null, privateKey);
+		writer.writePublicKey(keys.getPublic(), comment == null ? KeyUtils.getFingerPrint(keys.getPublic()) : comment, publicKey);
+		user.setKey(privateKey.toByteArray());
+		user.setPubKey(publicKey.toString().trim().getBytes());
+	}
 
 	@Timed(value = "jasper.user", histogram = true)
 	public void create(User user) {
